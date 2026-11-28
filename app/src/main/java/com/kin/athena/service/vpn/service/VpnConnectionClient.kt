@@ -24,6 +24,7 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.kin.athena.R
 import com.kin.athena.exitIfRestrictedBackup
@@ -33,11 +34,23 @@ import com.kin.athena.data.service.ConnectionStateManager
 import com.kin.athena.domain.model.Settings
 import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
 import com.kin.athena.service.utils.manager.FirewallManager
+import com.kin.athena.service.utils.manager.FirewallStart
+import com.kin.athena.service.utils.manager.StartSource
+import com.kin.athena.service.utils.notifications.cancelFirewallNotRunningNotification
+import com.kin.athena.service.utils.notifications.showFirewallNotRunningNotification
+import com.kin.athena.service.utils.notifications.startForegroundForStart
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
 import javax.inject.Inject
+
+private const val RESTART_PREFS = "vpn_restarts"
+private const val RESTART_TIMES = "times"
+private const val MAX_RESTARTS = 3
+private const val RESTART_WINDOW_MS = 5 * 60 * 1000L
+// The temporary foreground notification of a start while the VPN already runs: id 2 would replace the server's
+private const val DUPLICATE_START_NOTIFICATION_ID = 4
 
 @AndroidEntryPoint
 class VpnConnectionClient : VpnService(), ConnectionStateManager.UnderlyingNetworkObserver {
@@ -75,53 +88,143 @@ class VpnConnectionClient : VpnService(), ConnectionStateManager.UnderlyingNetwo
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // A null intent is a restart by the system (START_STICKY) or an always-on VPN start
         Logger.debug {
             val alwaysOn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) " alwaysOn=$isAlwaysOn lockdown=$isLockdownEnabled" else ""
-            "[Vpn] Client onStartCommand action=${intent?.action} flags=$flags startId=$startId running=${vpnInterface != null}$alwaysOn"
+            "[Vpn] Client onStartCommand action=${intent?.action} source=${intent?.getStringExtra(NetworkConstants.EXTRA_START_SOURCE)} " +
+                "foreground=${intent?.getBooleanExtra(NetworkConstants.EXTRA_START_FOREGROUND, false)} flags=$flags startId=$startId " +
+                "running=${vpnInterface != null}$alwaysOn"
         }
-        intent?.action?.let { handleAction(it) } ?: Logger.warn("No action specified in intent.")
-        return START_STICKY
-    }
-
-    private fun handleAction(action: String) {
-        when (action) {
-            NetworkConstants.ACTION_START_VPN -> startVpnIfNotRunning()
-            NetworkConstants.ACTION_STOP_VPN -> stopVpn()
-            else -> Logger.warn("Unhandled action: $action")
-        }
-    }
-
-    private fun startVpnIfNotRunning() {
-        if (vpnInterface == null) {
-            Logger.debug { "[Vpn] Client starting: no VPN interface yet" }
+        // Started by startForegroundService (boot, update, a refused background start, the not-running notification):
+        // startForeground before anything else. Dropped once the server, a foreground service of its own, has taken over.
+        val foregroundStart = intent?.getBooleanExtra(NetworkConstants.EXTRA_START_FOREGROUND, false) == true
+        if (foregroundStart) {
             try {
-                // Initialize domain cache when VPN starts (lazy loading)
-                domainCacheService.initializeGlobally()
-
-                configureAndStartVpn()
-            } catch (e: Exception) {
-                Logger.error("Error starting VPN", e)
-                onDestroy()
+                startForegroundForStart(if (vpnInterface != null) DUPLICATE_START_NOTIFICATION_ID else 2)
+            } catch (e: RuntimeException) {
+                Logger.error("startForeground failed: ${e.message}", e)
             }
-        } else {
-            Logger.info("VPN is already running.")
         }
+        // Null intent: Android restarted this sticky service after the process died, so the firewall was on
+        val result = if (intent == null) onStickyRestart() else when (intent.action) {
+            NetworkConstants.ACTION_START_VPN -> {
+                val source = StartSource.of(intent.getStringExtra(NetworkConstants.EXTRA_START_SOURCE))
+                // A start by the server's sticky restart keeps the restart limit; any other start resets it
+                if (source != StartSource.STICKY) resetRestartLimit()
+                startVpnIfNotRunning(source)
+            }
+            NetworkConstants.ACTION_STOP_VPN -> {
+                stopVpn()
+                START_NOT_STICKY
+            }
+            // Always-on VPN: the system starts the service with this action at unlock (every boot), when Always-on is
+            // turned on and after an app update, with 60 s of allowlist. It used to be ignored, so Always-on never
+            // started the firewall, and with lockdown the phone stayed offline. Not gated by "start on boot": the user
+            // chose Always-on in the system settings.
+            VpnService.SERVICE_INTERFACE -> {
+                resetRestartLimit()
+                startVpnIfNotRunning(StartSource.ALWAYS_ON)
+            }
+            else -> {
+                Logger.warn("Unhandled action: ${intent.action}")
+                START_STICKY
+            }
+        }
+        if (foregroundStart) ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        return result
     }
 
-    private fun configureAndStartVpn() {
+    private fun onStickyRestart(): Int {
+        val source = StartSource.STICKY
+        val refusal = when {
+            !FirewallStart.shouldRun(this) -> "was-off"
+            !mayRestartAfterDeath(this) -> "restart-limit"
+            else -> null
+        }
+        if (refusal != null) {
+            Logger.debug { "[Vpn] start source=${source.tag} result=$refusal" }
+            if (refusal == "restart-limit") {
+                Logger.warn("VPN died too often, staying off until the user starts it.")
+                showFirewallNotRunningNotification(this, source, "it stopped $MAX_RESTARTS times in a short time", FirewallStart.hasVpnConsent(this))
+            }
+            isStoppedBySelf = true
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return startVpnIfNotRunning(source)
+    }
+
+    private fun resetRestartLimit() {
+        getSharedPreferences(RESTART_PREFS, MODE_PRIVATE).edit().remove(RESTART_TIMES).apply()
+    }
+
+    // The VPN belongs to VPN mode only. In root or Shizuku mode a VPN on top would conflict.
+    private fun isVpnModeSelected(): Boolean {
+        loadSettings()
+        val current = settings ?: return true
+        return current.useRootMode != true && current.useShizukuMode != true
+    }
+
+    /**
+     * Starts the VPN unless it runs already. A second start (Always-on and the boot start, the server's sticky restart
+     * and the client's own) only logs: it never tears down or re-establishes a running VPN.
+     */
+    private fun startVpnIfNotRunning(source: StartSource): Int {
+        if (vpnInterface != null) {
+            Logger.debug { "[Vpn] start source=${source.tag} result=already-running" }
+            return START_STICKY
+        }
+        if (source != StartSource.USER && !isVpnModeSelected()) {
+            Logger.warn("VPN start ignored (source=${source.tag}): root or Shizuku mode is selected")
+            Logger.debug { "[Vpn] start source=${source.tag} result=skipped-mode" }
+            isStoppedBySelf = true
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!FirewallStart.hasVpnConsent(this)) {
+            Logger.debug { "[Vpn] start source=${source.tag} result=no-consent" }
+            showFirewallNotRunningNotification(this, source, "no VPN permission", canStartVpn = false)
+            isStoppedBySelf = true
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        Logger.debug { "[Vpn] Client starting: no VPN interface yet, source=${source.tag}" }
+        val error = try {
+            // Initialize domain cache when VPN starts (lazy loading)
+            domainCacheService.initializeGlobally()
+
+            if (configureAndStartVpn()) null else "establish() returned null"
+        } catch (e: Exception) {
+            Logger.error("Error starting VPN", e)
+            "${e.javaClass.simpleName}: ${e.message}"
+        }
+        if (error == null) {
+            Logger.debug { "[Vpn] start source=${source.tag} result=started fd=$fd" }
+            runningSince = source
+            FirewallStart.setShouldRun(this, true)
+            cancelFirewallNotRunningNotification(this)
+            return START_STICKY
+        }
+        Logger.debug { "[Vpn] start source=${source.tag} result=failed ($error)" }
+        if (source != StartSource.USER) showFirewallNotRunningNotification(this, source, error, FirewallStart.hasVpnConsent(this))
+        // Closes a half-made interface and stops this service, so it is not left started without a VPN
+        stopVpn()
+        return START_NOT_STICKY
+    }
+
+    private fun configureAndStartVpn(): Boolean {
         val startedAt = SystemClock.uptimeMillis()
         vpnInterface = createVpnBuilder().establish()
         Logger.debug { "[Vpn] establish() -> ${if (vpnInterface != null) "interface" else "null (not prepared or revoked)"} in ${SystemClock.uptimeMillis() - startedAt} ms" }
-        vpnInterface?.let {
+        return vpnInterface?.let {
             // Only the VpnService that established the VPN can set its underlying network
             connectionStateManager.addUnderlyingNetworkObserver(this)
             fd = it.detachFd()
             Logger.debug { "[Vpn] Detached fd=$fd, handing it to the server" }
             startVpnServiceWithFd(fd)
+            true
         } ?: run {
             Logger.error("Failed to establish VPN interface.")
-            onDestroy()
+            false
         }
     }
 
@@ -189,6 +292,7 @@ class VpnConnectionClient : VpnService(), ConnectionStateManager.UnderlyingNetwo
         stopVpnService(fd)
         vpnInterface.closeSafely()
         vpnInterface = null
+        runningSince = null
         if (shouldStopSelf) {
             isStoppedBySelf = true
             stopSelf()
@@ -237,6 +341,39 @@ class VpnConnectionClient : VpnService(), ConnectionStateManager.UnderlyingNetwo
             this?.close()
         } catch (e: IOException) {
             Logger.error("Failed to close VPN interface: ${e.localizedMessage}", e)
+        }
+    }
+
+    companion object {
+        /**
+         * Who started the VPN that runs in this process, null when none runs. The boot start skips when Always-on
+         * was first: Android does not let apps read the Always-on setting from 12 on.
+         */
+        @Volatile
+        var runningSince: StartSource? = null
+            private set
+
+        // Both services can be restarted after one death, in the same new process, so decide once per process
+        @Volatile
+        private var restartAllowed: Boolean? = null
+
+        /**
+         * At most [MAX_RESTARTS] restarts after process death in [RESTART_WINDOW_MS]: a crash on every start would
+         * otherwise restart the VPN forever. Kept on disk because the process dies each time.
+         */
+        @Synchronized
+        fun mayRestartAfterDeath(context: Context): Boolean {
+            restartAllowed?.let { return it }
+            val prefs = context.getSharedPreferences(RESTART_PREFS, Context.MODE_PRIVATE)
+            val now = SystemClock.elapsedRealtime()
+            val recent = prefs.getString(RESTART_TIMES, "").orEmpty().split(",")
+                .mapNotNull { it.toLongOrNull() }
+                .filter { now - it in 0 until RESTART_WINDOW_MS }
+            val allowed = recent.size < MAX_RESTARTS
+            if (allowed) prefs.edit().putString(RESTART_TIMES, (recent + now).joinToString(",")).commit()
+            Logger.debug { "[Vpn] Restart after process death: recent=${recent.size} max=$MAX_RESTARTS allowed=$allowed" }
+            restartAllowed = allowed
+            return allowed
         }
     }
 

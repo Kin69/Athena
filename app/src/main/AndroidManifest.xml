@@ -58,12 +58,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- specialUse: a start from the background (boot, app update, a refused plain start) uses
+             startForegroundService, and the client calls startForeground until the server takes over -->
         <service android:name=".service.vpn.service.VpnConnectionClient"
+            android:foregroundServiceType="specialUse"
             android:exported="true"
             android:permission="android.permission.BIND_VPN_SERVICE">
             <intent-filter>
                 <action android:name="android.net.VpnService"/>
             </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Firewall and network filtering service" />
         </service>
 
 
@@ -121,6 +127,10 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- After an update of Athena: restores the firewall if it was running before -->
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
     </application>

@@ -59,6 +59,11 @@ object NetworkConstants {
 
     const val ACTION_START_VPN = "com.kin.athena.START_VPN"
     const val ACTION_STOP_VPN = "com.kin.athena.vpn.controller.ACTION_STOP_VPN"
+    // Set on a start by startForegroundService: the service calls startForeground first thing (boot, app update, or a
+    // plain start that Android refused in the background)
+    const val EXTRA_START_FOREGROUND = "com.kin.athena.vpn.controller.EXTRA_START_FOREGROUND"
+    // Who asked for the start, a StartSource tag (user, boot, update, sticky). Logs and the restart limit use it.
+    const val EXTRA_START_SOURCE = "com.kin.athena.vpn.controller.EXTRA_START_SOURCE"
 
     const val ACTION_TOGGLE_WIFI = "com.kin.athena.vpn.controller.ACTION_TOGGLE_WIFI"
     const val ACTION_TOGGLE_CELLURAL = "com.kin.athena.vpn.controller.ACTION_TOGGLE_CELLULAR"

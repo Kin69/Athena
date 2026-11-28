@@ -98,3 +98,6 @@ fun Service.exitIfRestrictedBackup(): Boolean {
     Process.killProcess(Process.myPid())
     return true
 }
+
+/** For broadcast receivers: false in a restricted backup process, where Hilt is not available. */
+fun Context.isHiltApp(): Boolean = applicationContext is App

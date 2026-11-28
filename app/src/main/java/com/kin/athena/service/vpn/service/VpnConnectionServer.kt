@@ -44,8 +44,11 @@ import com.kin.athena.service.firewall.handler.RuleHandler
 import com.kin.athena.service.firewall.utils.FirewallStatus
 import com.kin.athena.service.utils.manager.FirewallManager
 import com.kin.athena.service.utils.manager.FirewallService
+import com.kin.athena.service.utils.manager.FirewallStart
+import com.kin.athena.service.utils.manager.StartSource
 import com.kin.athena.service.utils.manager.VpnManager
 import com.kin.athena.exitIfRestrictedBackup
+import com.kin.athena.service.utils.notifications.showFirewallNotRunningNotification
 import com.kin.athena.service.utils.notifications.showInstallNotification
 import com.kin.athena.service.utils.notifications.showStartNotification
 import dagger.hilt.android.AndroidEntryPoint
@@ -212,7 +215,8 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
             "[Vpn] Server onStartCommand action=${intent?.action} flags=$flags startId=$startId " +
                 "tunnel=${::tunnelManager.isInitialized} engine=${netGuardJob?.isActive == true} foreground=$isForeground bound=$isBound"
         }
-        when (intent?.action) {
+        if (intent == null) return onStickyRestart(startId)
+        when (intent.action) {
             NetworkConstants.ACTION_TOGGLE_CELLURAL -> toggleWifiAccess(intent.getStringExtra("packageName"))
             NetworkConstants.ACTION_TOGGLE_WIFI -> toggleCellularAccess(intent.getStringExtra("packageName"))
             NetworkConstants.ACTION_STOP_VPN -> stopVpn()
@@ -231,6 +235,40 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
                     return START_NOT_STICKY
                 }
             }
+        }
+        // A notification toggle can start this while the firewall is off: it must not bring the VPN back after a death
+        return if (netGuardJob != null) START_STICKY else START_NOT_STICKY
+    }
+
+    /**
+     * Android restarted this sticky foreground service after the process died, and the tunnel died with it. It often
+     * restarts only this one (the client's started state can be dropped while the app is idle), so bring the VPN back
+     * through the client: a plain start, or startForegroundService if Android refuses it in the background. The client
+     * ignores it if its own sticky restart already brought the VPN back.
+     */
+    private fun onStickyRestart(startId: Int): Int {
+        val refusal = when {
+            !FirewallStart.shouldRun(this) -> "was-off"
+            !VpnConnectionClient.mayRestartAfterDeath(this) -> "restart-limit"
+            else -> null
+        }
+        if (refusal != null) {
+            Logger.debug { "[Vpn] start source=${StartSource.STICKY.tag} by=server result=$refusal" }
+            if (refusal == "restart-limit") {
+                Logger.warn("VPN died too often, staying off until the user starts it.")
+                showFirewallNotRunningNotification(this, StartSource.STICKY, "it stopped too often in a short time", FirewallStart.hasVpnConsent(this))
+            }
+            isStoppedBySelf = true
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        val requested = VpnManager.start(this, StartSource.STICKY)
+        Logger.debug { "[Vpn] start source=${StartSource.STICKY.tag} by=server result=${if (requested) "client-requested" else "refused"}" }
+        if (!requested) {
+            showFirewallNotRunningNotification(this, StartSource.STICKY, "Android refused to start the VPN client", FirewallStart.hasVpnConsent(this))
+            isStoppedBySelf = true
+            stopSelf(startId)
+            return START_NOT_STICKY
         }
         return START_STICKY
     }

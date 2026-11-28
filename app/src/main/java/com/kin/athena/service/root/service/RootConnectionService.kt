@@ -46,6 +46,9 @@ import com.kin.athena.service.utils.notifications.showInstallNotification
 import com.kin.athena.service.vpn.network.util.NetworkConstants
 import com.kin.athena.service.utils.manager.FirewallService
 import com.kin.athena.service.utils.notifications.showStartNotification
+import com.kin.athena.service.utils.notifications.startForegroundForStart
+import com.kin.athena.service.utils.manager.FirewallStart
+import com.kin.athena.service.utils.manager.StartSource
 import com.kin.athena.exitIfRestrictedBackup
 import com.kin.athena.service.utils.receiver.AppChangeCallback
 import com.kin.athena.service.utils.receiver.AppChangeReceiver
@@ -91,6 +94,12 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Logger.debug { "[Root] onStartCommand action=${intent?.action} flags=$flags startId=$startId package=${intent?.getStringExtra("packageName")}" }
+        // Started by startForegroundService (boot, update, or a refused background start): foreground at once, the
+        // rules notification (same id) replaces it once they are loaded
+        if (intent?.getBooleanExtra(NetworkConstants.EXTRA_START_FOREGROUND, false) == true) {
+            startForegroundForStart()
+            Logger.debug { "[Root] start source=${intent.getStringExtra(NetworkConstants.EXTRA_START_SOURCE)} in the foreground" }
+        }
         intent?.action?.let { action ->
             when (action) {
                 NetworkConstants.ACTION_TOGGLE_CELLURAL -> toggleAccess(intent.getStringExtra("packageName"), AccessType.CELLULAR)
@@ -174,15 +183,32 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
     }
 
     override fun startService(context: Context) {
-        context.startService(Intent(context, RootConnectionService::class.java).apply {
-            action = NetworkConstants.ACTION_START_ROOT
-        })
+        start(context, StartSource.USER)
     }
 
     override fun stopService(context: Context) {
-        context.startService(Intent(context, RootConnectionService::class.java).apply {
-            action = NetworkConstants.ACTION_STOP_ROOT
-        })
+        try {
+            context.startService(Intent(context, RootConnectionService::class.java).apply {
+                action = NetworkConstants.ACTION_STOP_ROOT
+            })
+        } catch (e: IllegalStateException) {
+            Logger.warn("Stop not delivered, the root service is not running: ${e.message}")
+        }
+    }
+
+    companion object {
+        /**
+         * Starts the root firewall for [source]. A plain startService from the background (boot) was refused with an
+         * IllegalStateException and crashed the app, as in VPN mode: see FirewallStart.startService.
+         */
+        fun start(context: Context, source: StartSource): Boolean {
+            val intent = Intent(context, RootConnectionService::class.java).apply {
+                action = NetworkConstants.ACTION_START_ROOT
+            }
+            return FirewallStart.startService(context, intent, source).also {
+                Logger.debug { "[Root] start source=${source.tag} result=${if (it) "requested" else "refused"}" }
+            }
+        }
     }
 
     override fun updateLogs(enabled: Boolean) {

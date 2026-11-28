@@ -29,6 +29,7 @@ import com.kin.athena.domain.model.Application
 import com.kin.athena.service.firewall.utils.FirewallStatus
 import com.kin.athena.service.root.service.RootConnectionService
 import com.kin.athena.service.shizuku.ShizukuConnectionService
+import com.kin.athena.service.utils.notifications.cancelFirewallNotRunningNotification
 import com.kin.athena.service.vpn.service.VpnConnectionServer
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -183,15 +184,34 @@ class FirewallManager @Inject constructor(
         firewallStateManager.mode = mode
     }
 
-    fun startFirewall() {
-        Logger.debug { "[Fw] startFirewall mode=${firewallStateManager.mode} status=${_rulesLoaded.value.name()} by ${Logger.caller()}" }
+    /**
+     * Starts the firewall in the current mode. Returns false if Android refused the start. [source] other than USER:
+     * a start without the user (boot, app update), which must not crash or fail silently in the background.
+     */
+    fun startFirewall(source: StartSource = StartSource.USER): Boolean {
+        Logger.debug { "[Fw] startFirewall mode=${firewallStateManager.mode} source=${source.tag} status=${_rulesLoaded.value.name()} by ${Logger.caller()}" }
         updateService()
         bindService()
-        currentService.value?.startService(context) ?: Logger.warn("Service not available for start.")
+        FirewallStart.setShouldRun(context, true)
+        if (source == StartSource.USER) cancelFirewallNotRunningNotification(context)
+        return when {
+            source == StartSource.USER -> {
+                currentService.value?.startService(context) ?: Logger.warn("Service not available for start.")
+                true
+            }
+            firewallStateManager.mode == FirewallMode.VPN -> VpnManager.start(context, source)
+            firewallStateManager.mode == FirewallMode.ROOT -> RootConnectionService.start(context, source)
+            else -> {
+                Logger.warn("Firewall not started (source=${source.tag}): ${firewallStateManager.mode} mode needs the app")
+                false
+            }
+        }
     }
 
     fun stopFirewall() {
         Logger.debug { "[Fw] stopFirewall mode=${firewallStateManager.mode} status=${_rulesLoaded.value.name()} by ${Logger.caller()}" }
+        // Off by the user: nothing brings it back by itself (app update, restart after a crash)
+        FirewallStart.setShouldRun(context, false)
         updateService()
         unbindService()
         currentService.value?.stopService(context) ?: Logger.warn("Service not available for stop.")
@@ -205,6 +225,7 @@ class FirewallManager @Inject constructor(
     fun onVpnRevoked() {
         Logger.debug { "[Fw] VPN revoked: mode=${firewallStateManager.mode} status=${_rulesLoaded.value.name()} bound=$isServiceBound" }
         if (firewallStateManager.mode != FirewallMode.VPN) return
+        FirewallStart.setShouldRun(context, false)
         unbindService()
     }
 

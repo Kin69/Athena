@@ -32,7 +32,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.res.stringResource
-import androidx.core.content.ContextCompat
 import com.kin.athena.R
 import com.kin.athena.service.vpn.network.util.NetworkConstants
 import com.kin.athena.presentation.components.PermissionModal
@@ -40,9 +39,10 @@ import com.kin.athena.service.vpn.service.VpnConnectionClient
 import kotlinx.coroutines.launch
 
 object VpnManager {
-    fun start(context: Context) {
-        Logger.debug { "[Vpn] VpnManager.start by ${Logger.caller()} prepared=${VpnService.prepare(context) == null}" }
-        startVpnService(context)
+    /** Starts VpnConnectionClient for [source]. False if Android refused the start (it is logged). */
+    fun start(context: Context, source: StartSource = StartSource.USER): Boolean {
+        Logger.debug { "[Vpn] VpnManager.start source=${source.tag} by ${Logger.caller()} prepared=${FirewallStart.hasVpnConsent(context)}" }
+        return startVpnService(context, source)
     }
 
     @OptIn(ExperimentalMaterial3Api::class)
@@ -96,13 +96,15 @@ object VpnManager {
         return VpnService.prepare(context) == null
     }
 
-    private fun startVpnService(context: Context) {
+    private fun startVpnService(context: Context, source: StartSource): Boolean {
         val vpnServiceIntent = Intent(context, VpnConnectionClient::class.java).apply {
             action = NetworkConstants.ACTION_START_VPN
         }
-        // VpnConnectionClient is not a foreground service - it just launches VpnConnectionServer
-        // Use regular startService to avoid ANR "did not call startForeground()"
-        context.startService(vpnServiceIntent)
+        // A plain start from the app (no notification flicker); from a receiver (boot, update) or when Android refuses
+        // the plain start in the background, startForegroundService, and the client calls startForeground at once.
+        // Android allows that for a VPN app with consent: always on 8-11, OP_ACTIVATE_VPN or the receiver's
+        // allowlist on 12+, and specialUse is allowed from BOOT_COMPLETED on 15+.
+        return FirewallStart.startService(context, vpnServiceIntent, source)
     }
 
     fun stop(context: Context) {
@@ -110,7 +112,11 @@ object VpnManager {
         val stopVpnServiceIntent = Intent(context, VpnConnectionClient::class.java).apply {
             action = NetworkConstants.ACTION_STOP_VPN
         }
-        // For stopping, regular startService is fine as it just sends a stop command
-        context.startService(stopVpnServiceIntent)
+        // A started client gets the stop command without a background check. Refused means it is not running.
+        try {
+            context.startService(stopVpnServiceIntent)
+        } catch (e: IllegalStateException) {
+            Logger.warn("Stop not delivered, the VPN client is not running: ${e.message}")
+        }
     }
 }
