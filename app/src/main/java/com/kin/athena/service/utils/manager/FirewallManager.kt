@@ -23,9 +23,8 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.os.Build
 import android.os.IBinder
-import android.os.Process
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
@@ -42,8 +41,11 @@ import com.kin.athena.service.vpn.service.VpnConnectionServer
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
@@ -95,7 +97,8 @@ class FirewallManager @Inject constructor(
     private val rootService: FirewallService,
     private val vpnService: FirewallService,
     private val shizukuService: FirewallService,
-    private val preferencesUseCases: PreferencesUseCases
+    private val preferencesUseCases: PreferencesUseCases,
+    private val externalScope: CoroutineScope
 ) {
 
     private val _rulesLoaded: MutableStateFlow<FirewallStatus> = MutableStateFlow(FirewallStatus.OFFLINE)
@@ -256,20 +259,67 @@ class FirewallManager @Inject constructor(
         unbindService()
     }
 
+    // The last firewallRunning write: each write waits for the previous one, so the last call wins
+    private var runningWrite: Job? = null
+
+    // Restarts after process death allowed in this process, decided once for both VPN services
+    private val restartMutex = Mutex()
+    private var restartAllowed: Boolean? = null
+
     /** Saves whether the firewall should run (Settings.firewallRunning): an app update and a sticky restart follow it. */
+    @Synchronized
     fun setRunning(running: Boolean) {
-        CoroutineScope(Dispatchers.IO).launch {
-            preferencesUseCases.loadSettings.execute().fold(
-                ifSuccess = { settings ->
-                    if (settings.firewallRunning != running) {
-                        Logger.debug { "[Fw] firewallRunning=$running" }
-                        preferencesUseCases.saveSettings.execute(settings.copy(firewallRunning = running)).fold(
-                            ifSuccess = {},
-                            ifFailure = { Logger.error("Failed to save the firewall state: ${it.message}") }
-                        )
-                    }
-                },
-                ifFailure = { Logger.error("Failed to load settings: ${it.message}") }
+        val previous = runningWrite
+        runningWrite = externalScope.launch(Dispatchers.IO) {
+            previous?.join()
+            preferencesUseCases.updateSettings.execute { settings ->
+                if (settings.firewallRunning != running) Logger.debug { "[Fw] firewallRunning=$running" }
+                settings.copy(firewallRunning = running)
+            }.fold(
+                ifSuccess = {},
+                ifFailure = { Logger.error("Failed to save the firewall state: ${it.message}") }
+            )
+        }
+    }
+
+    /** Waits until the firewall state given to [setRunning] so far is saved. */
+    suspend fun awaitRunningSaved() {
+        synchronized(this) { runningWrite }?.join()
+    }
+
+    /**
+     * At most [MAX_RESTARTS] restarts after process death in [RESTART_WINDOW_MS]: a crash on every start would
+     * otherwise restart the VPN forever. Kept in Settings.vpnRestartTimes because the process dies each time.
+     */
+    suspend fun mayRestartAfterDeath(): Boolean = restartMutex.withLock {
+        restartAllowed?.let { return@withLock it }
+        val now = SystemClock.elapsedRealtime()
+        var recent = 0
+        var allowed = true
+        preferencesUseCases.updateSettings.execute { settings ->
+            val times = settings.vpnRestartTimes.split(",")
+                .mapNotNull { it.toLongOrNull() }
+                .filter { now - it in 0 until RESTART_WINDOW_MS }
+            recent = times.size
+            allowed = times.size < MAX_RESTARTS
+            if (allowed) settings.copy(vpnRestartTimes = (times + now).joinToString(",")) else settings
+        }.fold(
+            ifSuccess = {},
+            ifFailure = { Logger.error("Failed to save the VPN restart: ${it.message}") }
+        )
+        Logger.debug { "[Fw] Restart after process death: recent=$recent max=$MAX_RESTARTS allowed=$allowed" }
+        restartAllowed = allowed
+        allowed
+    }
+
+    /** A start that is not a restart after process death: the restart limit starts over. */
+    fun resetRestartLimit() {
+        externalScope.launch(Dispatchers.IO) {
+            preferencesUseCases.updateSettings.execute { settings ->
+                if (settings.vpnRestartTimes.isEmpty()) settings else settings.copy(vpnRestartTimes = "")
+            }.fold(
+                ifSuccess = {},
+                ifFailure = { Logger.error("Failed to reset the VPN restart limit: ${it.message}") }
             )
         }
     }
@@ -289,17 +339,15 @@ class FirewallManager @Inject constructor(
     fun vpnStartedBy(): StartSource? = VpnConnectionClient.runningSince
 
     /**
-     * True while another app's VPN is connected. A start without the user must then not call VpnService.prepare(),
-     * which would take the VPN over from that app.
+     * True while another app's VPN carries Athena's own traffic. Athena excludes itself from its own VPN, so this is
+     * never Athena's tunnel, and a VPN of another user or profile does not apply to Athena. A start without the user
+     * must then not call VpnService.prepare(), which would take the VPN over from that app.
      */
     fun isOtherVpnActive(): Boolean {
         if (VpnConnectionClient.runningSince != null) return false
         val connectivityManager = context.getSystemService(ConnectivityManager::class.java) ?: return false
-        return connectivityManager.allNetworks.any { network ->
-            val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return@any false
-            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
-                (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || capabilities.ownerUid != Process.myUid())
-        }
+        val network = connectivityManager.activeNetwork ?: return false
+        return connectivityManager.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
     }
 
     fun setDnsBlocking(enabled: Boolean) {
@@ -321,6 +369,9 @@ class FirewallManager @Inject constructor(
     }
 
     companion object {
+        private const val MAX_RESTARTS = 3
+        private const val RESTART_WINDOW_MS = 5 * 60 * 1000L
+
         /**
          * Starts a firewall service for [source], false if Android refused. A [StartSource.foreground] source uses
          * startForegroundService at once; any other tries a plain start first (no notification flicker) and falls

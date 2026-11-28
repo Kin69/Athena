@@ -35,6 +35,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CoroutineScope
 import javax.inject.Singleton
 
 
@@ -106,9 +107,10 @@ object FirewallModule {
         rootService: RootConnectionService,
         vpnService: VpnConnectionServer,
         shizukuService: ShizukuConnectionService,
-        preferencesUseCases: PreferencesUseCases
+        preferencesUseCases: PreferencesUseCases,
+        @RulesModule.ApplicationScope externalScope: CoroutineScope
     ): FirewallManager {
-        val firewallManager = FirewallManager(firewallStateManager, context, rootService, vpnService, shizukuService, preferencesUseCases)
+        val firewallManager = FirewallManager(firewallStateManager, context, rootService, vpnService, shizukuService, preferencesUseCases, externalScope)
         shizukuService.firewallManager = firewallManager
         return firewallManager
     }

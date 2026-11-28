@@ -23,6 +23,7 @@ import com.kin.athena.domain.repository.SettingsRepository
 import com.kin.athena.domain.usecase.preferences.LoadPreferences
 import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
 import com.kin.athena.domain.usecase.preferences.SavePreferences
+import com.kin.athena.domain.usecase.preferences.UpdatePreferences
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -44,7 +45,8 @@ object SettingsModule {
     fun providePreferenceUseCases(repository: SettingsRepository): PreferencesUseCases {
         return PreferencesUseCases(
             loadSettings = LoadPreferences(repository),
-            saveSettings = SavePreferences(repository)
+            saveSettings = SavePreferences(repository),
+            updateSettings = UpdatePreferences(repository)
         )
     }
 }

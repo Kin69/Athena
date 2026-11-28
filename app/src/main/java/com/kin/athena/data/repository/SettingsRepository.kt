@@ -37,25 +37,37 @@ private val settingsFields = Settings::class.java.declaredFields.filterNot { Mod
 class SettingsRepositoryImpl(private val context: Context) : SettingsRepository {
 
     override suspend fun saveSettings(settings: Settings) {
-        context.dataStore.edit { preferences ->
-            settingsFields.forEach { field ->
-                field.isAccessible = true
-                val key = field.name
-                when (val value = field.get(settings)) {
-                    is Boolean? -> value?.let { preferences[booleanPreferencesKey(key)] = it } ?: preferences.remove(booleanPreferencesKey(key))
-                    is String? -> value?.let { preferences[stringPreferencesKey(key)] = it } ?: preferences.remove(stringPreferencesKey(key))
-                    is Int? -> value?.let { preferences[intPreferencesKey(key)] = it } ?: preferences.remove(intPreferencesKey(key))
-                    is Float? -> value?.let { preferences[floatPreferencesKey(key)] = it } ?: preferences.remove(floatPreferencesKey(key))
-                    is Long? -> value?.let { preferences[longPreferencesKey(key)] = it } ?: preferences.remove(longPreferencesKey(key))
-                    null -> preferences.remove(stringPreferencesKey(key))
-                    else -> throw IllegalArgumentException("Unsupported type: ${value.javaClass}")
-                }
+        context.dataStore.edit { preferences -> preferences.write(settings) }
+    }
+
+    override suspend fun loadSettings(): Settings {
+        return context.dataStore.data.first().toSettings()
+    }
+
+    // Reads, changes and writes in one edit, so a concurrent writer cannot undo the change
+    override suspend fun updateSettings(transform: (Settings) -> Settings) {
+        context.dataStore.edit { preferences -> preferences.write(transform(preferences.toSettings())) }
+    }
+
+    private fun MutablePreferences.write(settings: Settings) {
+        val preferences = this
+        settingsFields.forEach { field ->
+            field.isAccessible = true
+            val key = field.name
+            when (val value = field.get(settings)) {
+                is Boolean? -> value?.let { preferences[booleanPreferencesKey(key)] = it } ?: preferences.remove(booleanPreferencesKey(key))
+                is String? -> value?.let { preferences[stringPreferencesKey(key)] = it } ?: preferences.remove(stringPreferencesKey(key))
+                is Int? -> value?.let { preferences[intPreferencesKey(key)] = it } ?: preferences.remove(intPreferencesKey(key))
+                is Float? -> value?.let { preferences[floatPreferencesKey(key)] = it } ?: preferences.remove(floatPreferencesKey(key))
+                is Long? -> value?.let { preferences[longPreferencesKey(key)] = it } ?: preferences.remove(longPreferencesKey(key))
+                null -> preferences.remove(stringPreferencesKey(key))
+                else -> throw IllegalArgumentException("Unsupported type: ${value.javaClass}")
             }
         }
     }
 
-    override suspend fun loadSettings(): Settings {
-        val preferences = context.dataStore.data.first()
+    private fun Preferences.toSettings(): Settings {
+        val preferences = this
         val settings = Settings()
 
         settingsFields.forEach { field ->

@@ -79,7 +79,7 @@ class NflogManager @Inject constructor(
                         pid?.let {
                             PID = pid
                             CoroutineScope(Dispatchers.IO).launch {
-                                preferencesUseCases.saveSettings.execute(settings = settings.copy(PID = pid))
+                                preferencesUseCases.updateSettings.execute { it.copy(PID = pid) }
                             }
                         }
                     }

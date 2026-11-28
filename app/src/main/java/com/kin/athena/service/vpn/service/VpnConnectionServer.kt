@@ -256,7 +256,7 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
             )
             val refusal = when {
                 !wasRunning -> "was-off"
-                !VpnConnectionClient.mayRestartAfterDeath(preferencesUseCases) -> "restart-limit"
+                !firewallManager.mayRestartAfterDeath() -> "restart-limit"
                 else -> null
             }
             val requested = refusal == null && VpnManager.start(appContext, StartSource.STICKY)

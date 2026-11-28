@@ -211,16 +211,13 @@ class SettingsViewModel @Inject constructor(
         Logger.debug { "[Settings] defaultRoute=$route" }
         _settings.value = _settings.value.copy(defaultRoute = route)
         viewModelScope.launch {
-            preferenceUseCases.saveSettings.execute(withFirewallState(_settings.value))
+            save(_settings.value)
         }
     }
 
     // firewallRunning and vpnRestartTimes are written by the firewall services: keep their stored values, not this copy
-    private suspend fun withFirewallState(settings: Settings): Settings {
-        return preferenceUseCases.loadSettings.execute().fold(
-            ifSuccess = { stored -> settings.copy(firewallRunning = stored.firewallRunning, vpnRestartTimes = stored.vpnRestartTimes) },
-            ifFailure = { settings }
-        )
+    private suspend fun save(settings: Settings) = preferenceUseCases.updateSettings.execute { stored ->
+        settings.copy(firewallRunning = stored.firewallRunning, vpnRestartTimes = stored.vpnRestartTimes)
     }
 
     fun update(newSettings: Settings, onSuccess: (() -> Unit)? = null) {
@@ -237,7 +234,7 @@ class SettingsViewModel @Inject constructor(
 
         viewModelScope.launch {
             try {
-                preferenceUseCases.saveSettings.execute(withFirewallState(newSettings)).fold(
+                save(newSettings).fold(
                     ifSuccess = {
                         // Check if blockPort80 setting changed
                         if (oldSettings.blockPort80 != newSettings.blockPort80) {

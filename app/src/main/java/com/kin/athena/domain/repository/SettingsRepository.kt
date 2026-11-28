@@ -22,4 +22,5 @@ import com.kin.athena.domain.model.Settings
 interface SettingsRepository {
     suspend fun saveSettings(settings: Settings)
     suspend fun loadSettings(): Settings
+    suspend fun updateSettings(transform: (Settings) -> Settings)
 }

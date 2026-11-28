@@ -82,6 +82,8 @@ class BootReceiver : BroadcastReceiver() {
                     return@launch
                 }
                 start(settings, source)
+                // The run state is saved before the broadcast ends and the process may be frozen
+                firewallManager.awaitRunningSaved()
                 if (source == StartSource.BOOT && settings.networkSpeedMonitor) {
                     NetworkSpeedManager.start(this@BootReceiver.context)
                     Logger.info("Network speed monitor started on boot")
@@ -139,7 +141,6 @@ class BootReceiver : BroadcastReceiver() {
                 if (firewallManager.isOtherVpnActive()) {
                     Logger.warn("Firewall not started on ${source.tag}: another VPN is active")
                     Logger.debug { "[Boot] start source=${source.tag} result=foreign-vpn" }
-                    firewallManager.setRunning(false)
                     return
                 }
                 if (!VpnManager.permissionChecker(context)) {
