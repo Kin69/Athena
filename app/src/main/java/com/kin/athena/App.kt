@@ -20,7 +20,9 @@ package com.kin.athena
 import android.os.Build
 import android.app.Activity
 import android.app.Application
+import android.app.Service
 import android.content.Context
+import android.os.Process
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.kin.athena.core.logging.Logger
@@ -84,3 +86,15 @@ class App : Application(), Configuration.Provider {
     }
 }
 
+/**
+ * A full backup (allowBackup without a backup agent) runs the app's process in restricted mode with the base
+ * Application, where Hilt cannot inject: a service created in it then crashed in Hilt_*.generatedComponent (Play:
+ * Hilt_VpnConnectionClient). Call first in onCreate, before super.onCreate(): it kills the process, which also ends
+ * that backup, and Android starts the sticky services again in a normal process.
+ */
+fun Service.exitIfRestrictedBackup(): Boolean {
+    if (application is App) return false
+    Logger.warn("${javaClass.simpleName} created in a restricted backup process, exiting pid=${Process.myPid()}")
+    Process.killProcess(Process.myPid())
+    return true
+}

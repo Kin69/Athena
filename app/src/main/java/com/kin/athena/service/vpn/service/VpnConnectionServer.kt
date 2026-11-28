@@ -45,6 +45,7 @@ import com.kin.athena.service.firewall.utils.FirewallStatus
 import com.kin.athena.service.utils.manager.FirewallManager
 import com.kin.athena.service.utils.manager.FirewallService
 import com.kin.athena.service.utils.manager.VpnManager
+import com.kin.athena.exitIfRestrictedBackup
 import com.kin.athena.service.utils.notifications.showInstallNotification
 import com.kin.athena.service.utils.notifications.showStartNotification
 import dagger.hilt.android.AndroidEntryPoint
@@ -189,6 +190,8 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
     }
 
     override fun onCreate() {
+        // A full backup runs the process with the base Application: Hilt would crash in generatedComponent
+        if (exitIfRestrictedBackup()) return
         super.onCreate()
         Logger.debug { "[Vpn] Server created" }
     }

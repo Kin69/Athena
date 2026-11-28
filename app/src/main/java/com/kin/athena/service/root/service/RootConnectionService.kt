@@ -46,6 +46,7 @@ import com.kin.athena.service.utils.notifications.showInstallNotification
 import com.kin.athena.service.vpn.network.util.NetworkConstants
 import com.kin.athena.service.utils.manager.FirewallService
 import com.kin.athena.service.utils.notifications.showStartNotification
+import com.kin.athena.exitIfRestrictedBackup
 import com.kin.athena.service.utils.receiver.AppChangeCallback
 import com.kin.athena.service.utils.receiver.AppChangeReceiver
 import dagger.hilt.android.AndroidEntryPoint
@@ -82,6 +83,11 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
     private var ipAddresses: List<Ip>? = null
 
     private val serviceContext: Context = this
+
+    override fun onCreate() {
+        if (exitIfRestrictedBackup()) return
+        super.onCreate()
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Logger.debug { "[Root] onStartCommand action=${intent?.action} flags=$flags startId=$startId package=${intent?.getStringExtra("packageName")}" }

@@ -27,6 +27,7 @@ import com.kin.athena.core.logging.Logger
 import com.kin.athena.service.utils.manager.VpnManager
 import com.kin.athena.service.utils.manager.FirewallManager
 import com.kin.athena.service.vpn.service.VpnConnectionServer
+import com.kin.athena.exitIfRestrictedBackup
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -39,6 +40,11 @@ import javax.inject.Inject
 class DnsQuickSettingsTile : TileService() {
 
     @Inject lateinit var firewallManager: FirewallManager
+
+    override fun onCreate() {
+        if (exitIfRestrictedBackup()) return
+        super.onCreate()
+    }
 
     override fun onTileAdded() {
         super.onTileAdded()

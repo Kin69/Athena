@@ -26,6 +26,7 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.kin.athena.R
+import com.kin.athena.exitIfRestrictedBackup
 import com.kin.athena.service.vpn.network.util.NetworkConstants
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.data.service.ConnectionStateManager
@@ -67,6 +68,8 @@ class VpnConnectionClient : VpnService(), ConnectionStateManager.UnderlyingNetwo
     }
 
     override fun onCreate() {
+        // A full backup runs the process with the base Application: Hilt would crash in generatedComponent
+        if (exitIfRestrictedBackup()) return
         super.onCreate()
         Logger.debug { "[Vpn] Client created" }
     }

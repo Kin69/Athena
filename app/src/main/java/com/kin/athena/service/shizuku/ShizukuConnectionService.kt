@@ -19,6 +19,7 @@ import com.kin.athena.service.firewall.utils.FirewallStatus
 import com.kin.athena.service.utils.manager.FirewallManager
 import com.kin.athena.service.utils.manager.FirewallService
 import com.kin.athena.service.utils.notifications.showStartNotification
+import com.kin.athena.exitIfRestrictedBackup
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -94,6 +95,7 @@ class ShizukuConnectionService : Service(), CoroutineScope by CoroutineScope(Dis
     }
 
     override fun onCreate() {
+        if (exitIfRestrictedBackup()) return
         super.onCreate()
         Logger.info("ShizukuConnectionService: onCreate")
         // Log to verify dependencies are injected
