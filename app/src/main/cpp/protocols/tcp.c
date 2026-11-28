@@ -633,6 +633,15 @@ jboolean handle_tcp(const struct arguments *args, const uint8_t *pkt, size_t len
                 cur->tcp.state = TCP_CLOSING;
                 return 0;
             } else {
+                // A segment starting before what was already taken is a keepalive probe (seq one
+                // below) or a resend after a lost ACK. RFC 9293 asks for an ACK, otherwise the app's
+                // kernel gives up on an idle connection after a few unanswered probes.
+                if (!tcphdr->syn && compare_u32(ntohl(tcphdr->seq), cur->tcp.remote_seq) < 0) {
+                    log_android(ANDROID_LOG_DEBUG, "TCP old segment seq %u len %u, acknowledging %u",
+                                ntohl(tcphdr->seq) - cur->tcp.remote_start, datalen, cur->tcp.remote_seq - cur->tcp.remote_start);
+                    write_ack(args, &cur->tcp);
+                }
+
                 if (!tcphdr->ack || ntohl(tcphdr->ack_seq) == cur->tcp.local_seq) {
                     if (tcphdr->syn) {
                     } else if (tcphdr->fin) {
