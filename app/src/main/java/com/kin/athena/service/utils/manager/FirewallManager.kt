@@ -21,18 +21,29 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.IBinder
+import android.os.Process
+import android.provider.Settings
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
+import androidx.core.content.ContextCompat
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.domain.model.Application
+import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
 import com.kin.athena.service.firewall.utils.FirewallStatus
 import com.kin.athena.service.root.service.RootConnectionService
 import com.kin.athena.service.shizuku.ShizukuConnectionService
-import com.kin.athena.service.utils.notifications.cancelFirewallNotRunningNotification
+import com.kin.athena.service.vpn.network.util.NetworkConstants
+import com.kin.athena.service.vpn.service.VpnConnectionClient
 import com.kin.athena.service.vpn.service.VpnConnectionServer
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
@@ -42,6 +53,22 @@ enum class FirewallMode {
     ROOT,
     VPN,
     SHIZUKU,
+}
+
+/**
+ * Who started the firewall. [foreground]: a broadcast receiver in the background (boot, app update), where only
+ * startForegroundService is allowed on every version, so the service calls startForeground first thing.
+ */
+enum class StartSource(val tag: String, val foreground: Boolean) {
+    USER("user", false),
+    BOOT("boot", true),
+    UPDATE("update", true),
+    ALWAYS_ON("always-on", false),
+    STICKY("sticky", false);
+
+    companion object {
+        fun of(tag: String?): StartSource = entries.firstOrNull { it.tag == tag } ?: USER
+    }
 }
 
 interface FirewallService {
@@ -67,7 +94,8 @@ class FirewallManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val rootService: FirewallService,
     private val vpnService: FirewallService,
-    private val shizukuService: FirewallService
+    private val shizukuService: FirewallService,
+    private val preferencesUseCases: PreferencesUseCases
 ) {
 
     private val _rulesLoaded: MutableStateFlow<FirewallStatus> = MutableStateFlow(FirewallStatus.OFFLINE)
@@ -192,8 +220,7 @@ class FirewallManager @Inject constructor(
         Logger.debug { "[Fw] startFirewall mode=${firewallStateManager.mode} source=${source.tag} status=${_rulesLoaded.value.name()} by ${Logger.caller()}" }
         updateService()
         bindService()
-        FirewallStart.setShouldRun(context, true)
-        if (source == StartSource.USER) cancelFirewallNotRunningNotification(context)
+        setRunning(true)
         return when {
             source == StartSource.USER -> {
                 currentService.value?.startService(context) ?: Logger.warn("Service not available for start.")
@@ -211,7 +238,7 @@ class FirewallManager @Inject constructor(
     fun stopFirewall() {
         Logger.debug { "[Fw] stopFirewall mode=${firewallStateManager.mode} status=${_rulesLoaded.value.name()} by ${Logger.caller()}" }
         // Off by the user: nothing brings it back by itself (app update, restart after a crash)
-        FirewallStart.setShouldRun(context, false)
+        setRunning(false)
         updateService()
         unbindService()
         currentService.value?.stopService(context) ?: Logger.warn("Service not available for stop.")
@@ -225,8 +252,54 @@ class FirewallManager @Inject constructor(
     fun onVpnRevoked() {
         Logger.debug { "[Fw] VPN revoked: mode=${firewallStateManager.mode} status=${_rulesLoaded.value.name()} bound=$isServiceBound" }
         if (firewallStateManager.mode != FirewallMode.VPN) return
-        FirewallStart.setShouldRun(context, false)
+        setRunning(false)
         unbindService()
+    }
+
+    /** Saves whether the firewall should run (Settings.firewallRunning): an app update and a sticky restart follow it. */
+    fun setRunning(running: Boolean) {
+        CoroutineScope(Dispatchers.IO).launch {
+            preferencesUseCases.loadSettings.execute().fold(
+                ifSuccess = { settings ->
+                    if (settings.firewallRunning != running) {
+                        Logger.debug { "[Fw] firewallRunning=$running" }
+                        preferencesUseCases.saveSettings.execute(settings.copy(firewallRunning = running)).fold(
+                            ifSuccess = {},
+                            ifFailure = { Logger.error("Failed to save the firewall state: ${it.message}") }
+                        )
+                    }
+                },
+                ifFailure = { Logger.error("Failed to load settings: ${it.message}") }
+            )
+        }
+    }
+
+    /**
+     * True if Athena is the Always-on VPN app, which the system starts itself. Null when Android does not let apps
+     * read the setting (12 and later).
+     */
+    fun isAlwaysOnApp(): Boolean? = try {
+        Settings.Secure.getString(context.contentResolver, "always_on_vpn_app") == context.packageName
+    } catch (e: SecurityException) {
+        Logger.debug { "[Fw] always_on_vpn_app is not readable: ${e.message}" }
+        null
+    }
+
+    /** Who started the VPN that runs in this process, null when none runs. */
+    fun vpnStartedBy(): StartSource? = VpnConnectionClient.runningSince
+
+    /**
+     * True while another app's VPN is connected. A start without the user must then not call VpnService.prepare(),
+     * which would take the VPN over from that app.
+     */
+    fun isOtherVpnActive(): Boolean {
+        if (VpnConnectionClient.runningSince != null) return false
+        val connectivityManager = context.getSystemService(ConnectivityManager::class.java) ?: return false
+        return connectivityManager.allNetworks.any { network ->
+            val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return@any false
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || capabilities.ownerUid != Process.myUid())
+        }
     }
 
     fun setDnsBlocking(enabled: Boolean) {
@@ -244,6 +317,40 @@ class FirewallManager @Inject constructor(
         } else {
             Logger.warn("Cannot get DNS blocking status: Service is not bound.")
             false
+        }
+    }
+
+    companion object {
+        /**
+         * Starts a firewall service for [source], false if Android refused. A [StartSource.foreground] source uses
+         * startForegroundService at once; any other tries a plain start first (no notification flicker) and falls
+         * back to startForegroundService when Android refuses it in the background. The extra
+         * [NetworkConstants.EXTRA_START_FOREGROUND] tells the service to call startForeground.
+         */
+        fun startFirewallService(context: Context, intent: Intent, source: StartSource): Boolean {
+            intent.putExtra(NetworkConstants.EXTRA_START_SOURCE, source.tag)
+            if (!source.foreground) {
+                try {
+                    val started = context.startService(intent) != null
+                    Logger.debug { "[Fw] startService(${intent.component?.shortClassName}) source=${source.tag} -> $started" }
+                    return started
+                } catch (e: IllegalStateException) {
+                    // BackgroundServiceStartNotAllowedException on 12+ is an IllegalStateException too
+                    Logger.warn("Background start refused, starting ${intent.component?.shortClassName} in the foreground: ${e.message}")
+                }
+            }
+            return try {
+                intent.putExtra(NetworkConstants.EXTRA_START_FOREGROUND, true)
+                ContextCompat.startForegroundService(context, intent)
+                Logger.debug { "[Fw] startForegroundService(${intent.component?.shortClassName}) source=${source.tag}" }
+                true
+            } catch (e: IllegalStateException) {
+                Logger.error("Failed to start ${intent.component?.shortClassName} (source=${source.tag}): ${e.message}", e)
+                false
+            } catch (e: SecurityException) {
+                Logger.error("Failed to start ${intent.component?.shortClassName} (source=${source.tag}): ${e.message}", e)
+                false
+            }
         }
     }
 }

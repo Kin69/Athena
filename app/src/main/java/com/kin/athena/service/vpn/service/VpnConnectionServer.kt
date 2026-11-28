@@ -44,13 +44,12 @@ import com.kin.athena.service.firewall.handler.RuleHandler
 import com.kin.athena.service.firewall.utils.FirewallStatus
 import com.kin.athena.service.utils.manager.FirewallManager
 import com.kin.athena.service.utils.manager.FirewallService
-import com.kin.athena.service.utils.manager.FirewallStart
 import com.kin.athena.service.utils.manager.StartSource
 import com.kin.athena.service.utils.manager.VpnManager
 import com.kin.athena.exitIfRestrictedBackup
-import com.kin.athena.service.utils.notifications.showFirewallNotRunningNotification
 import com.kin.athena.service.utils.notifications.showInstallNotification
 import com.kin.athena.service.utils.notifications.showStartNotification
+import com.kin.athena.service.utils.notifications.startForegroundForStart
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.*
@@ -247,28 +246,30 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
      * ignores it if its own sticky restart already brought the VPN back.
      */
     private fun onStickyRestart(startId: Int): Int {
-        val refusal = when {
-            !FirewallStart.shouldRun(this) -> "was-off"
-            !VpnConnectionClient.mayRestartAfterDeath(this) -> "restart-limit"
-            else -> null
-        }
-        if (refusal != null) {
-            Logger.debug { "[Vpn] start source=${StartSource.STICKY.tag} by=server result=$refusal" }
-            if (refusal == "restart-limit") {
-                Logger.warn("VPN died too often, staying off until the user starts it.")
-                showFirewallNotRunningNotification(this, StartSource.STICKY, "it stopped too often in a short time", FirewallStart.hasVpnConsent(this))
+        launch(Dispatchers.IO) {
+            val wasRunning = preferencesUseCases.loadSettings.execute().fold(
+                ifSuccess = { it.firewallRunning },
+                ifFailure = {
+                    Logger.error("Failed to load settings: ${it.message}")
+                    false
+                }
+            )
+            val refusal = when {
+                !wasRunning -> "was-off"
+                !VpnConnectionClient.mayRestartAfterDeath(preferencesUseCases) -> "restart-limit"
+                else -> null
             }
-            isStoppedBySelf = true
-            stopSelf(startId)
-            return START_NOT_STICKY
-        }
-        val requested = VpnManager.start(this, StartSource.STICKY)
-        Logger.debug { "[Vpn] start source=${StartSource.STICKY.tag} by=server result=${if (requested) "client-requested" else "refused"}" }
-        if (!requested) {
-            showFirewallNotRunningNotification(this, StartSource.STICKY, "Android refused to start the VPN client", FirewallStart.hasVpnConsent(this))
-            isStoppedBySelf = true
-            stopSelf(startId)
-            return START_NOT_STICKY
+            val requested = refusal == null && VpnManager.start(appContext, StartSource.STICKY)
+            Logger.debug { "[Vpn] start source=${StartSource.STICKY.tag} by=server result=${refusal ?: if (requested) "client-requested" else "refused"}" }
+            if (refusal == "restart-limit") Logger.warn("VPN died too often, staying off until the user starts it.")
+            if (!requested) {
+                withContext(Dispatchers.Main) {
+                    if (netGuardJob == null) {
+                        isStoppedBySelf = true
+                        stopSelf(startId)
+                    }
+                }
+            }
         }
         return START_STICKY
     }
@@ -370,7 +371,9 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         Logger.debug { "[Vpn] Server startVpn fd=$vpnInterfaceFd tunnelBefore=${::tunnelManager.isInitialized} engineBefore=${netGuardJob?.isActive == true}" }
         if (vpnInterfaceFd == -1) Logger.debug { "[Vpn] START_VPN without an fd, nothing started" }
         if (vpnInterfaceFd != -1) {
-            // Start foreground service immediately to avoid timing issues
+            // Started by startForegroundService: foreground before the apps are read (5 s on Android 8), then the
+            // notification with the app counts replaces it
+            startForegroundForStart()
             runBlocking {
                 loadApplications()
                 showStartNotification(installedApplications!!, preferencesUseCases)

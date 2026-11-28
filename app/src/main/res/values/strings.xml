@@ -23,11 +23,6 @@
     <string name="vpn_service_running">Enforcing rules</string>
     <string name="vpn_service_channel_name">VPN Service Notifications</string>
     <string name="vpn_service_channel_description">Notifications for VPN service status and updates</string>
-    <string name="firewall_not_running_title">Athena firewall is not running</string>
-    <string name="firewall_not_running_tap_start">Tap to start it</string>
-    <string name="firewall_not_running_tap_open">Tap to open Athena and start it</string>
-    <string name="firewall_not_running_channel_name">Firewall not running</string>
-    <string name="firewall_not_running_channel_description">Tells you when the firewall could not start by itself, for example after a restart or an update</string>
     <string name="vpn_permission_title">Choose Method</string>
     <string name="vpn_permission_description">Select your preferred protection method for network filtering</string>
     <string name="settings_colors">Colors &amp; Styles</string>

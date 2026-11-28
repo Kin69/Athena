@@ -88,9 +88,9 @@ class App : Application(), Configuration.Provider {
 
 /**
  * A full backup (allowBackup without a backup agent) runs the app's process in restricted mode with the base
- * Application, where Hilt cannot inject: a service created in it then crashed in Hilt_*.generatedComponent (Play:
- * Hilt_VpnConnectionClient). Call first in onCreate, before super.onCreate(): it kills the process, which also ends
- * that backup, and Android starts the sticky services again in a normal process.
+ * Application, where Hilt cannot inject: a service created in it would crash in Hilt_*.generatedComponent. Call first
+ * in onCreate, before super.onCreate(): it kills the process, which also ends that backup, and Android starts the
+ * sticky services again in a normal process.
  */
 fun Service.exitIfRestrictedBackup(): Boolean {
     if (application is App) return false
@@ -98,6 +98,3 @@ fun Service.exitIfRestrictedBackup(): Boolean {
     Process.killProcess(Process.myPid())
     return true
 }
-
-/** For broadcast receivers: false in a restricted backup process, where Hilt is not available. */
-fun Context.isHiltApp(): Boolean = applicationContext is App

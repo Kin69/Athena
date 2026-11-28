@@ -105,9 +105,10 @@ object FirewallModule {
         @ApplicationContext context: Context,
         rootService: RootConnectionService,
         vpnService: VpnConnectionServer,
-        shizukuService: ShizukuConnectionService
+        shizukuService: ShizukuConnectionService,
+        preferencesUseCases: PreferencesUseCases
     ): FirewallManager {
-        val firewallManager = FirewallManager(firewallStateManager, context, rootService, vpnService, shizukuService)
+        val firewallManager = FirewallManager(firewallStateManager, context, rootService, vpnService, shizukuService, preferencesUseCases)
         shizukuService.firewallManager = firewallManager
         return firewallManager
     }

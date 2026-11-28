@@ -98,3 +98,26 @@ suspend fun Service.showStartNotification(applications: List<Application>, prefe
         ifFailure = { Logger.error("Failed to load settings: ${it.message}") }
     )
 }
+/**
+ * After startForegroundService, Android needs startForeground within 5 s (8), 10 s (9-14) or 30 s (15+), so this runs
+ * first in onStartCommand. The service notification above (same id 2) replaces it. Another [notificationId] keeps a
+ * running firewall's notification untouched.
+ */
+fun Service.startForegroundForStart(notificationId: Int = 2) {
+    // Never raises the importance of an existing channel: the "permanent notification" choice stays
+    val channelID = NotificationUtils.createNotificationChannel(
+        context = this,
+        channelId = "service_running",
+        channelName = R.string.vpn_service_channel_name,
+        channelDescription = R.string.vpn_service_channel_description,
+        importance = NotificationManager.IMPORTANCE_LOW
+    )
+    val notification = NotificationCompat.Builder(this, channelID)
+        .setContentTitle(getString(R.string.vpn_service_running))
+        .setSmallIcon(R.drawable.logo)
+        .setSilent(true)
+        .setPriority(NotificationCompat.PRIORITY_LOW)
+        .build()
+    // On 29+ this uses the manifest's type, specialUse, which is allowed from BOOT_COMPLETED on 15+
+    startForeground(notificationId, notification)
+}

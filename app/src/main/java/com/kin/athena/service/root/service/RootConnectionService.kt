@@ -47,7 +47,6 @@ import com.kin.athena.service.vpn.network.util.NetworkConstants
 import com.kin.athena.service.utils.manager.FirewallService
 import com.kin.athena.service.utils.notifications.showStartNotification
 import com.kin.athena.service.utils.notifications.startForegroundForStart
-import com.kin.athena.service.utils.manager.FirewallStart
 import com.kin.athena.service.utils.manager.StartSource
 import com.kin.athena.exitIfRestrictedBackup
 import com.kin.athena.service.utils.receiver.AppChangeCallback
@@ -198,14 +197,14 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
 
     companion object {
         /**
-         * Starts the root firewall for [source]. A plain startService from the background (boot) was refused with an
-         * IllegalStateException and crashed the app, as in VPN mode: see FirewallStart.startService.
+         * Starts the root firewall for [source]. From the background (boot, update) a plain startService is refused with
+         * an IllegalStateException, so this goes through FirewallManager.startFirewallService.
          */
         fun start(context: Context, source: StartSource): Boolean {
             val intent = Intent(context, RootConnectionService::class.java).apply {
                 action = NetworkConstants.ACTION_START_ROOT
             }
-            return FirewallStart.startService(context, intent, source).also {
+            return FirewallManager.startFirewallService(context, intent, source).also {
                 Logger.debug { "[Root] start source=${source.tag} result=${if (it) "requested" else "refused"}" }
             }
         }

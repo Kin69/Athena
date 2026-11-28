@@ -24,43 +24,38 @@ import android.os.Build
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.domain.model.Settings
 import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
-import com.kin.athena.isHiltApp
 import com.kin.athena.service.utils.manager.FirewallManager
 import com.kin.athena.service.utils.manager.FirewallMode
-import com.kin.athena.service.utils.manager.FirewallStart
 import com.kin.athena.service.utils.manager.NetworkSpeedManager
 import com.kin.athena.service.utils.manager.StartSource
-import com.kin.athena.service.utils.notifications.showFirewallNotRunningNotification
-import com.kin.athena.service.vpn.service.VpnConnectionClient
-import dagger.hilt.EntryPoint
-import dagger.hilt.InstallIn
-import dagger.hilt.android.EntryPointAccessors
-import dagger.hilt.components.SingletonComponent
+import com.kin.athena.service.utils.manager.VpnManager
+import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import javax.inject.Inject
 
 /**
  * Starts the firewall after a reboot (BOOT_COMPLETED, if "start on boot" is on) and after an update of Athena
- * (MY_PACKAGE_REPLACED, if it was running before). Both broadcasts allow a foreground-service start from the
- * background, so the start happens here, inside the receiver's window (goAsync), with startForegroundService on every
- * API. Before, a plain startService from a coroutine crashed on Android 8-11, and the Android 15+ WorkManager detour
- * ran after the window and left the firewall off without a word.
- *
+ * (MY_PACKAGE_REPLACED, if it was running before). Both broadcasts allow a foreground service start from the
+ * background, so the start is sent inside the receiver's window (goAsync), with startForegroundService on every API.
  * Always-on VPN does not need this: the system starts the VPN itself at unlock and after an update.
- *
- * No @AndroidEntryPoint: in a restricted backup process Hilt is not available, so the receiver checks that first.
  */
+@AndroidEntryPoint
 class BootReceiver : BroadcastReceiver() {
 
-    @EntryPoint
-    @InstallIn(SingletonComponent::class)
-    interface BootReceiverEntryPoint {
-        fun firewallManager(): FirewallManager
-        fun preferencesUseCases(): PreferencesUseCases
-    }
+    @Inject
+    lateinit var firewallManager: FirewallManager
+
+    @Inject
+    lateinit var preferencesUseCases: PreferencesUseCases
+
+    @Inject
+    @ApplicationContext
+    lateinit var context: Context
 
     override fun onReceive(context: Context, intent: Intent) {
         Logger.debug { "[Boot] Received ${intent.action} (SDK ${Build.VERSION.SDK_INT})" }
@@ -69,18 +64,12 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_MY_PACKAGE_REPLACED -> StartSource.UPDATE
             else -> return
         }
-        if (!context.isHiltApp()) {
-            Logger.warn("Ignoring ${intent.action}: restricted backup process")
-            return
-        }
-        val entryPoint = EntryPointAccessors.fromApplication(context.applicationContext, BootReceiverEntryPoint::class.java)
-        val appContext = context.applicationContext
         // Keeps the broadcast, and with it the exemption from the background start limits, until the start is sent
         val pending = goAsync()
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        CoroutineScope(Dispatchers.IO).launch {
             try {
                 val settings = withTimeoutOrNull(SETTINGS_TIMEOUT_MS) {
-                    entryPoint.preferencesUseCases().loadSettings.execute().fold(
+                    preferencesUseCases.loadSettings.execute().fold(
                         ifSuccess = { it },
                         ifFailure = {
                             Logger.error("Failed to load settings on ${source.tag}: ${it.message}")
@@ -89,80 +78,78 @@ class BootReceiver : BroadcastReceiver() {
                     )
                 }
                 if (settings == null) {
-                    Logger.debug { "[Boot] start source=${source.tag} result=no-settings" }
-                    if (FirewallStart.shouldRun(appContext)) {
-                        showFirewallNotRunningNotification(appContext, source, "settings could not be read", FirewallStart.hasVpnConsent(appContext))
-                    }
+                    Logger.warn("Firewall not started on ${source.tag}: settings could not be read")
                     return@launch
                 }
-                start(appContext, entryPoint.firewallManager(), settings, source)
+                start(settings, source)
                 if (source == StartSource.BOOT && settings.networkSpeedMonitor) {
-                    NetworkSpeedManager.start(appContext)
+                    NetworkSpeedManager.start(this@BootReceiver.context)
                     Logger.info("Network speed monitor started on boot")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Logger.error("Firewall start on ${source.tag} failed: ${e.message}", e)
-                showFirewallNotRunningNotification(appContext, source, "${e.javaClass.simpleName}: ${e.message}", FirewallStart.hasVpnConsent(appContext))
             } finally {
                 pending.finish()
             }
         }
     }
 
-    private fun start(context: Context, firewallManager: FirewallManager, settings: Settings, source: StartSource) {
+    private fun start(settings: Settings, source: StartSource) {
         val mode = when {
             settings.useRootMode == true -> FirewallMode.ROOT
             settings.useShizukuMode == true -> FirewallMode.SHIZUKU
             else -> FirewallMode.VPN
         }
-        val wasOn = FirewallStart.shouldRun(context)
-        val alwaysOn = if (mode == FirewallMode.VPN) FirewallStart.isAlwaysOnApp(context) else false
+        val alwaysOn = if (mode == FirewallMode.VPN) firewallManager.isAlwaysOnApp() else false
         Logger.debug {
-            "[Boot] source=${source.tag} startOnBoot=${settings.startOnBoot} mode=$mode wasOn=$wasOn alwaysOn=${alwaysOn ?: "unknown"} " +
-                "speedMonitor=${settings.networkSpeedMonitor}"
+            "[Boot] source=${source.tag} startOnBoot=${settings.startOnBoot} mode=$mode wasOn=${settings.firewallRunning} " +
+                "alwaysOn=${alwaysOn ?: "unknown"} speedMonitor=${settings.networkSpeedMonitor}"
         }
         // Boot follows "start on boot"; an update restores the state from before it
         val wanted = when (source) {
             StartSource.BOOT -> settings.startOnBoot
-            else -> wasOn || alwaysOn == true
+            else -> settings.firewallRunning || alwaysOn == true
         }
         if (!wanted) {
             Logger.debug { "[Boot] start source=${source.tag} result=${if (source == StartSource.BOOT) "start-on-boot-off" else "was-off"}" }
             return
         }
         when (mode) {
-            FirewallMode.SHIZUKU -> {
-                // Shizuku is not running after a reboot, and the VPN must not stand in for it
-                Logger.debug { "[Boot] start source=${source.tag} result=skipped-shizuku" }
-                if (wasOn) showFirewallNotRunningNotification(context, source, "Shizuku mode needs the app", canStartVpn = false)
-            }
+            // Shizuku is not running after a reboot, and the VPN must not stand in for it
+            FirewallMode.SHIZUKU -> Logger.debug { "[Boot] start source=${source.tag} result=skipped-shizuku" }
             FirewallMode.ROOT -> {
                 firewallManager.setFirewallMode(FirewallMode.ROOT)
                 val started = firewallManager.startFirewall(source)
                 Logger.debug { "[Boot] start source=${source.tag} mode=root result=${if (started) "requested" else "refused"}" }
-                if (!started) showFirewallNotRunningNotification(context, source, "Android refused the start", canStartVpn = false)
             }
             FirewallMode.VPN -> {
-                // At boot the system starts an Always-on VPN itself (at unlock, before BOOT_COMPLETED). A second start
-                // is harmless (the client ignores it), but skipping it keeps the two from racing. Readable up to 11.
+                // At boot the system starts an Always-on VPN itself, at unlock. A second start would be harmless (the
+                // client ignores it); skipping it avoids the race. The setting is readable up to Android 11 only.
                 if (source == StartSource.BOOT && alwaysOn == true) {
                     Logger.debug { "[Boot] start source=${source.tag} result=skipped-always-on" }
                     return
                 }
-                // From 12 on the setting is not readable, but an Always-on start at unlock is usually done by now
-                VpnConnectionClient.runningSince?.let {
+                firewallManager.vpnStartedBy()?.let {
                     Logger.debug { "[Boot] start source=${source.tag} result=already-running (started by ${it.tag})" }
                     return
                 }
-                if (!FirewallStart.hasVpnConsent(context)) {
+                // VpnService.prepare() would take the VPN over from the other app
+                if (firewallManager.isOtherVpnActive()) {
+                    Logger.warn("Firewall not started on ${source.tag}: another VPN is active")
+                    Logger.debug { "[Boot] start source=${source.tag} result=foreign-vpn" }
+                    firewallManager.setRunning(false)
+                    return
+                }
+                if (!VpnManager.permissionChecker(context)) {
+                    Logger.warn("Firewall not started on ${source.tag}: no VPN permission")
                     Logger.debug { "[Boot] start source=${source.tag} result=no-consent" }
-                    showFirewallNotRunningNotification(context, source, "no VPN permission", canStartVpn = false)
                     return
                 }
                 firewallManager.setFirewallMode(FirewallMode.VPN)
                 val started = firewallManager.startFirewall(source)
                 Logger.debug { "[Boot] start source=${source.tag} mode=vpn result=${if (started) "requested" else "refused"}" }
-                if (!started) showFirewallNotRunningNotification(context, source, "Android refused the start", canStartVpn = true)
             }
         }
     }

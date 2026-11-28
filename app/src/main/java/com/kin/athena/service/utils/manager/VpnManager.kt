@@ -41,7 +41,7 @@ import kotlinx.coroutines.launch
 object VpnManager {
     /** Starts VpnConnectionClient for [source]. False if Android refused the start (it is logged). */
     fun start(context: Context, source: StartSource = StartSource.USER): Boolean {
-        Logger.debug { "[Vpn] VpnManager.start source=${source.tag} by ${Logger.caller()} prepared=${FirewallStart.hasVpnConsent(context)}" }
+        Logger.debug { "[Vpn] VpnManager.start source=${source.tag} by ${Logger.caller()}" }
         return startVpnService(context, source)
     }
 
@@ -93,7 +93,13 @@ object VpnManager {
     }
 
     fun permissionChecker(context: Context): Boolean {
-        return VpnService.prepare(context) == null
+        // prepare() throws while another app holds Always-on VPN with lockdown
+        return try {
+            VpnService.prepare(context) == null
+        } catch (e: IllegalStateException) {
+            Logger.warn("VPN permission unavailable: ${e.message}")
+            false
+        }
     }
 
     private fun startVpnService(context: Context, source: StartSource): Boolean {
@@ -104,7 +110,7 @@ object VpnManager {
         // the plain start in the background, startForegroundService, and the client calls startForeground at once.
         // Android allows that for a VPN app with consent: always on 8-11, OP_ACTIVATE_VPN or the receiver's
         // allowlist on 12+, and specialUse is allowed from BOOT_COMPLETED on 15+.
-        return FirewallStart.startService(context, vpnServiceIntent, source)
+        return FirewallManager.startFirewallService(context, vpnServiceIntent, source)
     }
 
     fun stop(context: Context) {
