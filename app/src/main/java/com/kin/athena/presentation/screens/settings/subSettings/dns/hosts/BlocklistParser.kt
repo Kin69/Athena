@@ -16,8 +16,6 @@
 
 package com.kin.athena.presentation.screens.settings.subSettings.dns.hosts
 
-import com.kin.athena.core.logging.Logger
-
 /**
  * Represents a parsed blocklist rule with its type and pattern
  */
@@ -25,8 +23,10 @@ sealed class BlocklistRule {
     data class PlainDomain(val domain: String) : BlocklistRule()
     /** The domain and all of its subdomains, as ABP "||x^" and dnsmasq "address=/x/" mean it */
     data class SuffixDomain(val domain: String) : BlocklistRule()
-    data class WildcardDomain(val pattern: String, val regex: Regex) : BlocklistRule()
-    data class RegexPattern(val pattern: String, val regex: Regex) : BlocklistRule()
+    /** "*" stands for any run of characters. Matched by [DomainPatterns] without a Regex. */
+    data class WildcardDomain(val pattern: String) : BlocklistRule()
+    /** Not compiled here: [DomainPatterns] compiles only the patterns that need a real Regex */
+    data class RegexPattern(val pattern: String) : BlocklistRule()
     data class WhitelistDomain(val domain: String) : BlocklistRule()
 }
 
@@ -112,8 +112,7 @@ object BlocklistParser {
             if (domain.isNotEmpty() && isValidDomain(domain)) {
                 // Check if it contains wildcards
                 if (domain.contains("*")) {
-                    val regex = wildcardToRegex(domain)
-                    return BlocklistRule.WildcardDomain(domain, regex)
+                    return BlocklistRule.WildcardDomain(domain)
                 }
                 return BlocklistRule.SuffixDomain(domain)
             }
@@ -154,8 +153,7 @@ object BlocklistParser {
 
         // Check if it contains wildcards
         if (domain.contains('*')) {
-            val regex = wildcardToRegex(domain)
-            return BlocklistRule.WildcardDomain(domain, regex)
+            return BlocklistRule.WildcardDomain(domain)
         }
         return BlocklistRule.SuffixDomain(domain)
     }
@@ -177,13 +175,8 @@ object BlocklistParser {
             return null
         }
 
-        return try {
-            val regex = Regex(pattern, RegexOption.IGNORE_CASE)
-            BlocklistRule.RegexPattern(pattern, regex)
-        } catch (e: Exception) {
-            Logger.error("Invalid regex pattern: $pattern", e)
-            null
-        }
+        // Browser rules such as "/ads/banner/" can never match a host name
+        return if (HostRegex.canMatchHostName(pattern)) BlocklistRule.RegexPattern(pattern) else null
     }
 
     /**
@@ -206,14 +199,8 @@ object BlocklistParser {
             return null
         }
 
-        // Try to compile as regex
-        return try {
-            val regex = Regex(cleanLine, RegexOption.IGNORE_CASE)
-            BlocklistRule.RegexPattern(cleanLine, regex)
-        } catch (e: Exception) {
-            // Not a valid regex pattern, let other parsers try
-            null
-        }
+        // Browser rules such as "-ad-banner.$image" can never match a host name
+        return if (HostRegex.canMatchHostName(cleanLine)) BlocklistRule.RegexPattern(cleanLine) else null
     }
 
     /**
@@ -239,8 +226,7 @@ object BlocklistParser {
             return null
         }
 
-        val regex = wildcardToRegex(cleanLine)
-        return BlocklistRule.WildcardDomain(cleanLine, regex)
+        return BlocklistRule.WildcardDomain(cleanLine)
     }
 
     /**
@@ -305,18 +291,6 @@ object BlocklistParser {
             }
         }
         return text
-    }
-
-    /**
-     * Convert wildcard pattern to regex
-     * Example: *.example.com -> ^.*\.example\.com$
-     */
-    private fun wildcardToRegex(pattern: String): Regex {
-        val regexPattern = pattern
-            .replace(".", "\\.")
-            .replace("*", ".*")
-
-        return Regex("^$regexPattern$", RegexOption.IGNORE_CASE)
     }
 
     /**

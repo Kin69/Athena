@@ -127,8 +127,7 @@ class RuleDatabase {
         val withSubdomains: LongArray,
         val allowExact: LongArray,
         val allowWithSubdomains: LongArray,
-        val wildcard: List<BlocklistRule.WildcardDomain>,
-        val regex: List<BlocklistRule.RegexPattern>,
+        val patterns: DomainPatterns,
     )
 
     /** A growable LongArray, so a list of a million names never holds a million boxed values. */
@@ -167,13 +166,12 @@ class RuleDatabase {
         val withSubdomains = HashList(previous.withSubdomains.size)
         val allowExact = HashList(previous.allowExact.size)
         val allowWithSubdomains = HashList(previous.allowWithSubdomains.size)
-        val wildcard = ArrayList<BlocklistRule.WildcardDomain>()
-        val regex = ArrayList<BlocklistRule.RegexPattern>()
+        val patterns = DomainPatterns.Builder()
     }
 
     // Replaced as a whole, so lookups on the tunnel thread never see a half-loaded rule set
     @Volatile
-    private var snapshot = Snapshot(NO_HASHES, NO_HASHES, NO_HASHES, NO_HASHES, emptyList(), emptyList())
+    private var snapshot = Snapshot(NO_HASHES, NO_HASHES, NO_HASHES, NO_HASHES, DomainPatterns.EMPTY)
     private val requested = AtomicLong(0)
     private var completed = 0L // guarded by parseLock
 
@@ -196,21 +194,8 @@ class RuleDatabase {
             return true
         }
 
-        // Check wildcard rules
-        for (rule in current.wildcard) {
-            if (rule.regex.matches(lowerHost)) {
-                return true
-            }
-        }
-
-        // Check regex rules
-        for (rule in current.regex) {
-            if (rule.regex.matches(lowerHost)) {
-                return true
-            }
-        }
-
-        return false
+        // Check the wildcard and regex rules
+        return current.patterns.matches(lowerHost)
     }
 
 
@@ -290,19 +275,22 @@ class RuleDatabase {
 
         val exact = build.exact.toSortedArray()
         val withSubdomains = build.withSubdomains.toSortedArray()
+        val patterns = build.patterns.build()
         val newSnapshot = Snapshot(
             exact = exact,
             withSubdomains = withSubdomains,
             allowExact = build.allowExact.toSortedArray(remove = deniedByException.toSortedArray()),
             allowWithSubdomains = build.allowWithSubdomains.toSortedArray(),
-            wildcard = build.wildcard,
-            regex = build.regex,
+            patterns = patterns,
         )
         snapshot = newSnapshot
         blockedCount.value = exact.size + withSubdomains.size
-        val totalRules = exact.size + withSubdomains.size + build.wildcard.size + build.regex.size
+        val totalRules = exact.size + withSubdomains.size + patterns.templateCount + patterns.wildcardCount + patterns.regexCount
         val allowed = newSnapshot.allowExact.size + newSnapshot.allowWithSubdomains.size
-        Logger.info("Domain rules loaded: $totalRules total (${exact.size} domains, ${withSubdomains.size} with subdomains, ${build.wildcard.size} wildcards, ${build.regex.size} regex, $allowed whitelisted)")
+        Logger.info(
+            "Domain rules loaded: $totalRules total (${exact.size} domains, ${withSubdomains.size} with subdomains, " +
+                "${patterns.wildcardCount} wildcards, ${patterns.templateCount} regex as templates, ${patterns.regexCount} compiled regex, $allowed whitelisted)"
+        )
         Logger.debug {
             "[Blocklist] Domain rules loaded in ${System.currentTimeMillis() - startedAt} ms " +
                 "(sort ${System.currentTimeMillis() - parsedAt} ms) hashBytes=${8L * (exact.size + withSubdomains.size + allowed)}"
@@ -403,7 +391,7 @@ class RuleDatabase {
                             is BlocklistRule.WildcardDomain -> {
                                 if (!rootMode) {
                                     if (isDeny) {
-                                        build.wildcard.add(rule)
+                                        build.patterns.addWildcard(rule.pattern)
                                         wildcardCount++
                                     }
                                 } else {
@@ -413,7 +401,7 @@ class RuleDatabase {
                             is BlocklistRule.RegexPattern -> {
                                 if (!rootMode) {
                                     if (isDeny) {
-                                        build.regex.add(rule)
+                                        build.patterns.addRegex(rule.pattern)
                                         regexCount++
                                     }
                                 } else {
