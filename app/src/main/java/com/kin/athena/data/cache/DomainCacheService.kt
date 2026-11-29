@@ -42,7 +42,10 @@ class DomainCacheService @Inject constructor(
     
     private var lastInitializationTime = 0L
     private val CACHE_VALIDITY_MS = 5 * 60 * 1000L // 5 minutes
-    
+    // Guarded by this: a list was added or removed while a load ran, which may have read the lists before the change
+    private var refreshPending = false
+
+    @Synchronized
     fun initializeGlobally() {
         val currentTime = System.currentTimeMillis()
 
@@ -68,7 +71,14 @@ class DomainCacheService @Inject constructor(
             } catch (e: Exception) {
                 Logger.error("DomainCache: Failed to initialize domains", e)
             } finally {
-                _isLoading.value = false
+                synchronized(this@DomainCacheService) {
+                    _isLoading.value = false
+                    if (refreshPending) {
+                        refreshPending = false
+                        Logger.debug { "[Blocklist] Loading the lists again for a change made during the last load" }
+                        forceRefresh()
+                    }
+                }
             }
         }
     }
@@ -79,10 +89,15 @@ class DomainCacheService @Inject constructor(
         lastInitializationTime = 0L
     }
     
+    @Synchronized
     fun forceRefresh() {
         Logger.info("DomainCache: Force refresh requested")
         _isInitialized.value = false
         lastInitializationTime = 0L
+        if (_isLoading.value) {
+            refreshPending = true
+            return
+        }
         initializeGlobally()
     }
 }
