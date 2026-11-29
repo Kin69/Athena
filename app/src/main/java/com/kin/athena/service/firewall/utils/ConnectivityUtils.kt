@@ -21,6 +21,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.wifi.WifiManager
 import android.os.Process.INVALID_UID
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.kin.athena.service.vpn.network.util.NetworkConstants
 import com.kin.athena.core.logging.Logger
@@ -62,6 +63,25 @@ class ConnectivityUtils @Inject constructor(
     // Debug builds only. Called for every checked packet, so each kind of failure is logged once a minute.
     private val failureLog = Logger.Throttle()
 
+    // ConnectivityManager.getConnectionOwnerUid (API 29+), looked up once; null below API 29
+    private val ownerUidMethod by lazy {
+        try {
+            ConnectivityManager::class.java.getMethod(
+                "getConnectionOwnerUid",
+                Int::class.javaPrimitiveType,
+                InetSocketAddress::class.java,
+                InetSocketAddress::class.java
+            )
+        } catch (e: NoSuchMethodException) {
+            null
+        }
+    }
+
+    // API 24-28: the sockets of /proc/net/{tcp,tcp6} or {udp,udp6} by "local>remote" (IPv4, also v4-mapped IPv6),
+    // read again on a miss. Called on the tunnel thread only.
+    private val procTables = HashMap<String, Map<String, Int>>()
+    private val procReadAt = HashMap<String, Long>()
+
     fun getConnectionOwnerUid(packet: FireWallModel): Int {
         if (connectivityManager == null) {
             Logger.error("ConnectivityManager is not available")
@@ -72,12 +92,7 @@ class ConnectivityUtils @Inject constructor(
             val localInetSocketAddress = InetSocketAddress(packet.sourceIP, packet.sourcePort)
             val remoteInetSocketAddress = InetSocketAddress(packet.destinationIP, packet.destinationPort)
 
-            val method = ConnectivityManager::class.java.getMethod(
-                "getConnectionOwnerUid",
-                Int::class.javaPrimitiveType,
-                InetSocketAddress::class.java,
-                InetSocketAddress::class.java
-            )
+            val method = ownerUidMethod ?: throw NoSuchMethodException("getConnectionOwnerUid")
 
             val uid = method.invoke(connectivityManager, packet.protocol, localInetSocketAddress, remoteInetSocketAddress) as? Int ?: INVALID_UID
             uid
@@ -105,40 +120,61 @@ class ConnectivityUtils @Inject constructor(
     }
 
     /**
-     * Get the UID of the connection based on old method reading from /proc/net/tcp or /proc/net/udp
+     * The owner of a connection from /proc/net (API 24-28, no getConnectionOwnerUid). The table is kept and read
+     * again only when the connection is not in it, or after [PROC_TABLE_MAX_AGE_MS]: one read serves a burst of new
+     * connections, whose sockets all exist before their first packet. Java sockets are dual-stack, so their IPv4
+     * connections are in tcp6/udp6 as v4-mapped addresses.
      */
     private fun getUidForConnectionOldMethod(fireWallModel: FireWallModel): Int {
-        val filePath = when (fireWallModel.protocol) {
-            NetworkConstants.TCP_PROTOCOL -> "/proc/net/tcp"
-            NetworkConstants.UDP_PROTOCOL -> "/proc/net/udp"
+        val table = when (fireWallModel.protocol) {
+            NetworkConstants.TCP_PROTOCOL -> "tcp"
+            NetworkConstants.UDP_PROTOCOL -> "udp"
             else -> return -1
         }
-
-        val connectionList = File(filePath).readLines()
-
-        for (line in connectionList.drop(1)) {
-            val columns = line.trim().split(Regex("\\s+"))
-
-            if (columns.size >= 8) {
-                val localAddr = columns[1].split(":")
-                val localIp = parseHexToIp(localAddr[0])
-                val localPort = parseHexToPort(localAddr[1])
-
-                val remoteAddr = columns[2].split(":")
-                val remoteIp = parseHexToIp(remoteAddr[0])
-                val remotePort = parseHexToPort(remoteAddr[1])
-
-                val uid = columns[7].toInt()
-
-                if (localIp == fireWallModel.sourceIP && localPort == fireWallModel.sourcePort &&
-                    remoteIp == fireWallModel.destinationIP && remotePort == fireWallModel.destinationPort) {
-                    return uid
-                }
+        val key = "${fireWallModel.sourceIP}:${fireWallModel.sourcePort}>${fireWallModel.destinationIP}:${fireWallModel.destinationPort}"
+        val now = SystemClock.uptimeMillis()
+        val readAt = procReadAt[table] ?: 0L
+        if (now - readAt < PROC_TABLE_MAX_AGE_MS) procTables[table]?.get(key)?.let { return it }
+        // A miss right after a read is not read again at once (a connection that is gone, or not IPv4)
+        if (now - readAt < PROC_TABLE_MIN_REREAD_MS) return -1
+        val sockets = HashMap<String, Int>()
+        for (file in arrayOf("/proc/net/$table", "/proc/net/${table}6")) {
+            try {
+                File(file).forEachLine { line -> parseProcLine(line)?.let { (k, uid) -> sockets[k] = uid } }
+            } catch (e: java.io.IOException) {
+                if (failureLog.shouldLog(file)) Logger.debug(e) { "[Rules] Cannot read $file" }
             }
         }
-
-        return -1
+        procTables[table] = sockets
+        procReadAt[table] = now
+        return sockets[key] ?: -1
     }
+
+    // "  0: 0100000A:1F90 0200000A:0050 01 ... uid ..." -> "10.0.0.1:8080>10.0.0.2:80" to uid; null for a header,
+    // IPv6 that is not v4-mapped or a malformed line
+    private fun parseProcLine(line: String): Pair<String, Int>? {
+        val columns = line.trim().split(' ').filter { it.isNotEmpty() }
+        if (columns.size < 8 || !columns[0].endsWith(":")) return null
+        val local = procAddress(columns[1]) ?: return null
+        val remote = procAddress(columns[2]) ?: return null
+        val uid = columns[7].toIntOrNull() ?: return null
+        return "$local>$remote" to uid
+    }
+
+    private fun procAddress(column: String): String? {
+        val (address, port) = column.split(":").takeIf { it.size == 2 } ?: return null
+        val v4 = when (address.length) {
+            8 -> address
+            32 -> if (address.startsWith(V4_MAPPED_PREFIX)) address.substring(24) else return null
+            else -> return null
+        }
+        return try {
+            "${parseHexToIp(v4)}:${parseHexToPort(port)}"
+        } catch (e: NumberFormatException) {
+            null
+        }
+    }
+
     private fun parseHexToIp(hexIp: String): String {
         val ipBytes = hexIp.chunked(2).map { it.toInt(16) }
         return ipBytes.reversed().joinToString(".")
@@ -146,5 +182,12 @@ class ConnectivityUtils @Inject constructor(
 
     private fun parseHexToPort(hexPort: String): Int {
         return hexPort.toInt(16)
+    }
+
+    private companion object {
+        const val PROC_TABLE_MAX_AGE_MS = 1000L
+        const val PROC_TABLE_MIN_REREAD_MS = 5L
+        // ::ffff:0:0/96 as /proc/net/tcp6 prints it (four little-endian 32-bit words)
+        const val V4_MAPPED_PREFIX = "0000000000000000FFFF0000"
     }
 }
