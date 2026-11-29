@@ -106,22 +106,6 @@ void log_android(int prio, const char *fmt, ...) {
     }
 }
 
-char *hex(const u_int8_t *data, const size_t len) {
-    char hex_str[] = "0123456789ABCDEF";
-
-    char *hexout;
-    hexout = (char *) ng_malloc(len * 3 + 1, "hex"); // TODO free
-
-    for (size_t i = 0; i < len; i++) {
-        hexout[i * 3 + 0] = hex_str[(data[i] >> 4) & 0x0F];
-        hexout[i * 3 + 1] = hex_str[(data[i]) & 0x0F];
-        hexout[i * 3 + 2] = ' ';
-    }
-    hexout[len * 3] = 0;
-
-    return hexout;
-}
-
 int is_event(int fd, short event) {
     struct pollfd p;
     p.fd = fd;

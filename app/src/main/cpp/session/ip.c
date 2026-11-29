@@ -19,9 +19,6 @@
 
 #include "../athena.h"
 
-int max_tun_msg = 0;
-extern int loglevel;
-
 uint16_t get_mtu() {
     return 10000;
 }
@@ -49,10 +46,6 @@ int check_tun(const struct arguments *args, const struct epoll_event *ev, const 
             else
                 return -1;
         } else if (length > 0) {
-            if (length > max_tun_msg) {
-                max_tun_msg = length;
-            }
-
             handle_ip(args, buffer, (size_t) length, epoll_fd, sessions, maxsessions);
             ng_free(buffer, __FILE__, __LINE__);
         } else {
