@@ -25,7 +25,9 @@ import com.kin.athena.core.logging.Logger
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.BlocklistParser
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -105,6 +107,8 @@ class CustomBlocklistViewModel @Inject constructor(
     private val _isImporting = MutableStateFlow(false)
     val isImporting: StateFlow<Boolean> = _isImporting.asStateFlow()
 
+    private var validationJob: Job? = null
+
     private val _deletingItems = MutableStateFlow<Set<String>>(emptySet())
     val deletingItems: StateFlow<Set<String>> = _deletingItems.asStateFlow()
     
@@ -154,6 +158,9 @@ class CustomBlocklistViewModel @Inject constructor(
     }
 
     fun validateBlocklist(url: String) {
+        // Typing validates on every keystroke. Only the latest URL may set the result, so a slower check of an
+        // earlier prefix ("https://tiktok.co") cannot overwrite the check of what is in the field now.
+        validationJob?.cancel()
         if (!isValidUrl(url)) {
             _validationState.value = BlocklistValidationState(
                 isValid = false,
@@ -165,12 +172,14 @@ class CustomBlocklistViewModel @Inject constructor(
         // Always show validating state for fresh data
         _validationState.value = BlocklistValidationState(isValidating = true)
 
-        viewModelScope.launch {
+        validationJob = viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
                     validateBlocklistUrl(url)
                 }
                 _validationState.value = result
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Logger.debug(e) { "[Blocklist] Validation of $url failed" }
                 _validationState.value = BlocklistValidationState(
