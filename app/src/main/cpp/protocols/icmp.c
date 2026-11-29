@@ -84,7 +84,7 @@ void check_icmp_socket(const struct arguments *args, const struct epoll_event *e
                 memset(&pseudo, 0, sizeof(struct ip6_hdr_pseudo));
                 memcpy(&pseudo.ip6ph_src, &s->icmp.daddr.ip6, 16);
                 memcpy(&pseudo.ip6ph_dst, &s->icmp.saddr.ip6, 16);
-                pseudo.ip6ph_len = bytes - sizeof(struct ip6_hdr);
+                pseudo.ip6ph_len = htonl((uint32_t) bytes); // a datagram socket returns no IPv6 header
                 pseudo.ip6ph_nxt = IPPROTO_ICMPV6;
                 csum = calc_checksum(0, (uint8_t *) &pseudo, sizeof(struct ip6_hdr_pseudo));
             }
@@ -115,12 +115,13 @@ jboolean handle_icmp(const struct arguments *args, const uint8_t *pkt, size_t le
         inet_ntop(AF_INET6, &ip6->ip6_dst, dest, sizeof(dest));
     }
 
-    if (icmp->icmp_type != ICMP_ECHO)
+    // Echo requests only: type 8, or 128 for ICMPv6 (RFC 4443 4.1)
+    if (icmplen < 8 || icmp->icmp_type != (version == 4 ? ICMP_ECHO : ICMP6_ECHO_REQUEST))
         return 0;
 
     struct ng_session *cur = args->ctx->ng_session;
     while (cur != NULL && !((cur->protocol == IPPROTO_ICMP || cur->protocol == IPPROTO_ICMPV6) &&
-                            !cur->icmp.stop && cur->icmp.version == version &&
+                            !cur->icmp.stop && cur->icmp.version == version && cur->icmp.id == icmp->icmp_id &&
                             (version == 4 ? cur->icmp.saddr.ip4 == ip4->saddr && cur->icmp.daddr.ip4 == ip4->daddr :
                              memcmp(&cur->icmp.saddr.ip6, &ip6->ip6_src, 16) == 0 && memcmp(&cur->icmp.daddr.ip6, &ip6->ip6_dst, 16) == 0)))
         cur = cur->next;
@@ -202,7 +203,7 @@ jboolean handle_icmp(const struct arguments *args, const uint8_t *pkt, size_t le
 }
 
 int open_icmp_socket(const struct arguments *args, const struct icmp_session *cur) {
-    int sock = socket(cur->version == 4 ? PF_INET : PF_INET6, SOCK_DGRAM, IPPROTO_ICMP);
+    int sock = socket(cur->version == 4 ? PF_INET : PF_INET6, SOCK_DGRAM, cur->version == 4 ? IPPROTO_ICMP : IPPROTO_ICMPV6);
     if (sock < 0)
         return -1;
     if (protect_socket(args, sock)) {
