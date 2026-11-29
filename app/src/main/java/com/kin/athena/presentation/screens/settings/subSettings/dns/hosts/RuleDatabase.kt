@@ -209,7 +209,13 @@ class RuleDatabase {
                 return@withLock null
             }
             val covers = requested.get()
-            val result = rebuild(rootMode, progressCallback)
+            val result = try {
+                rebuild(rootMode, progressCallback)
+            } catch (e: OutOfMemoryError) {
+                // The half-built rules are dropped and the loaded ones stay in use
+                Logger.error("Out of memory loading the domain rules, keeping the ${blockedCount.value} loaded ones", e)
+                return@withLock null
+            }
             if (!rootMode) completed = covers
             result
         }
