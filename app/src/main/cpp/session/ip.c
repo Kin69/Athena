@@ -93,13 +93,6 @@ int has_udp_session(const struct arguments *args, const uint8_t *pkt, const uint
 
 void handle_ip(const struct arguments *args, const uint8_t *pkt, const size_t length, const int epoll_fd, int sessions, int maxsessions) {
     uint8_t protocol;
-    void *saddr;
-    void *daddr;
-    char source[INET6_ADDRSTRLEN + 1];
-    char dest[INET6_ADDRSTRLEN + 1];
-    char flags[10];
-    char data[16];
-    int flen = 0;
     uint8_t *payload;
 
     uint8_t version = (*pkt) >> 4;
@@ -110,8 +103,6 @@ void handle_ip(const struct arguments *args, const uint8_t *pkt, const size_t le
 
         struct iphdr *ip4hdr = (struct iphdr *) pkt;
         protocol = ip4hdr->protocol;
-        saddr = &ip4hdr->saddr;
-        daddr = &ip4hdr->daddr;
 
         // IPv4 goes through the kernel TCP NAT and the UDP relay, which handle_events sets up (nat_init)
         if (args->ctx->nat == NULL)
@@ -172,124 +163,23 @@ void handle_ip(const struct arguments *args, const uint8_t *pkt, const size_t le
         if (protocol != IPPROTO_ICMPV6)
             return;
 
-        saddr = &ip6hdr->ip6_src;
-        daddr = &ip6hdr->ip6_dst;
         payload = (uint8_t *) (pkt + sizeof(struct ip6_hdr) + off);
     } else {
         return;
     }
 
-    inet_ntop(version == 4 ? AF_INET : AF_INET6, saddr, source, sizeof(source));
-    inet_ntop(version == 4 ? AF_INET : AF_INET6, daddr, dest, sizeof(dest));
-
-    int syn = 0;
-    uint16_t sport = 0;
-    uint16_t dport = 0;
-    *data = 0;
-
+    // ICMP echo requests are answered from a datagram socket per echo identifier (icmp.c)
     if (protocol == IPPROTO_ICMP || protocol == IPPROTO_ICMPV6) {
-        if (length - (payload - pkt) < ICMP_MINLEN) {
+        if (length - (payload - pkt) < ICMP_MINLEN || sessions >= maxsessions)
             return;
-        }
-
-        struct icmp *icmp = (struct icmp *) payload;
-        sprintf(data, "type %d/%d", icmp->icmp_type, icmp->icmp_code);
-        sport = ntohs(icmp->icmp_id);
-        dport = ntohs(icmp->icmp_id);
-
+        if (filter_icmp_packet(args, pkt, length, "TUN_IN"))
+            handle_icmp(args, pkt, length, payload, -1, epoll_fd);
     } else if (protocol == IPPROTO_UDP) {
-        if (length - (payload - pkt) < sizeof(struct udphdr)) {
+        if (length - (payload - pkt) < sizeof(struct udphdr))
             return;
-        }
-
-        struct udphdr *udp = (struct udphdr *) payload;
-        sport = ntohs(udp->source);
-        dport = ntohs(udp->dest);
-
-    } else if (protocol == IPPROTO_TCP) {
-        if (length - (payload - pkt) < sizeof(struct tcphdr)) {
+        if (sessions >= maxsessions && !has_udp_session(args, pkt, payload))
             return;
-        }
-
-        struct tcphdr *tcp = (struct tcphdr *) payload;
-        sport = ntohs(tcp->source);
-        dport = ntohs(tcp->dest);
-
-        if (tcp->syn) {
-            syn = 1;
-            flags[flen++] = 'S';
-        }
-        if (tcp->ack)
-            flags[flen++] = 'A';
-        if (tcp->psh)
-            flags[flen++] = 'P';
-        if (tcp->fin)
-            flags[flen++] = 'F';
-        if (tcp->rst)
-            flags[flen++] = 'R';
-    } else if (protocol != IPPROTO_HOPOPTS && protocol != IPPROTO_IGMP && protocol != IPPROTO_ESP) {
-        return;
-    }
-
-    flags[flen] = 0;
-
-    if (sessions >= maxsessions) {
-        if ((protocol == IPPROTO_ICMP || protocol == IPPROTO_ICMPV6) ||
-            (protocol == IPPROTO_UDP && !has_udp_session(args, pkt, payload)) ||
-            (protocol == IPPROTO_TCP && syn)) {
-            return;
-        }
-    }
-
-    jint uid = -1;
-    char server_name[TLS_SNI_LENGTH + 1];
-    *server_name = 0;
-
-    if (protocol == IPPROTO_TCP) {
-        const struct tcphdr *tcphdr = (struct tcphdr *) payload;
-        const uint8_t tcpoptlen = (uint8_t) ((tcphdr->doff - 5) * 4);
-        const uint8_t *data = payload + sizeof(struct tcphdr) + tcpoptlen;
-        const uint16_t datalen = (const uint16_t) (length - (data - pkt));
-    }
-
-    if (*server_name != 0)
-        strcpy(data, "sni");
-
-    if (protocol == IPPROTO_ICMP || protocol == IPPROTO_ICMPV6 ||
-        (protocol == IPPROTO_UDP && !has_udp_session(args, pkt, payload)) ||
-        (protocol == IPPROTO_TCP && syn)) {
-    }
-
-    int allowed = 1;
-    struct allowed *redirect = NULL;
-
-    if (protocol == IPPROTO_UDP && has_udp_session(args, pkt, payload))
-        allowed = 1;
-    else if (protocol == IPPROTO_TCP && (!syn || (uid == 0 && dport == 53)) && *server_name == 0)
-        allowed = 1;
-
-    // Apply packet filtering
-    jboolean allow_packet = JNI_TRUE;
-    
-    if (protocol == IPPROTO_ICMP || protocol == IPPROTO_ICMPV6) {
-        allow_packet = filter_icmp_packet(args, pkt, length, "TUN_IN");
-        if (allow_packet) {
-            handle_icmp(args, pkt, length, payload, uid, epoll_fd);
-        }
-    } else if (protocol == IPPROTO_UDP) {
-        allow_packet = filter_udp_packet(args, pkt, length, "TUN_IN");
-        if (allow_packet) {
-            handle_udp(args, pkt, length, payload, uid, redirect, epoll_fd);
-        }
-    } else if (protocol == IPPROTO_TCP) {
-        jint verdict = filter_tcp_packet(args, pkt, length, "TUN_IN");
-        allow_packet = (verdict != TCP_FILTER_DROP);
-        if (allow_packet) {
-            // The owner of a new connection, so a network change can reset the connections of apps blocked on the
-            // new network (reset_uid_sessions)
-            if (syn && verdict >= 0)
-                uid = verdict;
-            handle_tcp(args, pkt, length, payload, uid, allowed, redirect, epoll_fd);
-        }
+        if (filter_udp_packet(args, pkt, length, "TUN_IN"))
+            handle_udp(args, pkt, length, payload, -1, NULL, epoll_fd);
     }
 }

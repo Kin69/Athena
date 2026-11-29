@@ -35,9 +35,6 @@ void clear(struct context *ctx) {
             s->socket = -1;
         }
 
-        if (s->protocol == IPPROTO_TCP)
-            clear_tcp_data(&s->tcp);
-
         ng_free(s, __FILE__, __LINE__);
         s = next;
     }
@@ -53,22 +50,13 @@ void clear_sessions(const struct arguments *args, long long requested) {
         return;
     }
 
-    // Tell the apps their connections are gone before freeing them. Without an RST an idle connection
+    // Tell the apps their connections are gone before freeing them (nat_reset). Without an RST an idle connection
     // (push, chat) still looks alive to the app and hangs until the app itself sends something, which for
     // Play services' push connection is its next heartbeat, often 10+ minutes after a network change.
-    // Sessions still in LISTEN are left alone: the app retransmits the SYN and gets a new session.
-    int reset = 0;
-    int tcp = 0;
     int udp = 0;
     int icmp = 0;
     for (struct ng_session *s = args->ctx->ng_session; s != NULL; s = s->next) {
-        if (s->protocol == IPPROTO_TCP) {
-            tcp++;
-            if (s->tcp.state != TCP_LISTEN && s->tcp.state != TCP_CLOSING && s->tcp.state != TCP_CLOSE) {
-                write_rst(args, &s->tcp);
-                reset++;
-            }
-        } else if (s->protocol == IPPROTO_UDP)
+        if (s->protocol == IPPROTO_UDP)
             udp++;
         else
             icmp++;
@@ -78,48 +66,25 @@ void clear_sessions(const struct arguments *args, long long requested) {
     int nat = nat_reset(args, NULL, 0, 0, 1);
     unat_clear(args);
 
-    log_android(ANDROID_LOG_INFO, "Cleared all sessions on the event thread: reset %d TCP connections and %d kernel TCP connections, freed %d sessions (%d TCP, %d UDP, %d ICMP), requested %lld ms ago",
-                reset, nat, tcp + udp + icmp, tcp, udp, icmp, get_ms() - requested);
+    log_android(ANDROID_LOG_INFO, "Cleared all sessions on the event thread: reset %d kernel TCP connections, freed %d sessions (%d UDP, %d ICMP), requested %lld ms ago",
+                nat, udp + icmp, udp, icmp, get_ms() - requested);
 
     pthread_mutex_unlock(&args->ctx->lock);
 }
 
-// Event thread only, requested by jni_reset_sessions: the uids are blocked on the new network. Their TCP connections
-// get an RST and are closed by the next check_tcp_session; the sessions of all other uids keep running.
-// Connections still being opened (LISTEN) are refused too, otherwise they would connect on the new network.
+// Event thread only, requested by jni_reset_sessions: the uids are blocked on the new network, or their rules changed.
+// Their TCP connections get an RST; the connections of all other uids keep running. Connections still being opened
+// are refused too, otherwise they would connect on the new network.
 void reset_uid_sessions(const struct arguments *args, const jint *uids, int count, long long requested) {
     if (pthread_mutex_lock(&args->ctx->lock)) {
         log_android(ANDROID_LOG_ERROR, "Failed to lock mutex for resetting sessions");
         return;
     }
 
-    int reset = 0;
-    int kept = 0;
-    char reset_uids[256];
-    int reset_uids_len = 0;
-    *reset_uids = 0;
-    for (struct ng_session *s = args->ctx->ng_session; s != NULL; s = s->next) {
-        if (s->protocol != IPPROTO_TCP || s->tcp.state == TCP_CLOSING || s->tcp.state == TCP_CLOSE)
-            continue;
-
-        int blocked = 0;
-        for (int i = 0; i < count && !blocked; i++)
-            blocked = (uids[i] == s->tcp.uid);
-        if (!blocked) {
-            kept++;
-            continue;
-        }
-
-        write_rst(args, &s->tcp);
-        reset++;
-        if (reset_uids_len < (int) sizeof(reset_uids) - 16)
-            reset_uids_len += snprintf(reset_uids + reset_uids_len, sizeof(reset_uids) - reset_uids_len, " %d", s->tcp.uid);
-    }
-
     int nat = nat_reset(args, uids, count, 0, 0);
 
-    log_android(ANDROID_LOG_INFO, "Reset %d TCP connections and %d kernel TCP connections of uids blocked on the new network (%d uids asked), kept %d, requested %lld ms ago, reset uids:%s",
-                reset, nat, count, kept, get_ms() - requested, reset > 0 ? reset_uids : " none");
+    log_android(ANDROID_LOG_INFO, "Reset %d kernel TCP connections of %d uids blocked on the new network or by their rules, requested %lld ms ago",
+                nat, count, get_ms() - requested);
 
     pthread_mutex_unlock(&args->ctx->lock);
 }
@@ -134,24 +99,10 @@ void reset_sessions_before(const struct arguments *args, long long before, long 
         return;
     }
 
-    int reset = 0;
-    int kept = 0;
-    for (struct ng_session *s = args->ctx->ng_session; s != NULL; s = s->next) {
-        if (s->protocol != IPPROTO_TCP || s->tcp.state == TCP_CLOSING || s->tcp.state == TCP_CLOSE)
-            continue;
-        if (s->tcp.created >= before) {
-            kept++;
-            continue;
-        }
-        write_rst(args, &s->tcp);
-        reset++;
-    }
+    int reset = nat_reset(args, NULL, 0, before, 0);
 
-    int nat = nat_reset(args, NULL, 0, before, 0);
-    reset += nat;
-
-    log_android(ANDROID_LOG_INFO, "Reset %d TCP connections (%d kernel TCP) opened before the network change (%lld ms ago), kept %d opened since, requested %lld ms ago",
-                reset, nat, get_ms() - before, kept, get_ms() - requested);
+    log_android(ANDROID_LOG_INFO, "Reset %d kernel TCP connections opened before the network change (%lld ms ago), requested %lld ms ago",
+                reset, get_ms() - before, get_ms() - requested);
 
     pthread_mutex_unlock(&args->ctx->lock);
 
@@ -230,7 +181,6 @@ void *handle_events(void *a) {
 
         int isessions = 0;
         int usessions = 0;
-        int tsessions = 0;
         struct ng_session *s = args->ctx->ng_session;
         while (s != NULL) {
             if (s->protocol == IPPROTO_ICMP || s->protocol == IPPROTO_ICMPV6) {
@@ -239,15 +189,10 @@ void *handle_events(void *a) {
             } else if (s->protocol == IPPROTO_UDP) {
                 if (s->udp.state == UDP_ACTIVE)
                     usessions++;
-            } else if (s->protocol == IPPROTO_TCP) {
-                if (s->tcp.state != TCP_CLOSING && s->tcp.state != TCP_CLOSE)
-                    tsessions++;
-                if (s->socket >= 0)
-                    recheck = recheck | monitor_tcp_session(args, s, epoll_fd);
             }
             s = s->next;
         }
-        int sessions = isessions + usessions + tsessions + nat_active(args) + unat_active(args);
+        int sessions = isessions + usessions + nat_active(args) + unat_active(args);
 
         long long ms = get_ms();
         if (ms - last_check > EPOLL_MIN_CHECK) {
@@ -282,13 +227,6 @@ void *handle_events(void *a) {
                                     timeout = dtimeout;
                             }
                         }
-                    } else if (s->protocol == IPPROTO_TCP) {
-                        del = check_tcp_session(args, s, sessions, maxsessions);
-                        if (s->tcp.state != TCP_CLOSING && s->tcp.state != TCP_CLOSE && !del) {
-                            int stimeout = s->tcp.time + get_tcp_timeout(&s->tcp, sessions, maxsessions) - now + 1;
-                            if (stimeout > 0 && stimeout < timeout)
-                                timeout = stimeout;
-                        }
                     }
 
                     if (del) {
@@ -299,8 +237,6 @@ void *handle_events(void *a) {
 
                         struct ng_session *c = s;
                         s = s->next;
-                        if (c->protocol == IPPROTO_TCP)
-                            clear_tcp_data(&c->tcp);
                         ng_free(c, __FILE__, __LINE__);
                     } else {
                         sl = s;
@@ -371,8 +307,7 @@ void *handle_events(void *a) {
                             count++;
                             check_udp_socket(args, &ev[i]);
                         }
-                    } else if (session->protocol == IPPROTO_TCP)
-                        check_tcp_socket(args, &ev[i], epoll_fd);
+                    }
                 }
 
                 if (error)
