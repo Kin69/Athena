@@ -41,7 +41,7 @@
 #define NAT_UP 1
 #define NAT_LISTEN 2
 
-#define NAT_PUMP_MAX 16 // relay reads per direction and wake-up
+#define NAT_PUMP_MAX 4 // relay reads per direction and wake-up: a bulk transfer does not hold up the other connections
 
 static const char *nat_state_name(uint8_t state) {
     switch (state) {
@@ -323,6 +323,40 @@ static uint16_t nat_alloc_port(struct nat_table *t) {
     return 0;
 }
 
+// A new upstream TCP socket, protected from the VPN, nonblocking, TCP_NODELAY. -1 with errno on failure.
+static int nat_new_socket(const struct arguments *args) {
+    int sock = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    if (sock < 0)
+        return -1;
+    if (protect_socket(args, sock)) {
+        close(sock);
+        errno = EPERM;
+        return -1;
+    }
+    int on = 1;
+    setsockopt(sock, SOL_TCP, TCP_NODELAY, &on, sizeof(on));
+    return sock;
+}
+
+// Protecting a socket is a JNI call and an IPC to netd: a few protected sockets are kept ready (nat_pool_fill in the
+// periodic check), so a new connection does not wait for it
+static int nat_pool_take(const struct arguments *args) {
+    struct nat_table *t = args->ctx->nat;
+    if (t->npool > 0)
+        return t->pool[--t->npool];
+    return nat_new_socket(args);
+}
+
+static void nat_pool_fill(const struct arguments *args) {
+    struct nat_table *t = args->ctx->nat;
+    while (t->npool < NAT_POOL) {
+        int sock = nat_new_socket(args);
+        if (sock < 0)
+            return;
+        t->pool[t->npool++] = sock;
+    }
+}
+
 // The upstream socket to the app's destination, protected from the VPN. DNS to the VPN's DNS address goes to the
 // DNS server, as for UDP.
 static int nat_open_upstream(const struct arguments *args, const struct nat_entry *e) {
@@ -337,17 +371,10 @@ static int nat_open_upstream(const struct arguments *args, const struct nat_entr
             addr.sin_addr = dns;
     }
 
-    int sock = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    int sock = nat_pool_take(args);
     if (sock < 0)
         return -1;
     int err;
-    if (protect_socket(args, sock)) {
-        close(sock);
-        errno = EPERM;
-        return -1;
-    }
-    int on = 1;
-    setsockopt(sock, SOL_TCP, TCP_NODELAY, &on, sizeof(on));
     if (connect(sock, (struct sockaddr *) &addr, sizeof(addr)) < 0 && errno != EINPROGRESS) {
         err = errno;
         close(sock);
@@ -737,6 +764,7 @@ int nat_check(const struct arguments *args, int epoll_fd) {
     struct nat_table *t = args->ctx->nat;
     if (t == NULL)
         return 0;
+    nat_pool_fill(args);
     time_t now = time(NULL);
     int next = 0;
     struct nat_entry *e = t->all;
@@ -814,6 +842,8 @@ void nat_done(const struct arguments *args, int epoll_fd) {
         nat_free(t, t->all, epoll_fd);
     unat_clear(args);
     nat_reasm_free(t);
+    while (t->npool > 0)
+        close(t->pool[--t->npool]);
     epoll_ctl(epoll_fd, EPOLL_CTL_DEL, t->listen_fd, NULL);
     close(t->listen_fd);
     ng_free(t->buf, __FILE__, __LINE__);
