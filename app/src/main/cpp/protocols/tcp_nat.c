@@ -143,10 +143,9 @@ static int get_tun_address(int tun, __be32 *addr) {
 }
 
 int nat_init(const struct arguments *args, int epoll_fd) {
-#if TCP_SYSTEM_STACK
     __be32 tun_addr;
     if (get_tun_address(args->tun, &tun_addr)) {
-        log_android(ANDROID_LOG_ERROR, "Kernel TCP: no address of the tun, TCP uses the userspace engine");
+        log_android(ANDROID_LOG_ERROR, "Kernel TCP: no address of the tun, IPv4 is dropped until there is one");
         return -1;
     }
 
@@ -200,9 +199,6 @@ int nat_init(const struct arguments *args, int epoll_fd) {
     log_android(ANDROID_LOG_WARN, "Kernel TCP: listening on %s:%u, NAT source %s", nat_addr(t->tun_addr, a), t->listen_port, nat_addr(t->next_addr, n));
     args->ctx->nat = t;
     return 0;
-#else
-    return -1;
-#endif
 }
 
 static void nat_unhash(struct nat_table *t, struct nat_entry *e) {

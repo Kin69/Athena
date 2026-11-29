@@ -192,8 +192,9 @@ void *handle_events(void *a) {
         args->ctx->stopping = 1;
     }
 
-    if (TCP_SYSTEM_STACK && !args->ctx->stopping)
+    if (!args->ctx->stopping)
         nat_init(args, epoll_fd);
+    time_t nat_tried = time(NULL);
 
     log_android(ANDROID_LOG_DEBUG, "Event loop started on tun %d, max sessions %d", args->tun, maxsessions);
 
@@ -305,6 +306,13 @@ void *handle_events(void *a) {
                         sl = s;
                         s = s->next;
                     }
+                }
+
+                // Without the NAT (no address of the tun yet, or no listener) IPv4 is dropped: try again, at most
+                // once a second
+                if (args->ctx->nat == NULL && now != nat_tried) {
+                    nat_tried = now;
+                    nat_init(args, epoll_fd);
                 }
 
                 int ntimeout = nat_check(args, epoll_fd);

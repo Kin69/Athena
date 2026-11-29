@@ -64,7 +64,7 @@ class TunnelManager(
 
     /**
      * Protects an upstream socket of the engine from the VPN (VpnService.protect), called on the tunnel thread for
-     * every socket when [systemStack] is on: Athena is then inside its own VPN. Returns false if it could not.
+     * every socket: Athena is inside its own VPN. Returns false if it could not.
      */
     @Volatile
     var socketProtector: ((fd: Int) -> Boolean)? = null
@@ -425,21 +425,5 @@ class TunnelManager(
         init {
             System.loadLibrary("athena")
         }
-
-        /**
-         * True when the engine is built with TCP_SYSTEM_STACK (athena.h): TCP goes through the device kernel, and
-         * Athena must not exclude itself from its VPN because the kernel's replies have to come back through it.
-         */
-        val systemStack: Boolean by lazy {
-            try {
-                jni_system_stack()
-            } catch (e: UnsatisfiedLinkError) {
-                Logger.error("Native library unavailable for the engine mode: ${e.message}")
-                false
-            }
-        }
-
-        @JvmStatic
-        private external fun jni_system_stack(): Boolean
     }
 }

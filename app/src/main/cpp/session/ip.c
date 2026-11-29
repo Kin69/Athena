@@ -113,51 +113,36 @@ void handle_ip(const struct arguments *args, const uint8_t *pkt, const size_t le
         saddr = &ip4hdr->saddr;
         daddr = &ip4hdr->daddr;
 
-        // Kernel TCP and the UDP relay: the header is validated (RFC 791 3.1, RFC 1122 3.2.1), fragments are
-        // reassembled, then TCP goes to the NAT and UDP to the relay. ICMP continues below.
-        if (args->ctx->nat != NULL) {
-            size_t hl = ip4hdr->ihl * 4;
-            if (ip4hdr->ihl < 5 || hl > length || ntohs(ip4hdr->tot_len) != length ||
-                calc_checksum(0, (uint8_t *) ip4hdr, hl) != 0xFFFF)
-                return;
-            uint8_t first = *((uint8_t *) &ip4hdr->saddr);
-            if (first >= 224 || first == 0) // multicast, reserved, broadcast or "this network" source (RFC 1122 3.2.1.3)
-                return;
-            if (ntohs(ip4hdr->frag_off) & (IP_MF | IP_OFFMASK)) {
-                size_t whole_len = 0;
-                uint8_t *whole = nat_reassemble(args, pkt, length, &whole_len);
-                if (whole != NULL) {
-                    handle_ip(args, whole, whole_len, epoll_fd, sessions, maxsessions);
-                    ng_free(whole, __FILE__, __LINE__);
-                }
-                return;
-            }
-            uint8_t *l4 = (uint8_t *) pkt + hl;
-            if (protocol == IPPROTO_TCP) {
-                nat_handle_tcp(args, (uint8_t *) pkt, length, l4, epoll_fd, sessions >= maxsessions);
-                return;
-            }
-            if (protocol == IPPROTO_UDP) {
-                unat_handle_udp(args, (uint8_t *) pkt, length, l4, epoll_fd, sessions >= maxsessions);
-                return;
-            }
-        }
+        // IPv4 goes through the kernel TCP NAT and the UDP relay, which handle_events sets up (nat_init)
+        if (args->ctx->nat == NULL)
+            return;
 
-        if (ip4hdr->frag_off & IP_MF) {
+        // The header is validated (RFC 791 3.1, RFC 1122 3.2.1), fragments are reassembled, then TCP goes to the NAT
+        // and UDP to the relay. ICMP continues below.
+        size_t hl = ip4hdr->ihl * 4;
+        if (ip4hdr->ihl < 5 || hl > length || ntohs(ip4hdr->tot_len) != length ||
+            calc_checksum(0, (uint8_t *) ip4hdr, hl) != 0xFFFF)
+            return;
+        uint8_t first = *((uint8_t *) &ip4hdr->saddr);
+        if (first >= 224 || first == 0) // multicast, reserved, broadcast or "this network" source (RFC 1122 3.2.1.3)
+            return;
+        if (ntohs(ip4hdr->frag_off) & (IP_MF | IP_OFFMASK)) {
+            size_t whole_len = 0;
+            uint8_t *whole = nat_reassemble(args, pkt, length, &whole_len);
+            if (whole != NULL) {
+                handle_ip(args, whole, whole_len, epoll_fd, sessions, maxsessions);
+                ng_free(whole, __FILE__, __LINE__);
+            }
             return;
         }
-
-        uint8_t ipoptlen = (uint8_t) ((ip4hdr->ihl - 5) * 4);
-        payload = (uint8_t *) (pkt + sizeof(struct iphdr) + ipoptlen);
-
-        if (ntohs(ip4hdr->tot_len) != length) {
+        payload = (uint8_t *) pkt + hl;
+        if (protocol == IPPROTO_TCP) {
+            nat_handle_tcp(args, (uint8_t *) pkt, length, payload, epoll_fd, sessions >= maxsessions);
             return;
         }
-
-        if (loglevel < ANDROID_LOG_WARN) {
-            if (!calc_checksum(0, (uint8_t *) ip4hdr, sizeof(struct iphdr))) {
-                return;
-            }
+        if (protocol == IPPROTO_UDP) {
+            unat_handle_udp(args, (uint8_t *) pkt, length, payload, epoll_fd, sessions >= maxsessions);
+            return;
         }
     } else if (version == 6) {
         if (length < sizeof(struct ip6_hdr)) {

@@ -502,10 +502,9 @@ void report_reset_before(const struct arguments *args, long long before, int res
 }
 
 // Protects an upstream socket from the VPN through TunnelManager.protectSocket (VpnService.protect), so its traffic
-// does not loop back into the tun: with TCP_SYSTEM_STACK Athena is not excluded from its own VPN. Returns 0 when
-// protected; the caller must not use a socket that is not. Event thread only.
+// does not loop back into the tun: Athena is not excluded from its own VPN. Returns 0 when protected; the caller must
+// not use a socket that is not. Event thread only.
 int protect_socket(const struct arguments *args, int sock) {
-#if TCP_SYSTEM_STACK
     if (args == NULL || args->env == NULL || args->instance == NULL)
         return -1;
 
@@ -528,13 +527,6 @@ int protect_socket(const struct arguments *args, int sock) {
     if (!ok)
         log_android(ANDROID_LOG_ERROR, "Protecting socket %d from the VPN failed, not using it", sock);
     return ok ? 0 : -1;
-#else
-    return 0;
-#endif
-}
-
-JNIEXPORT jboolean JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1system_1stack(JNIEnv *env, jclass type) {
-    return TCP_SYSTEM_STACK ? JNI_TRUE : JNI_FALSE;
 }
 
 jboolean filter_icmp_packet(const struct arguments *args, const uint8_t *data, size_t length, const char *direction) {

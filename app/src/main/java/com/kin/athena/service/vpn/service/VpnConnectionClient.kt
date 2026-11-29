@@ -240,9 +240,8 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
         setMtu(NetworkConstants.MAX_PACKET_LEN)
         setBlocking(true)
         setSession(getString(R.string.app_name))
-        // The kernel TCP engine needs Athena inside its own VPN: the kernel's replies to the NATed connections are
-        // Athena's packets and must be routed into the tun. The engine protects its upstream sockets instead.
-        if (!TunnelManager.systemStack) addDisallowedApplication(context.packageName)
+        // Athena stays inside its own VPN: the kernel's replies to the engine's NATed TCP connections are Athena's
+        // packets and must be routed into the tun. The engine protects its upstream sockets instead.
         addDisallowedApplication("com.google.android.projection.gearhead")
         // Debug logs only
         var bypassApps = 0
@@ -275,8 +274,7 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
         }
         Logger.debug {
             "[Vpn] Builder: address=${settings?.ipv4}/32 dns=${NetworkConstants.VPN_DNS_ADDRESS} route=${NetworkConstants.ALL_TRAFFIC}/0 " +
-                "mtu=${NetworkConstants.MAX_PACKET_LEN} disallowed=${bypassApps + if (TunnelManager.systemStack) 1 else 2} ($bypassApps bypass apps) " +
-                "kernelTcp=${TunnelManager.systemStack}"
+                "mtu=${NetworkConstants.MAX_PACKET_LEN} disallowed=${bypassApps + 1} ($bypassApps bypass apps)"
         }
     }
 

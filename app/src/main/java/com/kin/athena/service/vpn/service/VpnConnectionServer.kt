@@ -420,7 +420,7 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
             tunnelManager.upstreamDnsListener = connectionStateManager::onUpstreamDns
         }
         tunnelManager.resetBeforeListener = connectionStateManager::onResetBeforeDone
-        if (TunnelManager.systemStack) tunnelManager.socketProtector = { fd -> VpnConnectionClient.protectSocket(fd) }
+        tunnelManager.socketProtector = { fd -> VpnConnectionClient.protectSocket(fd) }
 
         if (!tunnelManager.initialize()) {
             Logger.error("Failed to initialize Tunnel Manager")
@@ -458,7 +458,7 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         }
         
         // Start Tunnel Manager VPN processing. The native engine logs everything in debug builds; release builds keep
-        // only warnings and errors. Below ANDROID_LOG_WARN it also checks IPv4 header checksums, as NetGuard does in debug.
+        // only warnings and errors.
         val logLevel = if (BuildConfig.DEBUG) Log.VERBOSE else Log.WARN
         tunnelManager.start(logLevel)
         
