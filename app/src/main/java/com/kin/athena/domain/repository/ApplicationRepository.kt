@@ -64,4 +64,8 @@ interface ApplicationRepository {
     suspend fun updatePackageInfo(packageId: String, displayName: String, requiresNetwork: Boolean)
 
     suspend fun deleteApplicationByID(packageId: String)
+
+    suspend fun moveUid(packageId: String, oldUid: Int, newUid: Int): Int
+
+    suspend fun deleteApplicationWithUid(packageId: String, uid: Int): Int
 }

@@ -126,9 +126,10 @@ object RulesModule {
     fun provideAppRule(
         applicationUseCases: ApplicationUseCases,
         connectionStateManager: ConnectionStateManager,
-        connectivityUtils: ConnectivityUtils
+        connectivityUtils: ConnectivityUtils,
+        @ApplicationContext context: Context
     ): AppRule {
-        return AppRule(applicationUseCases, connectionStateManager, connectivityUtils)
+        return AppRule(applicationUseCases, connectionStateManager, connectivityUtils, context.packageManager)
     }
 
     @Provides

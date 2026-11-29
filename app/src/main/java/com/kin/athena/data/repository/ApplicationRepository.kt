@@ -109,4 +109,12 @@ class ApplicationRepositoryImpl @Inject constructor(
     override suspend fun deleteApplicationByID(packageId: String) {
         provider.applicationDao().deleteByID(packageId)
     }
+
+    override suspend fun moveUid(packageId: String, oldUid: Int, newUid: Int): Int {
+        return provider.applicationDao().moveUid(packageId, oldUid, newUid)
+    }
+
+    override suspend fun deleteApplicationWithUid(packageId: String, uid: Int): Int {
+        return provider.applicationDao().deleteWithUid(packageId, uid)
+    }
 }

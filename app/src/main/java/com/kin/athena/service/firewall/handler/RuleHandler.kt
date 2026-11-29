@@ -151,6 +151,11 @@ class RuleHandler @Inject constructor(
         return loading + rules.filterIsInstance<FilterRule>().map { it.reloadIps() }
     }
 
+    /** The uid the per-app rules enforce for [packageId], or null when it is not installed, see [AppRule.currentUid]. */
+    fun currentUid(packageId: String): Int? {
+        return rules.filterIsInstance<AppRule>().firstOrNull()?.currentUid(packageId)
+    }
+
     /** The uids that the per-app rules block on [type], see [AppRule.blockedUids]. */
     fun blockedUids(type: NetworkManager.ConnectionType): IntArray {
         return rules.filterIsInstance<AppRule>().firstOrNull()?.blockedUids(type) ?: IntArray(0)

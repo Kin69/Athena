@@ -29,5 +29,6 @@ data class ApplicationUseCases(
     val getFilteredApplications: GetFilteredApplications,
     val updatePinnedStatus: UpdatePinnedStatus,
     val updateApplicationAccess: UpdateApplicationAccess,
-    val handlePackageChange: HandlePackageChange
+    val handlePackageChange: HandlePackageChange,
+    val reconcileApplications: ReconcileApplications
 )

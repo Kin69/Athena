@@ -114,4 +114,10 @@ interface ApplicationDao {
 
     @Query("DELETE FROM applications WHERE package_id = :packageId")
     suspend fun deleteByID(packageId: String)
+
+    @Query("UPDATE applications SET uid = :newUid WHERE package_id = :packageId AND uid = :oldUid")
+    suspend fun moveUid(packageId: String, oldUid: Int, newUid: Int): Int
+
+    @Query("DELETE FROM applications WHERE package_id = :packageId AND uid = :uid")
+    suspend fun deleteWithUid(packageId: String, uid: Int): Int
 }

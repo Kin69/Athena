@@ -22,6 +22,7 @@ import android.content.pm.PackageManager
 import com.kin.athena.core.utils.Error
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.Result
+import com.kin.athena.core.utils.extensions.reconcileApplications
 import com.kin.athena.core.utils.extensions.usesGooglePlayServices
 import com.kin.athena.domain.model.Application
 import com.kin.athena.domain.usecase.application.ApplicationUseCases
@@ -38,6 +39,8 @@ class PackageLoader(
     suspend fun loadPackages(): Result<Unit, Error> = withContext(Dispatchers.IO) {
         return@withContext try {
             Logger.info("PackageLoader: loadPackages() called")
+            // Before the list is shown: apps uninstalled or reinstalled while no receiver was listening
+            packageManager.reconcileApplications(applicationUseCases, by = "list")
             val allApps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
 
             val showSystemPackages = settingsViewModel.settings.value.showSystemPackages

@@ -35,6 +35,7 @@ import com.kin.athena.service.vpn.network.util.NetworkConstants
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.data.service.ConnectionStateManager
 import com.kin.athena.data.service.NetworkManager
+import com.kin.athena.core.utils.extensions.reconcileApplications
 import com.kin.athena.core.utils.extensions.refreshUpdatedApplication
 import com.kin.athena.domain.model.Application
 import com.kin.athena.domain.model.PackageChange
@@ -183,9 +184,9 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
                 applicationUseCases.handlePackageChange.execute(PackageChange.Removed(pkg, dataRemoved)).fold(
                     ifSuccess = { row ->
                         Logger.debug { "[Pkg] Removed $pkg dataRemoved=$dataRemoved row=${if (row == null) "deleted" else "kept"} by=vpn" }
-                        // A reload only: the app is gone, so it has no connections to reset. Its rules no longer
-                        // hold its uid, which Android gives to another app after a reboot.
-                        if (row == null && ::ruleManager.isInitialized) ruleManager.updateAppRules()
+                        // A reload only: the app is gone, so it has no connections to reset. Its uid leaves the
+                        // rules, as Android gives it to another app after a reboot.
+                        if (::ruleManager.isInitialized) ruleManager.updateAppRules()
                     },
                     ifFailure = { Logger.error("Failed to remove application $pkg: ${it.message}") }
                 )
@@ -194,10 +195,15 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
     }
 
     override fun onAppUpdated(packageName: String?) {
-        // Same uid and rules: no reload, no connection reset and no install notification
+        // Same uid and rules: no connection reset and no install notification
         packageName?.let { pkg ->
             CoroutineScope(Dispatchers.IO).launch {
-                packageManager.refreshUpdatedApplication(pkg, applicationUseCases, by = "vpn")
+                val row = packageManager.refreshUpdatedApplication(pkg, applicationUseCases, by = "vpn")
+                // Installed again over pm uninstall -k, or unarchived: the rules left it out while it was not installed
+                if (row != null && ::ruleManager.isInitialized && ruleManager.currentUid(pkg) == null) {
+                    Logger.debug { "[Pkg] $pkg is installed again, reloading the rules" }
+                    ruleManager.updateAppRules()
+                }
             }
         }
     }
@@ -323,8 +329,14 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
             if (isShuttingDown || !::tunnelManager.isInitialized) {
                 Logger.debug { "[Vpn] Rule update without a running tunnel, no sessions to reset" }
             } else if (application != null) {
-                Logger.debug { "[Vpn] Rule update for ${application.packageID}: resetting the TCP connections of uid ${application.uid} (rules loaded)" }
-                tunnelManager.resetSessions(intArrayOf(application.uid))
+                // The uid the rules were just loaded with: the caller's copy of the row can hold an old one
+                val uid = ruleManager.currentUid(application.packageID)
+                if (uid == null) {
+                    Logger.debug { "[Vpn] Rule update for ${application.packageID}: not installed, no connections to reset" }
+                } else {
+                    Logger.debug { "[Vpn] Rule update for ${application.packageID}: resetting the TCP connections of uid $uid (rules loaded)" }
+                    tunnelManager.resetSessions(intArrayOf(uid))
+                }
             } else {
                 Logger.debug { "[Vpn] clearSessions cause=rule update app=all (rules loaded)" }
                 tunnelManager.clearSessions()
@@ -468,7 +480,12 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         // Follow the default network from now on, before the first packet is checked
         connectionStateManager.start(this)
         launch { if (::firewallManager.isInitialized) { firewallManager.update(FirewallStatus.ONLINE) } }
-        launch(Dispatchers.IO) { ruleManager.updateAppRules() }
+        launch(Dispatchers.IO) {
+            // Apps uninstalled or reinstalled while Athena was not listening. The rules do not depend on it (they
+            // take each uid from the package manager), the stored rows do.
+            packageManager.reconcileApplications(applicationUseCases, by = "vpn-start")
+            ruleManager.updateAppRules()
+        }
         
         // Start Tunnel Manager VPN processing. The native engine logs everything in debug builds; release builds keep
         // only warnings and errors. Below ANDROID_LOG_WARN it also checks IPv4 header checksums, as NetGuard does in debug.

@@ -21,6 +21,7 @@ import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
@@ -28,6 +29,7 @@ import androidx.annotation.RequiresApi
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.Shell
 import com.kin.athena.core.utils.constants.AppConstants
+import com.kin.athena.core.utils.extensions.reconcileApplications
 import com.kin.athena.core.utils.extensions.refreshUpdatedApplication
 import com.kin.athena.core.utils.extensions.requiresNetworkPermissions
 import com.kin.athena.core.utils.registerShell
@@ -164,23 +166,34 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
     }
 
     private fun updateFirewallRules(application: Application) {
-        val wifiRule = if (application.internetAccess) "ACCEPT" else "REJECT"
-        val cellularRule = if (application.cellularAccess) "ACCEPT" else "REJECT"
+        // The uid the app has now and the stored rows: the caller's copy can be stale, and its uid can be an old one
+        val uid = try {
+            appContext.packageManager.getApplicationInfo(application.packageID, 0).uid
+        } catch (e: PackageManager.NameNotFoundException) {
+            Logger.debug { "[Root] Rules for ${application.packageID}: not installed, nothing to apply" }
+            return
+        }
+        val rows = runBlocking { packageManager.getApplications.execute() }.fold(
+            ifSuccess = { it },
+            ifFailure = {
+                Logger.error("Failed to load applications: ${it.message}")
+                return
+            }
+        )
+        // A uid shared by several apps is blocked when any of them is blocked, as in VPN mode
+        val sharing = appContext.packageManager.getPackagesForUid(uid)?.toSet() ?: setOf(application.packageID)
+        val owners = rows.filter { it.packageID in sharing }.ifEmpty { listOf(application) }
+        val wifiRule = if (owners.all { it.internetAccess }) "ACCEPT" else "REJECT"
+        val cellularRule = if (owners.all { it.cellularAccess }) "ACCEPT" else "REJECT"
 
         val shell = Shell.registerShell("su")
-        Logger.debug { "[Root] Rules for ${application.packageID} uid=${application.uid}: wifi=$wifiRule cell=$cellularRule" }
+        Logger.debug { "[Root] Rules for ${application.packageID} uid=$uid owners=${owners.size}: wifi=$wifiRule cell=$cellularRule" }
 
-        shell.run("iptables -I EasyApps-wifi -m owner --uid-owner ${application.uid} -j $wifiRule -w")
-        shell.run("iptables -I EasyApps-data -m owner --uid-owner ${application.uid} -j $cellularRule -w")
+        shell.run("iptables -I EasyApps-wifi -m owner --uid-owner $uid -j $wifiRule -w")
+        shell.run("iptables -I EasyApps-data -m owner --uid-owner $uid -j $cellularRule -w")
 
-        runBlocking {
-            packageManager.getApplications.execute().fold(
-                ifSuccess = {
-                    installedApplications = it
-                    showStartNotification(installedApplications!!, preferencesUseCases, context = appContext)
-                }
-            )
-        }
+        installedApplications = rows
+        runBlocking { showStartNotification(rows, preferencesUseCases, context = appContext) }
     }
 
     override fun startService(context: Context) {
@@ -275,6 +288,9 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
     }
 
     private suspend fun getAllInstalledAppsFromDevice(): List<Application> = withContext(Dispatchers.IO) {
+        // Apps uninstalled or reinstalled while Athena was not listening
+        appContext.packageManager.reconcileApplications(applicationUseCases, by = "root-start")
+
         // Get all apps from database
         val dbApps = packageManager.getApplications.execute().fold(
             ifSuccess = { it },
@@ -293,8 +309,8 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
             val uid = packageInfo.uid
             val isSystem = (packageInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
 
-            // If app is in database, use its settings
-            dbAppMap[packageName] ?: run {
+            // If app is in database, use its settings, at the uid the app has now
+            dbAppMap[packageName]?.copy(uid = uid) ?: run {
                 // Not in database - create default entry with system apps enabled
                 if (isSystem) {
                     Application(
@@ -508,12 +524,13 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
     }
 
     private fun createAppRules(iptables: String, internetApps: List<Application>, commands: MutableList<String>) {
-        internetApps.forEach { application ->
-            if (application.internetAccess) {
-                commands.add("$iptables -A EasyApps-wifi -m owner --uid-owner ${application.uid} -j ACCEPT -w")
+        // A uid shared by several apps is accepted only when all of them are allowed, as in VPN mode
+        internetApps.filter { it.uid >= 0 }.groupBy { it.uid }.forEach { (uid, applications) ->
+            if (applications.all { it.internetAccess }) {
+                commands.add("$iptables -A EasyApps-wifi -m owner --uid-owner $uid -j ACCEPT -w")
             }
-            if (application.cellularAccess) {
-                commands.add("$iptables -A EasyApps-data -m owner --uid-owner ${application.uid} -j ACCEPT -w")
+            if (applications.all { it.cellularAccess }) {
+                commands.add("$iptables -A EasyApps-data -m owner --uid-owner $uid -j ACCEPT -w")
             }
         }
     }

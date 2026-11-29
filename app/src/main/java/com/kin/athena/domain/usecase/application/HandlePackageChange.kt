@@ -36,8 +36,17 @@ class HandlePackageChange @Inject constructor(
     suspend fun execute(change: PackageChange): Result<Application?, Error> {
         return try {
             when (change) {
-                // The insert is ignored when the row exists: another receiver may have added it a moment ago
-                is PackageChange.Installed -> packageRepository.insertApplication(change.application)
+                is PackageChange.Installed -> {
+                    val app = change.application
+                    val existing = packageRepository.getApplicationByID(app.packageID)
+                    when {
+                        // Ignored if another receiver added the row a moment ago
+                        existing == null -> packageRepository.insertApplication(app)
+                        // The app was uninstalled while Athena was not listening, or the row was restored from
+                        // another device: it keeps the user's rules and follows the new uid
+                        existing.uid != app.uid -> packageRepository.moveUid(app.packageID, existing.uid, app.uid)
+                    }
+                }
                 is PackageChange.Updated -> change.application.let {
                     packageRepository.updatePackageInfo(it.packageID, it.displayName, it.requiresNetwork)
                 }

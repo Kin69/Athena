@@ -35,12 +35,15 @@ import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.ShapeDrawable
 import android.graphics.drawable.shapes.OvalShape
 import android.os.Build
+import android.os.SystemClock
 import androidx.core.graphics.drawable.DrawableCompat
 import androidx.core.graphics.drawable.IconCompat
+import com.kin.athena.BuildConfig
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.domain.model.Application
 import com.kin.athena.domain.model.PackageChange
 import com.kin.athena.domain.usecase.application.ApplicationUseCases
+import com.kin.athena.domain.usecase.application.UidChange
 import java.util.Locale
 
 fun Application.toApplicationInfo(packageManager: PackageManager): ApplicationInfo? {
@@ -252,19 +255,70 @@ fun PackageManager.currentApplication(packageName: String, wifiDefault: Boolean,
 }
 
 /**
- * After an update of [packageName]: saves its new label and INTERNET permission. Its access, pin and VPN bypass stay
- * as they are, and its uid cannot change, so the rules need no reload. [by] names the receiver, for the log.
+ * Package -> uid of every package installed for this user, the only ones that can run here. Null if Android's
+ * answer looks incomplete (it lacks Athena itself), so no caller acts on a partial list.
  */
-suspend fun PackageManager.refreshUpdatedApplication(packageName: String, applicationUseCases: ApplicationUseCases, by: String) {
+fun PackageManager.installedPackageUids(): Map<String, Int>? = packageUids(0)
+
+/**
+ * Package -> uid of every package Android keeps for this user: the installed ones, plus apps uninstalled with
+ * `pm uninstall -k`, archived apps and apps installed only for another user. Those keep their uid, so no other app
+ * can get it. Null if the answer looks incomplete.
+ */
+fun PackageManager.keptPackageUids(): Map<String, Int>? = packageUids(PackageManager.MATCH_UNINSTALLED_PACKAGES)
+
+private fun PackageManager.packageUids(flags: Int): Map<String, Int>? {
+    return try {
+        getInstalledApplications(flags).associate { it.packageName to it.uid }.takeIf { BuildConfig.APPLICATION_ID in it }
+    } catch (e: Exception) {
+        Logger.error("Failed to read the installed packages: ${e.message}", e)
+        null
+    }
+}
+
+/**
+ * Brings the rows in line with the packages Android has now, see [com.kin.athena.domain.usecase.application.ReconcileApplications].
+ * [by] names the caller, for the log. Returns the uids that changed.
+ */
+suspend fun PackageManager.reconcileApplications(applicationUseCases: ApplicationUseCases, by: String): List<UidChange> {
+    val startedAt = SystemClock.uptimeMillis()
+    val known = keptPackageUids() ?: return emptyList<UidChange>().also {
+        Logger.warn("Package list incomplete, applications not reconciled ($by)")
+    }
+    return applicationUseCases.reconcileApplications.execute(known).fold(
+        ifSuccess = { result ->
+            Logger.debug {
+                "[Pkg] Reconciled in ${SystemClock.uptimeMillis() - startedAt} ms by=$by: " +
+                    "uidChanged=${result.uidChanged.joinToString { "${it.packageID}:${it.oldUid}->${it.newUid}" }.ifEmpty { "none" }} " +
+                    "removed=${result.removed.joinToString().ifEmpty { "none" }}"
+            }
+            result.uidChanged
+        },
+        ifFailure = {
+            Logger.error("Failed to reconcile applications ($by): ${it.message}")
+            emptyList()
+        }
+    )
+}
+
+/**
+ * After an update of [packageName]: saves its new label and INTERNET permission. Its access, pin and VPN bypass stay
+ * as they are, and its uid cannot change. [by] names the receiver, for the log. Returns the app's row, null if it has none.
+ */
+suspend fun PackageManager.refreshUpdatedApplication(packageName: String, applicationUseCases: ApplicationUseCases, by: String): Application? {
     // The access defaults only apply to a new row, an update keeps the row's own
-    val current = currentApplication(packageName, wifiDefault = true, cellularDefault = true) ?: return
-    applicationUseCases.handlePackageChange.execute(PackageChange.Updated(current)).fold(
+    val current = currentApplication(packageName, wifiDefault = true, cellularDefault = true) ?: return null
+    return applicationUseCases.handlePackageChange.execute(PackageChange.Updated(current)).fold(
         ifSuccess = { row ->
             Logger.debug {
                 "[Pkg] Updated $packageName uid=${current.uid} label=${current.displayName} by=$by row=" +
                     (row?.let { "kept wifi=${it.internetAccess} cell=${it.cellularAccess} pinned=${it.isPinned} bypass=${it.bypassVpn}" } ?: "none")
             }
+            row
         },
-        ifFailure = { Logger.error("Failed to refresh application $packageName: ${it.message}") }
+        ifFailure = {
+            Logger.error("Failed to refresh application $packageName: ${it.message}")
+            null
+        }
     )
 }

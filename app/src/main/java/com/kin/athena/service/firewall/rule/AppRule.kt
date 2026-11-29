@@ -17,8 +17,10 @@
 
 package com.kin.athena.service.firewall.rule
 
+import android.content.pm.PackageManager
 import android.os.SystemClock
 import com.kin.athena.core.logging.Logger
+import com.kin.athena.core.utils.extensions.installedPackageUids
 import com.kin.athena.data.service.ConnectionStateManager
 import com.kin.athena.data.service.NetworkManager
 import com.kin.athena.domain.model.Application
@@ -38,12 +40,15 @@ class AppRule @Inject constructor(
     private val applicationUseCases: ApplicationUseCases,
     private val networkConnectionStateManager: ConnectionStateManager,
     private val connectionUtils: ConnectivityUtils,
+    private val packageManager: PackageManager,
 ) : FirewallRule {
     // Written on IO, read on the tunnel and network threads
     @Volatile
     private var wifiBlockedUids: IntArray = IntArray(0)
     @Volatile
     private var cellularBlockedUids: IntArray = IntArray(0)
+    @Volatile
+    private var uidByPackage: Map<String, Int> = emptyMap()
 
     init {
         observePackages(updatedApplication = null)
@@ -56,23 +61,43 @@ class AppRule @Inject constructor(
             val packagesList = applicationUseCases.getApplications.execute()
             packagesList.fold(
                 ifSuccess = { applications ->
-                    val wifiBlocked = applications.filter { !it.internetAccess }.map { it.uid }.toIntArray()
-                    val cellularBlocked = applications.filter { !it.cellularAccess }.map { it.uid }.toIntArray()
+                    // A stored uid can belong to an app that is gone, and after a reboot Android gives a freed uid to
+                    // the next app installed. So only installed apps are enforced, each at the uid it has now.
+                    val installed = packageManager.installedPackageUids()
+                    val enforced = if (installed == null) {
+                        applications.filter { it.uid >= 0 }
+                    } else {
+                        applications.mapNotNull { app -> installed[app.packageID]?.let { app.copy(uid = it) } }
+                    }
+                    // A uid shared by several apps is blocked when any of its installed apps is blocked
+                    val wifiBlocked = enforced.filter { !it.internetAccess }.map { it.uid }.distinct().toIntArray()
+                    val cellularBlocked = enforced.filter { !it.cellularAccess }.map { it.uid }.distinct().toIntArray()
 
                     wifiBlockedUids = wifiBlocked
                     cellularBlockedUids = cellularBlocked
+                    uidByPackage = enforced.associate { it.packageID to it.uid }
                     Logger.debug {
+                        val stored = applications.associate { it.packageID to it.uid }
+                        val remapped = enforced.filter { stored[it.packageID] != it.uid }
                         "[Rules] App rules loaded in ${SystemClock.uptimeMillis() - startedAt} ms: apps=${applications.size} " +
-                            "wifiBlocked=${wifiBlocked.size} cellBlocked=${cellularBlocked.size} net=${networkConnectionStateManager.getCurrentConnectionType()}" +
+                            "enforced=${enforced.size} notInstalled=${applications.size - enforced.size} remapped=${remapped.size}" +
+                            (if (remapped.isEmpty()) "" else remapped.take(5).joinToString(prefix = " [", postfix = "]") { "${it.packageID}:${stored[it.packageID]}->${it.uid}" }) +
+                            " wifiBlocked=${wifiBlocked.size} cellBlocked=${cellularBlocked.size} net=${networkConnectionStateManager.getCurrentConnectionType()}" +
+                            (if (installed == null) " packages=unknown" else "") +
                             (updatedApplication?.let { app ->
-                                val loaded = applications.firstOrNull { it.packageID == app.packageID }
-                                " changed=${app.packageID} uid=${app.uid} wifi=${loaded?.internetAccess} cell=${loaded?.cellularAccess}"
+                                val loaded = enforced.firstOrNull { it.packageID == app.packageID }
+                                " changed=${app.packageID} uid=${loaded?.uid} wifi=${loaded?.internetAccess} cell=${loaded?.cellularAccess}"
                             } ?: "")
                     }
-                }
+                },
+                // The lists in use stay as they are
+                ifFailure = { Logger.error("Failed to load the app rules: ${it.message}") }
             )
         }
     }
+
+    /** The uid [packageId] was enforced with at the last load, or null when it is not installed. */
+    fun currentUid(packageId: String): Int? = uidByPackage[packageId]
 
     /** The uids blocked on [type]: on no network (NONE) the uids blocked on either type, as in [check]. */
     fun blockedUids(type: NetworkManager.ConnectionType): IntArray {
