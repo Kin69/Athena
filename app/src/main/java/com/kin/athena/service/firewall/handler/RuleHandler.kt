@@ -60,6 +60,7 @@ class RuleHandler @Inject constructor(
     var allowLocal = false
     // Debug builds only: one decision log per flow and result, see logDecision
     private val decisionLog = Logger.Throttle()
+    private val customDomainRule = rules.filterIsInstance<CustomDomainRule>().firstOrNull()
 
     init {
         // Network changes are followed by ConnectionStateManager while the tunnel runs
@@ -173,10 +174,13 @@ class RuleHandler @Inject constructor(
             }
         }
 
+        // A custom allowlist entry overrides the DNS blocklists, as it overrides the custom blocklist
+        val allowlisted = dnsModel != null && customDomainRule?.isAllowlisted(dnsModel.domainName) == true
         var result = FirewallResult.ACCEPT
         var decidedBy: FirewallRule? = null
         packet.apply {
             for (rule in rules.dropLast(1)) {
+                if (allowlisted && rule is DNSRule) continue
                 val ruleResult = rule.check(packet, dnsModel, logUseCases, result)
                 if (result == FirewallResult.ACCEPT && ruleResult != FirewallResult.ACCEPT) {
                     result = ruleResult
@@ -186,7 +190,7 @@ class RuleHandler @Inject constructor(
         }
 
         rules.last().check(packet, dnsModel, logUseCases, result)
-        if (Logger.isDebug) logDecision(packet, dnsModel, result, decidedBy?.javaClass?.simpleName ?: "none")
+        if (Logger.isDebug) logDecision(packet, dnsModel, result, decidedBy?.javaClass?.simpleName ?: if (allowlisted) "CustomDomainRule(allow)" else "none")
         return Triple(result == FirewallResult.ACCEPT, packet.uid, result)
     }
 

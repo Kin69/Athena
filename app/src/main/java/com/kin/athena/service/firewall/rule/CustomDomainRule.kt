@@ -100,19 +100,27 @@ class CustomDomainRule @Inject constructor(
         dnsModel?.let { dns ->
             val domainName = dns.domainName.lowercase()
             
-            // Check blocklist first - if domain matches blocklist, block it
-            if (blocklist.matches(domainName)) {
-                return FirewallResult.DNS_BLOCKED
-            }
-            
-            // Check allowlist - if domain matches allowlist, allow it (override other blocks)
+            // Check allowlist first - an allowlist entry overrides the blocklist, so www.x.com can stay open under x.com
             if (allowlist.matches(domainName)) {
                 return FirewallResult.ACCEPT
+            }
+
+            // Check blocklist - if domain matches blocklist, block it
+            if (blocklist.matches(domainName)) {
+                return FirewallResult.DNS_BLOCKED
             }
         }
         
         // No custom domain rules matched, return the current result unchanged
         return result
+    }
+
+    /**
+     * True when an enabled allowlist entry covers [domainName]. RuleHandler then skips the DNS blocklists for the
+     * query, so the allowlist overrides them too. Called on the tunnel thread.
+     */
+    fun isAllowlisted(domainName: String): Boolean {
+        return isCustomDomainRulesEnabled && allowlist.matches(domainName.lowercase())
     }
     
     /** The enabled entries of one list, built once per change of the list and only read afterwards. */
