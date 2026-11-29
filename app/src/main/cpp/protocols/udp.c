@@ -274,6 +274,10 @@ int open_udp_socket(const struct arguments *args, const struct udp_session *cur,
     sock = socket(version == 4 ? PF_INET : PF_INET6, SOCK_DGRAM, IPPROTO_UDP);
     if (sock < 0)
         return -1;
+    if (protect_socket(args, sock)) {
+        close(sock);
+        return -1;
+    }
 
     if (cur->version == 4) {
         uint32_t broadcast4 = INADDR_BROADCAST;

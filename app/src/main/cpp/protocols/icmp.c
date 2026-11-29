@@ -205,6 +205,10 @@ int open_icmp_socket(const struct arguments *args, const struct icmp_session *cu
     int sock = socket(cur->version == 4 ? PF_INET : PF_INET6, SOCK_DGRAM, IPPROTO_ICMP);
     if (sock < 0)
         return -1;
+    if (protect_socket(args, sock)) {
+        close(sock);
+        return -1;
+    }
     return sock;
 }
 

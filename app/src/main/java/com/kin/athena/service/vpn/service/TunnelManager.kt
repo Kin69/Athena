@@ -63,6 +63,13 @@ class TunnelManager(
     @Volatile
     var resetBeforeListener: ((before: Long, reset: Int, doneAt: Long) -> Unit)? = null
 
+    /**
+     * Protects an upstream socket of the engine from the VPN (VpnService.protect), called on the tunnel thread for
+     * every socket when [systemStack] is on: Athena is then inside its own VPN. Returns false if it could not.
+     */
+    @Volatile
+    var socketProtector: ((fd: Int) -> Boolean)? = null
+
 
     fun initialize(): Boolean {
         contextPtr = jni_init(Build.VERSION.SDK_INT)
@@ -206,6 +213,17 @@ class TunnelManager(
             upstreamDnsListener?.invoke(answered, sentAt)
         } catch (e: Exception) {
             Logger.error("Error handling the upstream DNS state: ${e.message}", e)
+        }
+    }
+
+    // Called by the native engine on the tunnel thread, see socketProtector. Without a protector the engine must not
+    // use the socket, its traffic would loop back into the tunnel.
+    private fun protectSocket(fd: Int): Boolean {
+        return try {
+            socketProtector?.invoke(fd) ?: false
+        } catch (e: Exception) {
+            Logger.error("Error protecting socket $fd: ${e.message}", e)
+            false
         }
     }
 
@@ -412,5 +430,21 @@ class TunnelManager(
         init {
             System.loadLibrary("athena")
         }
+
+        /**
+         * True when the engine is built with TCP_SYSTEM_STACK (athena.h): TCP goes through the device kernel, and
+         * Athena must not exclude itself from its VPN because the kernel's replies have to come back through it.
+         */
+        val systemStack: Boolean by lazy {
+            try {
+                jni_system_stack()
+            } catch (e: UnsatisfiedLinkError) {
+                Logger.error("Native library unavailable for the engine mode: ${e.message}")
+                false
+            }
+        }
+
+        @JvmStatic
+        private external fun jni_system_stack(): Boolean
     }
 }

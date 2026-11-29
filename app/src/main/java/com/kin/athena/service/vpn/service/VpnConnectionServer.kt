@@ -420,7 +420,8 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
             tunnelManager.upstreamDnsListener = connectionStateManager::onUpstreamDns
         }
         tunnelManager.resetBeforeListener = connectionStateManager::onResetBeforeDone
-        
+        if (TunnelManager.systemStack) tunnelManager.socketProtector = { fd -> VpnConnectionClient.protectSocket(fd) }
+
         if (!tunnelManager.initialize()) {
             Logger.error("Failed to initialize Tunnel Manager")
             stopSelf()

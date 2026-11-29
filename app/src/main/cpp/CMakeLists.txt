@@ -9,6 +9,7 @@ add_library(${CMAKE_PROJECT_NAME} SHARED
         session/session.c
         protocols/icmp.c
         protocols/tcp.c
+        protocols/tcp_nat.c
         protocols/udp.c
         utils/util.c
 )

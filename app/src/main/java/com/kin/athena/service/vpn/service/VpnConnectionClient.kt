@@ -218,6 +218,7 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
         return vpnInterface?.let {
             // Only the VpnService that established the VPN can set its underlying network
             connectionStateManager.addUnderlyingNetworkObserver(this)
+            protector = this
             fd = it.detachFd()
             Logger.debug { "[Vpn] Detached fd=$fd, handing it to the server" }
             startVpnServiceWithFd(fd)
@@ -239,7 +240,9 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
         setMtu(NetworkConstants.MAX_PACKET_LEN)
         setBlocking(true)
         setSession(getString(R.string.app_name))
-        addDisallowedApplication(context.packageName)
+        // The kernel TCP engine needs Athena inside its own VPN: the kernel's replies to the NATed connections are
+        // Athena's packets and must be routed into the tun. The engine protects its upstream sockets instead.
+        if (!TunnelManager.systemStack) addDisallowedApplication(context.packageName)
         addDisallowedApplication("com.google.android.projection.gearhead")
         // Debug logs only
         var bypassApps = 0
@@ -272,7 +275,8 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
         }
         Logger.debug {
             "[Vpn] Builder: address=${settings?.ipv4}/32 dns=${NetworkConstants.VPN_DNS_ADDRESS} route=${NetworkConstants.ALL_TRAFFIC}/0 " +
-                "mtu=${NetworkConstants.MAX_PACKET_LEN} disallowed=${bypassApps + 2} ($bypassApps bypass apps)"
+                "mtu=${NetworkConstants.MAX_PACKET_LEN} disallowed=${bypassApps + if (TunnelManager.systemStack) 1 else 2} ($bypassApps bypass apps) " +
+                "kernelTcp=${TunnelManager.systemStack}"
         }
     }
 
@@ -289,6 +293,7 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
     private fun stopVpn(shouldStopSelf: Boolean = true) {
         Logger.debug { "[Vpn] Client stopping by ${Logger.caller()}: stopSelf=$shouldStopSelf fd=$fd interface=${vpnInterface != null}" }
         connectionStateManager.removeUnderlyingNetworkObserver(this)
+        if (protector === this) protector = null
         stopVpnService(fd)
         vpnInterface.closeSafely()
         vpnInterface = null
@@ -352,6 +357,16 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
         @Volatile
         var runningSince: StartSource? = null
             private set
+
+        // The VpnService whose VPN is established, for protectSocket
+        @Volatile
+        private var protector: VpnService? = null
+
+        /**
+         * Protects [fd] from Athena's VPN, so its traffic goes to the underlying network. Called by the engine on the
+         * tunnel thread (TunnelManager.socketProtector). False while no VPN is established or if Android refused.
+         */
+        fun protectSocket(fd: Int): Boolean = protector?.protect(fd) ?: false
     }
 
     override fun onRevoke() {

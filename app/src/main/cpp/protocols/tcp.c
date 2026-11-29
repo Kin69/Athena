@@ -724,6 +724,9 @@ int open_tcp_socket(const struct arguments *args, const struct tcp_session *cur,
 
     // Every failure below closes the socket: the caller only frees the session. A connect() that fails at once
     // (ENETUNREACH while there is no network, during a Wi-Fi switch) leaked one fd per SYN before.
+    if (protect_socket(args, sock))
+        return close_failed_socket(sock, "protect");
+
     int on = 1;
     if (setsockopt(sock, SOL_TCP, TCP_NODELAY, &on, sizeof(on)) < 0)
         return close_failed_socket(sock, "setsockopt TCP_NODELAY");

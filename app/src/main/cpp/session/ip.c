@@ -129,6 +129,12 @@ void handle_ip(const struct arguments *args, const uint8_t *pkt, const size_t le
                 return;
             }
         }
+
+        // Kernel TCP: the NAT decides on the SYN with the same callback, the other packets need no callback
+        if (protocol == IPPROTO_TCP && args->ctx->nat != NULL) {
+            nat_handle_tcp(args, (uint8_t *) pkt, length, payload, epoll_fd, sessions >= maxsessions);
+            return;
+        }
     } else if (version == 6) {
         if (length < sizeof(struct ip6_hdr)) {
             return;

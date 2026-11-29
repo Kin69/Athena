@@ -75,9 +75,10 @@ void clear_sessions(const struct arguments *args, long long requested) {
     }
 
     clear(args->ctx);
+    int nat = nat_reset(args, NULL, 0, 0, 1);
 
-    log_android(ANDROID_LOG_INFO, "Cleared all sessions on the event thread: reset %d TCP connections, freed %d sessions (%d TCP, %d UDP, %d ICMP), requested %lld ms ago",
-                reset, tcp + udp + icmp, tcp, udp, icmp, get_ms() - requested);
+    log_android(ANDROID_LOG_INFO, "Cleared all sessions on the event thread: reset %d TCP connections and %d kernel TCP connections, freed %d sessions (%d TCP, %d UDP, %d ICMP), requested %lld ms ago",
+                reset, nat, tcp + udp + icmp, tcp, udp, icmp, get_ms() - requested);
 
     pthread_mutex_unlock(&args->ctx->lock);
 }
@@ -114,8 +115,10 @@ void reset_uid_sessions(const struct arguments *args, const jint *uids, int coun
             reset_uids_len += snprintf(reset_uids + reset_uids_len, sizeof(reset_uids) - reset_uids_len, " %d", s->tcp.uid);
     }
 
-    log_android(ANDROID_LOG_INFO, "Reset %d TCP connections of uids blocked on the new network (%d uids asked), kept %d, requested %lld ms ago, reset uids:%s",
-                reset, count, kept, get_ms() - requested, reset > 0 ? reset_uids : " none");
+    int nat = nat_reset(args, uids, count, 0, 0);
+
+    log_android(ANDROID_LOG_INFO, "Reset %d TCP connections and %d kernel TCP connections of uids blocked on the new network (%d uids asked), kept %d, requested %lld ms ago, reset uids:%s",
+                reset, nat, count, kept, get_ms() - requested, reset > 0 ? reset_uids : " none");
 
     pthread_mutex_unlock(&args->ctx->lock);
 }
@@ -143,8 +146,11 @@ void reset_sessions_before(const struct arguments *args, long long before, long 
         reset++;
     }
 
-    log_android(ANDROID_LOG_INFO, "Reset %d TCP connections opened before the network change (%lld ms ago), kept %d opened since, requested %lld ms ago",
-                reset, get_ms() - before, kept, get_ms() - requested);
+    int nat = nat_reset(args, NULL, 0, before, 0);
+    reset += nat;
+
+    log_android(ANDROID_LOG_INFO, "Reset %d TCP connections (%d kernel TCP) opened before the network change (%lld ms ago), kept %d opened since, requested %lld ms ago",
+                reset, nat, get_ms() - before, kept, get_ms() - requested);
 
     pthread_mutex_unlock(&args->ctx->lock);
 
@@ -184,6 +190,9 @@ void *handle_events(void *a) {
     if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, args->tun, &ev_tun)) {
         args->ctx->stopping = 1;
     }
+
+    if (TCP_SYSTEM_STACK && !args->ctx->stopping)
+        nat_init(args, epoll_fd);
 
     log_android(ANDROID_LOG_DEBUG, "Event loop started on tun %d, max sessions %d", args->tun, maxsessions);
 
@@ -236,7 +245,7 @@ void *handle_events(void *a) {
             }
             s = s->next;
         }
-        int sessions = isessions + usessions + tsessions;
+        int sessions = isessions + usessions + tsessions + nat_active(args);
 
         long long ms = get_ms();
         if (ms - last_check > EPOLL_MIN_CHECK) {
@@ -297,6 +306,10 @@ void *handle_events(void *a) {
                     }
                 }
 
+                int ntimeout = nat_check(args, epoll_fd);
+                if (ntimeout > 0 && ntimeout < timeout)
+                    timeout = ntimeout;
+
                 pthread_mutex_unlock(&args->ctx->lock);
             }
         } else {
@@ -334,7 +347,9 @@ void *handle_events(void *a) {
                     }
                 } else {
                     struct ng_session *session = (struct ng_session *) ev[i].data.ptr;
-                    if (session->protocol == IPPROTO_ICMP || session->protocol == IPPROTO_ICMPV6)
+                    if (session->protocol == NAT_MARK)
+                        nat_event(args, &ev[i], epoll_fd);
+                    else if (session->protocol == IPPROTO_ICMP || session->protocol == IPPROTO_ICMPV6)
                         check_icmp_socket(args, &ev[i]);
                     else if (session->protocol == IPPROTO_UDP) {
                         int count = 0;
@@ -360,6 +375,12 @@ void *handle_events(void *a) {
 
     // Not stopping means an error ended the loop, for example the tun was closed under it
     log_android(ANDROID_LOG_DEBUG, "Event loop on tun %d ended, stopping %d errno %d", args->tun, args->ctx->stopping, errno);
+
+    if (pthread_mutex_lock(&args->ctx->lock) == 0) {
+        nat_done(args, epoll_fd);
+        pthread_mutex_unlock(&args->ctx->lock);
+    } else
+        log_android(ANDROID_LOG_ERROR, "Failed to lock mutex for closing the kernel TCP connections");
 
     if (epoll_fd >= 0)
         close(epoll_fd);
