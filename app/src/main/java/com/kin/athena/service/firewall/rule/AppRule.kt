@@ -18,6 +18,7 @@
 package com.kin.athena.service.firewall.rule
 
 import android.content.pm.PackageManager
+import android.os.Process
 import android.os.SystemClock
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.extensions.installedPackageUids
@@ -121,6 +122,10 @@ class AppRule @Inject constructor(
         } else {
             packet.shouldLog = false
         }
+
+        // Athena's own traffic (blocklist downloads) is inside its VPN with the kernel TCP engine. It was never
+        // subject to the per-app rules, so it stays allowed.
+        if (packet.uid == Process.myUid()) return FirewallResult.ACCEPT
 
         // The type follows the default network at once (ConnectionStateManager's network callback). Ethernet and
         // other networks count as WIFI, see NetworkManager.getConnectionType.

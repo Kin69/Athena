@@ -566,8 +566,13 @@ class NetworkManager @Inject constructor(
         return try {
             val network = connectivityManager?.activeNetwork ?: return null
             if (getCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
-                Logger.warn("NetworkManager: The active network $network is a VPN, using none")
-                null
+                // Athena inside its own VPN (kernel TCP engine): its active network is the VPN. The real one is
+                // the best of the other networks.
+                @Suppress("DEPRECATION")
+                val real = connectivityManager?.allNetworks?.mapNotNull { n -> getCapabilities(n)?.let { n to it } }?.toMap()
+                    ?.let { pickUnderlying(it) }
+                if (real == null) Logger.warn("NetworkManager: The active network $network is a VPN, using none")
+                real
             } else network
         } catch (e: RuntimeException) {
             Logger.error("NetworkManager: Cannot read the active network: ${e.message}", e)
