@@ -47,7 +47,6 @@ class TunnelManager(
     private var contextPtr: Long = 0
     private val lock = Any()
     private var isReleased = false
-    private val packetLogThrottle = Logger.Throttle()
 
     /**
      * Told on the tunnel thread when a DNS query that the engine forwarded at sentAt (SystemClock.uptimeMillis)
@@ -249,11 +248,7 @@ class TunnelManager(
             val firstByte = buffer.get(0).toInt() and 0xFF
             val ipVersion = (firstByte shr 4) and 0xF
             
-            if (ipVersion == 6) {
-                // IPv6 packets - currently not supported for TCP filtering
-                if (packetLogThrottle.shouldLog("ipv6-tcp-$direction")) Logger.debug { "[Pkt] $direction IPv6 TCP packet allowed (filtering not implemented)" }
-                return UID_UNKNOWN
-            } else if (ipVersion != 4) {
+            if (ipVersion != 4) {
                 Logger.debug { "[Pkt] $direction unknown IP version $ipVersion, blocking" }
                 return TCP_DROP
             }

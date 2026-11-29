@@ -182,6 +182,11 @@ void handle_ip(const struct arguments *args, const uint8_t *pkt, const size_t le
             }
         }
 
+        // IPv6 is not routed into the VPN (no IPv6 address or route on the tun): ICMPv6 echo requests are answered,
+        // everything else is dropped
+        if (protocol != IPPROTO_ICMPV6)
+            return;
+
         saddr = &ip6hdr->ip6_src;
         daddr = &ip6hdr->ip6_dst;
         payload = (uint8_t *) (pkt + sizeof(struct ip6_hdr) + off);
