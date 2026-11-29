@@ -89,6 +89,21 @@ static void nat_rewrite(struct iphdr *ip, struct tcphdr *tcp, __be32 saddr, __be
     }
 }
 
+// The folded sum of a TCP segment with its pseudo header: 0xFFFF when the checksum is right
+static uint16_t csum_fold_tcp(const struct iphdr *ip, const uint8_t *seg, size_t len) {
+    struct ippseudo pseudo;
+    memset(&pseudo, 0, sizeof(pseudo));
+    pseudo.ippseudo_src.s_addr = ip->saddr;
+    pseudo.ippseudo_dst.s_addr = ip->daddr;
+    pseudo.ippseudo_p = IPPROTO_TCP;
+    pseudo.ippseudo_len = htons((uint16_t) len);
+    uint32_t sum = calc_checksum(0, (uint8_t *) &pseudo, sizeof(pseudo));
+    sum += calc_checksum(0, seg, len);
+    while (sum >> 16)
+        sum = (sum & 0xFFFF) + (sum >> 16);
+    return (uint16_t) sum;
+}
+
 static uint32_t nat_hash(__be32 saddr, __be16 source, __be32 daddr, __be16 dest) {
     uint32_t h = saddr ^ (daddr * 31) ^ (((uint32_t) source << 16) | dest);
     h *= 2654435761u;
@@ -400,7 +415,8 @@ void nat_handle_tcp(const struct arguments *args, uint8_t *pkt, size_t length, u
 
     if (e == NULL) {
         if (!syn) {
-            // No connection: an RST, as the userspace engine answers a segment without session. Never to an RST.
+            // No connection (RFC 9293 3.10.7.1): never answer an RST; to an ACK <SEQ=SEG.ACK><CTL=RST>, else
+            // <SEQ=0><ACK=SEG.SEQ+SEG.LEN><CTL=RST,ACK>
             if (tcp->rst)
                 return;
             struct tcp_session rst;
@@ -410,19 +426,35 @@ void nat_handle_tcp(const struct arguments *args, uint8_t *pkt, size_t length, u
             rst.daddr.ip4 = ip->daddr;
             rst.source = tcp->source;
             rst.dest = tcp->dest;
-            rst.local_seq = ntohl(tcp->ack_seq);
-            rst.remote_seq = ntohl(tcp->seq) + datalen + (tcp->fin ? 1 : 0);
-            rst.state = TCP_ESTABLISHED;
-            write_rst(args, &rst);
+            if (tcp->ack) {
+                rst.local_seq = ntohl(tcp->ack_seq);
+                write_tcp(args, &rst, NULL, 0, 0, 0, 0, 1);
+            } else {
+                rst.local_seq = 0;
+                rst.remote_seq = ntohl(tcp->seq) + datalen + (tcp->syn ? 1 : 0) + (tcp->fin ? 1 : 0);
+                write_tcp(args, &rst, NULL, 0, 0, 1, 0, 1);
+            }
             return;
         }
         if (full)
             return;
-
-        // The rules decide once per connection, on its SYN, with the same callback as the userspace engine
-        jint verdict = filter_tcp_packet(args, pkt, length, "TUN_IN");
-        if (verdict == TCP_FILTER_DROP)
+        // A SYN is checked before it opens anything (RFC 1122 4.2.2.7); later segments are checked by the kernel
+        if (csum_fold_tcp(ip, payload, l4) != 0xFFFF)
             return;
+
+        // The rules decide once per connection, on its SYN, with the same callback as the userspace engine. A
+        // blocked app gets an RST at once instead of retrying its SYN for minutes (RFC 5508 REQ-8)
+        jint verdict = filter_tcp_packet(args, pkt, length, "TUN_IN");
+        if (verdict == TCP_FILTER_DROP) {
+            struct nat_entry blocked;
+            memset(&blocked, 0, sizeof(blocked));
+            blocked.saddr = ip->saddr;
+            blocked.daddr = ip->daddr;
+            blocked.source = tcp->source;
+            blocked.dest = tcp->dest;
+            nat_refuse(args, &blocked, ntohl(tcp->seq), datalen);
+            return;
+        }
 
         uint16_t port = nat_alloc_port(t);
         if (port == 0) {
@@ -780,6 +812,8 @@ void nat_done(const struct arguments *args, int epoll_fd) {
         return;
     while (t->all != NULL)
         nat_free(t, t->all, epoll_fd);
+    unat_clear(args);
+    nat_reasm_free(t);
     epoll_ctl(epoll_fd, EPOLL_CTL_DEL, t->listen_fd, NULL);
     close(t->listen_fd);
     ng_free(t->buf, __FILE__, __LINE__);

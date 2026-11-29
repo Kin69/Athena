@@ -76,6 +76,7 @@ void clear_sessions(const struct arguments *args, long long requested) {
 
     clear(args->ctx);
     int nat = nat_reset(args, NULL, 0, 0, 1);
+    unat_clear(args);
 
     log_android(ANDROID_LOG_INFO, "Cleared all sessions on the event thread: reset %d TCP connections and %d kernel TCP connections, freed %d sessions (%d TCP, %d UDP, %d ICMP), requested %lld ms ago",
                 reset, nat, tcp + udp + icmp, tcp, udp, icmp, get_ms() - requested);
@@ -245,7 +246,7 @@ void *handle_events(void *a) {
             }
             s = s->next;
         }
-        int sessions = isessions + usessions + tsessions + nat_active(args);
+        int sessions = isessions + usessions + tsessions + nat_active(args) + unat_active(args);
 
         long long ms = get_ms();
         if (ms - last_check > EPOLL_MIN_CHECK) {
@@ -309,6 +310,9 @@ void *handle_events(void *a) {
                 int ntimeout = nat_check(args, epoll_fd);
                 if (ntimeout > 0 && ntimeout < timeout)
                     timeout = ntimeout;
+                ntimeout = unat_check(args);
+                if (ntimeout > 0 && ntimeout < timeout)
+                    timeout = ntimeout;
 
                 pthread_mutex_unlock(&args->ctx->lock);
             }
@@ -349,6 +353,8 @@ void *handle_events(void *a) {
                     struct ng_session *session = (struct ng_session *) ev[i].data.ptr;
                     if (session->protocol == NAT_MARK)
                         nat_event(args, &ev[i], epoll_fd);
+                    else if (session->protocol == UNAT_MARK)
+                        unat_event(args, &ev[i]);
                     else if (session->protocol == IPPROTO_ICMP || session->protocol == IPPROTO_ICMPV6)
                         check_icmp_socket(args, &ev[i]);
                     else if (session->protocol == IPPROTO_UDP) {

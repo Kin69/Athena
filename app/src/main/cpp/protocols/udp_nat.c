@@ -1,0 +1,522 @@
+/*
+    This file is part of NetGuard.
+
+    NetGuard is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    NetGuard is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with NetGuard.  If not, see <http://www.gnu.org/licenses/>.
+
+    Copyright 2015-2024 by Marcel Bokhorst (M66B)
+*/
+
+// IPv4 UDP relay of the kernel TCP engine, after SagerNet/sing-tun's UDP NAT (GPL-3.0-or-later):
+// - one upstream socket per app source address and port, whatever the destination (endpoint-independent mapping,
+//   RFC 4787 REQ-1), protected from the VPN;
+// - a reply is accepted only from an address and port the app sent to, and reaches the app with its real source
+//   (RFC 4787 5, RFC 1122 4.1.3.6); queries to the VPN's DNS address have their own flow, whose answers come from it;
+// - ICMP errors for the flow (IP_RECVERR) go back to the app as ICMP (RFC 1122 4.1.3.3, RFC 5508 REQ-4);
+// - a blocked new flow gets ICMP administratively prohibited (RFC 5508 REQ-8), DNS queries keep the blocked answer;
+// - the mapping lives UNAT_TIMEOUT seconds without traffic, whatever the load (RFC 4787 REQ-5, REQ-11);
+// - the UDP length and a nonzero checksum are verified before anything is used (RFC 768, RFC 1122 4.1.3.4).
+// IPv4 fragments are reassembled before this (nat_reassemble), and replies larger than the tun MTU are fragmented.
+
+#include "../athena.h"
+
+#include <linux/errqueue.h>
+
+#define VPN_DNS4 0xC6120001 // 198.18.0.1, host notation
+
+static uint16_t ip_id = 1;
+
+static uint16_t csum_fold(uint32_t sum) {
+    while (sum >> 16)
+        sum = (sum & 0xFFFF) + (sum >> 16);
+    return (uint16_t) sum;
+}
+
+// The sum of the UDP/TCP/ICMP-over-IPv4 pseudo header, for calc_checksum's start
+static uint16_t pseudo4(__be32 saddr, __be32 daddr, uint8_t proto, uint16_t len) {
+    struct ippseudo pseudo;
+    memset(&pseudo, 0, sizeof(pseudo));
+    pseudo.ippseudo_src.s_addr = saddr;
+    pseudo.ippseudo_dst.s_addr = daddr;
+    pseudo.ippseudo_p = proto;
+    pseudo.ippseudo_len = htons(len);
+    return calc_checksum(0, (uint8_t *) &pseudo, sizeof(pseudo));
+}
+
+// Writes an IPv4 datagram to the tun, in fragments of at most the tun MTU (RFC 791 2.3, RFC 1122 3.3.3)
+static void write_ip4(const struct arguments *args, __be32 saddr, __be32 daddr, uint8_t proto, const uint8_t *l4, size_t l4len) {
+    size_t mtu = NAT_TUN_MTU;
+    size_t chunk = (l4len + sizeof(struct iphdr) <= mtu ? l4len : ((mtu - sizeof(struct iphdr)) & ~((size_t) 7)));
+    uint16_t id = htons(ip_id++);
+    uint8_t *buf = ng_malloc(sizeof(struct iphdr) + chunk, "ip4 write");
+    for (size_t off = 0; off < l4len; off += chunk) {
+        size_t n = (l4len - off < chunk ? l4len - off : chunk);
+        struct iphdr *ip = (struct iphdr *) buf;
+        memset(ip, 0, sizeof(struct iphdr));
+        ip->version = 4;
+        ip->ihl = 5;
+        ip->tot_len = htons(sizeof(struct iphdr) + n);
+        ip->id = id;
+        uint16_t frag = (uint16_t) (off >> 3);
+        if (off + n < l4len)
+            frag |= IP_MF;
+        ip->frag_off = htons(frag);
+        ip->ttl = IPDEFTTL;
+        ip->protocol = proto;
+        ip->saddr = saddr;
+        ip->daddr = daddr;
+        ip->check = ~calc_checksum(0, (uint8_t *) ip, sizeof(struct iphdr));
+        memcpy(buf + sizeof(struct iphdr), l4 + off, n);
+        ssize_t res = write(args->tun, buf, sizeof(struct iphdr) + n);
+        if (res != (ssize_t) (sizeof(struct iphdr) + n))
+            log_android(ANDROID_LOG_WARN, "UDP relay: tun write %zd of %zu error %d: %s", res, sizeof(struct iphdr) + n, errno, strerror(errno));
+    }
+    ng_free(buf, __FILE__, __LINE__);
+}
+
+// A UDP datagram to the app, from saddr:source
+static void write_udp4(const struct arguments *args, __be32 saddr, __be16 source, __be32 daddr, __be16 dest, const uint8_t *data, size_t datalen) {
+    size_t len = sizeof(struct udphdr) + datalen;
+    uint8_t *l4 = ng_malloc(len, "udp4 write");
+    struct udphdr *udp = (struct udphdr *) l4;
+    udp->source = source;
+    udp->dest = dest;
+    udp->len = htons(len);
+    udp->check = 0;
+    memcpy(l4 + sizeof(struct udphdr), data, datalen);
+    uint16_t sum = ~calc_checksum(pseudo4(saddr, daddr, IPPROTO_UDP, (uint16_t) len), l4, len);
+    udp->check = (sum == 0 ? 0xFFFF : sum); // a computed 0 is sent as all ones (RFC 768)
+    write_ip4(args, saddr, daddr, IPPROTO_UDP, l4, len);
+    ng_free(l4, __FILE__, __LINE__);
+}
+
+// An ICMP error to the app about its datagram inner_src:sport -> inner_dst:dport (RFC 792: IP header + 8 bytes)
+static void write_icmp4_error(const struct arguments *args, __be32 from, __be32 app, uint8_t type, uint8_t code, uint32_t info,
+                              __be32 inner_src, __be16 sport, __be32 inner_dst, __be16 dport, size_t inner_udplen) {
+    uint8_t l4[8 + sizeof(struct iphdr) + 8];
+    memset(l4, 0, sizeof(l4));
+    l4[0] = type;
+    l4[1] = code;
+    if (type == ICMP_UNREACH && code == ICMP_UNREACH_NEEDFRAG)
+        *((uint16_t *) (l4 + 6)) = htons((uint16_t) info); // next-hop MTU (RFC 1191)
+    struct iphdr *ip = (struct iphdr *) (l4 + 8);
+    ip->version = 4;
+    ip->ihl = 5;
+    ip->tot_len = htons(sizeof(struct iphdr) + inner_udplen);
+    ip->ttl = IPDEFTTL;
+    ip->protocol = IPPROTO_UDP;
+    ip->saddr = inner_src;
+    ip->daddr = inner_dst;
+    ip->check = ~calc_checksum(0, (uint8_t *) ip, sizeof(struct iphdr));
+    struct udphdr *udp = (struct udphdr *) (l4 + 8 + sizeof(struct iphdr));
+    udp->source = sport;
+    udp->dest = dport;
+    udp->len = htons(inner_udplen);
+    *((uint16_t *) (l4 + 2)) = ~calc_checksum(0, l4, sizeof(l4));
+    write_ip4(args, from, app, IPPROTO_ICMP, l4, sizeof(l4));
+}
+
+static uint32_t unat_hash(__be32 saddr, __be16 source, uint8_t dns) {
+    uint32_t h = (saddr ^ ((uint32_t) source << 16) ^ dns) * 2654435761u;
+    return (h >> 16) % NAT_HASH_SIZE;
+}
+
+static void unat_free(struct nat_table *t, struct unat_flow *f) {
+    if (f->fd >= 0) {
+        epoll_ctl(t->epoll_fd, EPOLL_CTL_DEL, f->fd, NULL);
+        close(f->fd);
+    }
+    struct unat_flow **pp = &t->uhash[unat_hash(f->saddr, f->source, f->dns)];
+    while (*pp != NULL && *pp != f)
+        pp = &(*pp)->hnext;
+    if (*pp == f)
+        *pp = f->hnext;
+    if (f->prev != NULL)
+        f->prev->next = f->next;
+    else
+        t->uall = f->next;
+    if (f->next != NULL)
+        f->next->prev = f->prev;
+    t->uflows--;
+    ng_free(f, __FILE__, __LINE__);
+}
+
+int unat_active(const struct arguments *args) {
+    struct nat_table *t = args->ctx->nat;
+    return (t == NULL ? 0 : t->uflows);
+}
+
+// Event thread only: an IPv4 UDP datagram from an app (header validated, reassembled)
+void unat_handle_udp(const struct arguments *args, uint8_t *pkt, size_t length, uint8_t *payload, int epoll_fd, int full) {
+    struct nat_table *t = args->ctx->nat;
+    struct iphdr *ip = (struct iphdr *) pkt;
+    struct udphdr *udp = (struct udphdr *) payload;
+    size_t l4 = length - (payload - pkt);
+    if (l4 < sizeof(struct udphdr))
+        return;
+    uint16_t ulen = ntohs(udp->len);
+    if (ulen < sizeof(struct udphdr) || ulen > l4) {
+        log_android(ANDROID_LOG_DEBUG, "UDP relay: length %u outside 8..%zu, dropped", ulen, l4);
+        return;
+    }
+    if (udp->check != 0 && csum_fold((uint32_t) pseudo4(ip->saddr, ip->daddr, IPPROTO_UDP, ulen) +
+                                     calc_checksum(0, payload, ulen)) != 0xFFFF) {
+        log_android(ANDROID_LOG_DEBUG, "UDP relay: bad checksum, dropped");
+        return;
+    }
+    // Bytes after the UDP length are padding: the filter sees exactly the datagram that is forwarded
+    if (ulen < l4) {
+        length = (payload - pkt) + ulen;
+        ip->tot_len = htons(length);
+        ip->check = 0;
+        ip->check = ~calc_checksum(0, (uint8_t *) ip, ip->ihl * 4);
+    }
+    const uint8_t *data = payload + sizeof(struct udphdr);
+    size_t datalen = ulen - sizeof(struct udphdr);
+    uint8_t dns = (ip->daddr == htonl(VPN_DNS4) && ntohs(udp->dest) == 53);
+
+    jboolean allowed = filter_udp_packet(args, pkt, length, "TUN_IN");
+    if (!allowed) {
+        // A blocked name got its answer from the filter already. Other blocked datagrams: fail fast, at most one
+        // ICMP error per second (RFC 1812 4.3.2.8)
+        if (ntohs(udp->dest) != 53 && t->icmp_sent != time(NULL)) {
+            t->icmp_sent = time(NULL);
+            write_icmp4_error(args, ip->daddr, ip->saddr, ICMP_UNREACH, ICMP_UNREACH_FILTER_PROHIB, 0,
+                              ip->saddr, udp->source, ip->daddr, udp->dest, ulen);
+        }
+        return;
+    }
+
+    struct unat_flow *f = t->uhash[unat_hash(ip->saddr, udp->source, dns)];
+    while (f != NULL && !(f->saddr == ip->saddr && f->source == udp->source && f->dns == dns))
+        f = f->hnext;
+
+    if (f == NULL) {
+        if (full)
+            return;
+        int sock = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, IPPROTO_UDP);
+        if (sock < 0) {
+            log_android(ANDROID_LOG_ERROR, "UDP relay: socket error %d: %s", errno, strerror(errno));
+            return;
+        }
+        if (protect_socket(args, sock)) {
+            close(sock);
+            return;
+        }
+        int on = 1;
+        setsockopt(sock, SOL_IP, IP_RECVERR, &on, sizeof(on));
+        if (ip->daddr == INADDR_BROADCAST)
+            setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &on, sizeof(on));
+
+        f = ng_calloc(1, sizeof(struct unat_flow), "udp flow");
+        f->protocol = UNAT_MARK;
+        f->saddr = ip->saddr;
+        f->source = udp->source;
+        f->dns = dns;
+        f->fd = sock;
+        f->created = get_ms();
+        struct epoll_event ev;
+        memset(&ev, 0, sizeof(ev));
+        ev.events = EPOLLIN | EPOLLERR;
+        ev.data.ptr = f;
+        if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, sock, &ev)) {
+            log_android(ANDROID_LOG_ERROR, "UDP relay: epoll add error %d: %s", errno, strerror(errno));
+            close(sock);
+            ng_free(f, __FILE__, __LINE__);
+            return;
+        }
+        uint32_t h = unat_hash(f->saddr, f->source, f->dns);
+        f->hnext = t->uhash[h];
+        t->uhash[h] = f;
+        f->next = t->uall;
+        if (t->uall != NULL)
+            t->uall->prev = f;
+        t->uall = f;
+        t->uflows++;
+        log_android(ANDROID_LOG_DEBUG, "UDP relay: new mapping for :%u%s", ntohs(f->source), dns ? " (VPN DNS)" : "");
+    }
+    f->time = time(NULL);
+
+    struct sockaddr_in to;
+    memset(&to, 0, sizeof(to));
+    to.sin_family = AF_INET;
+    to.sin_addr.s_addr = ip->daddr;
+    to.sin_port = udp->dest;
+    if (dns) {
+        struct in_addr server;
+        if (inet_pton(AF_INET, args->ctx->dns_server_v4, &server) == 1)
+            to.sin_addr = server;
+        else
+            to.sin_addr.s_addr = htonl(0x09090909);
+        if (f->dns_sent == 0)
+            f->dns_sent = get_ms();
+    }
+
+    // The peers the app sent to: the only sources whose replies are let through
+    int slot = -1, oldest = 0;
+    for (int i = 0; i < f->npeers; i++) {
+        if (f->peers[i].addr == to.sin_addr.s_addr && f->peers[i].port == to.sin_port) {
+            slot = i;
+            break;
+        }
+        if (f->peers[i].time < f->peers[oldest].time)
+            oldest = i;
+    }
+    if (slot < 0)
+        slot = (f->npeers < UNAT_PEERS ? f->npeers++ : oldest);
+    f->peers[slot].addr = to.sin_addr.s_addr;
+    f->peers[slot].port = to.sin_port;
+    f->peers[slot].dst = ip->daddr;
+    f->peers[slot].time = f->time;
+
+    if (sendto(f->fd, data, datalen, MSG_NOSIGNAL, (struct sockaddr *) &to, sizeof(to)) < 0) {
+        if (errno != EAGAIN && errno != EINTR)
+            log_android(ANDROID_LOG_DEBUG, "UDP relay: sendto :%u error %d: %s", ntohs(to.sin_port), errno, strerror(errno));
+    } else
+        f->sent += datalen;
+}
+
+static int unat_peer(const struct unat_flow *f, __be32 addr, __be16 port) {
+    for (int i = 0; i < f->npeers; i++)
+        if (f->peers[i].addr == addr && f->peers[i].port == port)
+            return i;
+    return -1;
+}
+
+// ICMP errors the kernel queued for the flow's datagrams (IP_RECVERR), passed on to the app
+static void unat_errors(const struct arguments *args, struct unat_flow *f) {
+    for (int n = 0; n < 16; n++) {
+        uint8_t data[64];
+        uint8_t control[256];
+        struct sockaddr_in to;
+        struct iovec iov = {data, sizeof(data)};
+        struct msghdr msg;
+        memset(&msg, 0, sizeof(msg));
+        msg.msg_name = &to;
+        msg.msg_namelen = sizeof(to);
+        msg.msg_iov = &iov;
+        msg.msg_iovlen = 1;
+        msg.msg_control = control;
+        msg.msg_controllen = sizeof(control);
+        ssize_t r = recvmsg(f->fd, &msg, MSG_ERRQUEUE | MSG_DONTWAIT);
+        if (r < 0)
+            return;
+        for (struct cmsghdr *c = CMSG_FIRSTHDR(&msg); c != NULL; c = CMSG_NXTHDR(&msg, c)) {
+            if (c->cmsg_level != SOL_IP || c->cmsg_type != IP_RECVERR)
+                continue;
+            struct sock_extended_err *ee = (struct sock_extended_err *) CMSG_DATA(c);
+            if (ee->ee_origin != SO_EE_ORIGIN_ICMP)
+                continue;
+            int p = unat_peer(f, to.sin_addr.s_addr, to.sin_port);
+            if (p < 0)
+                continue;
+            struct sockaddr_in *offender = (struct sockaddr_in *) SO_EE_OFFENDER(ee);
+            __be32 dst = f->peers[p].dst; // what the app sent to (198.18.0.1 for the VPN DNS)
+            __be32 from = (f->dns || offender->sin_family != AF_INET ? dst : offender->sin_addr.s_addr);
+            log_android(ANDROID_LOG_DEBUG, "UDP relay: ICMP %u/%u for :%u -> :%u, passed to the app",
+                        ee->ee_type, ee->ee_code, ntohs(f->source), ntohs(to.sin_port));
+            write_icmp4_error(args, from, f->saddr, ee->ee_type, ee->ee_code, ee->ee_info,
+                              f->saddr, f->source, dst, f->dns ? htons(53) : to.sin_port, sizeof(struct udphdr) + (size_t) r);
+        }
+    }
+}
+
+// Event thread only: an upstream socket of a UDP mapping is readable or has errors
+void unat_event(const struct arguments *args, const struct epoll_event *ev) {
+    struct nat_table *t = args->ctx->nat;
+    struct unat_flow *f = (struct unat_flow *) ev->data.ptr;
+    if (t == NULL)
+        return;
+    if (ev->events & EPOLLERR)
+        unat_errors(args, f);
+    if (!(ev->events & EPOLLIN))
+        return;
+    for (int n = 0; n < UDP_YIELD; n++) {
+        struct sockaddr_in from;
+        socklen_t flen = sizeof(from);
+        ssize_t r = recvfrom(f->fd, t->buf, NAT_BUF_SIZE, MSG_DONTWAIT, (struct sockaddr *) &from, &flen);
+        if (r < 0) {
+            if (errno == EAGAIN || errno == EINTR)
+                return;
+            // An ICMP error reported as the socket error: read the queue
+            unat_errors(args, f);
+            return;
+        }
+        int p = unat_peer(f, from.sin_addr.s_addr, from.sin_port);
+        if (p < 0) {
+            // Not from anyone the app sent to (RFC 4787 address and port-dependent filtering): never attributed
+            // to another source
+            log_android(ANDROID_LOG_DEBUG, "UDP relay: datagram for :%u from an unknown peer :%u, dropped", ntohs(f->source), ntohs(from.sin_port));
+            continue;
+        }
+        f->time = time(NULL);
+        f->received += (uint64_t) r;
+        if (f->dns) {
+            f->dns_sent = 0;
+            if (args->ctx->dns_unanswered > 0) {
+                log_android(ANDROID_LOG_INFO, "Forwarded DNS answered again after %d unanswered queries", args->ctx->dns_unanswered);
+                args->ctx->dns_unanswered = 0;
+                report_upstream_dns(args, JNI_TRUE, 0);
+            }
+        }
+        write_udp4(args, f->dns ? htonl(VPN_DNS4) : from.sin_addr.s_addr, f->dns ? htons(53) : from.sin_port,
+                   f->saddr, f->source, t->buf, (size_t) r);
+    }
+}
+
+// Periodic check: idle mappings and unanswered DNS. Returns the seconds until the next timeout, 0 = none.
+int unat_check(const struct arguments *args) {
+    struct nat_table *t = args->ctx->nat;
+    if (t == NULL)
+        return 0;
+    time_t now = time(NULL);
+    int next = 0;
+    struct unat_flow *f = t->uall;
+    while (f != NULL) {
+        struct unat_flow *n = f->next;
+        if (f->dns_sent > 0 && get_ms() - f->dns_sent >= DNS_ANSWER_TIMEOUT * 1000) {
+            args->ctx->dns_unanswered++;
+            log_android(ANDROID_LOG_INFO, "Forwarded DNS query got no answer in %lld ms, %d in a row", get_ms() - f->dns_sent, args->ctx->dns_unanswered);
+            report_upstream_dns(args, JNI_FALSE, f->dns_sent);
+            f->dns_sent = 0;
+        }
+        int timeout = (f->dns ? UNAT_DNS_TIMEOUT : UNAT_TIMEOUT);
+        if (f->time + timeout < now)
+            unat_free(t, f);
+        else {
+            int left = (int) (f->time + timeout - now) + 1;
+            if (f->dns_sent > 0 && DNS_ANSWER_TIMEOUT < left)
+                left = DNS_ANSWER_TIMEOUT;
+            if (next == 0 || left < next)
+                next = left;
+        }
+        f = n;
+    }
+    return next;
+}
+
+// Closes all UDP mappings (a clear: the network is gone or all rules changed)
+int unat_clear(const struct arguments *args) {
+    struct nat_table *t = args->ctx->nat;
+    if (t == NULL)
+        return 0;
+    int n = 0;
+    while (t->uall != NULL) {
+        unat_free(t, t->uall);
+        n++;
+    }
+    return n;
+}
+
+// IPv4 reassembly (RFC 791 3.2, RFC 1122 3.3.2, RFC 815 hole tracking by merged ranges). Returns a complete
+// datagram (ng_malloc, the caller frees) when pkt completes one, else NULL.
+uint8_t *nat_reassemble(const struct arguments *args, const uint8_t *pkt, size_t length, size_t *outlen) {
+    struct nat_table *t = args->ctx->nat;
+    const struct iphdr *ip = (const struct iphdr *) pkt;
+    size_t hl = ip->ihl * 4;
+    uint16_t fo = ntohs(ip->frag_off);
+    size_t off = (size_t) (fo & IP_OFFMASK) * 8;
+    size_t n = length - hl;
+    int more = (fo & IP_MF) != 0;
+    time_t now = time(NULL);
+    if (off + n > 65535 - hl || (more && (n & 7)))
+        return NULL;
+
+    struct nat_reasm *r = NULL, *freeslot = NULL;
+    for (int i = 0; i < NAT_REASM_MAX; i++) {
+        struct nat_reasm *x = &t->reasm[i];
+        if (x->buf != NULL && x->time + NAT_REASM_TIMEOUT < now) {
+            ng_free(x->buf, __FILE__, __LINE__);
+            x->buf = NULL;
+        }
+        if (x->buf == NULL) {
+            if (freeslot == NULL)
+                freeslot = x;
+        } else if (x->saddr == ip->saddr && x->daddr == ip->daddr && x->id == ip->id && x->proto == ip->protocol)
+            r = x;
+    }
+    if (r == NULL) {
+        if (freeslot == NULL)
+            return NULL;
+        r = freeslot;
+        memset(r, 0, sizeof(*r));
+        r->buf = ng_malloc(65535, "reassembly");
+        r->saddr = ip->saddr;
+        r->daddr = ip->daddr;
+        r->id = ip->id;
+        r->proto = ip->protocol;
+        r->time = now;
+    }
+    if (off == 0) {
+        memcpy(r->hdr, pkt, hl);
+        r->hl = (uint8_t) hl;
+    }
+    if (!more)
+        r->total = off + n;
+    memcpy(r->buf + off, pkt + hl, n);
+
+    // Add [off, off+n) to the received ranges, then sort and merge them
+    if (r->nranges >= NAT_REASM_RANGES) {
+        ng_free(r->buf, __FILE__, __LINE__);
+        r->buf = NULL;
+        return NULL;
+    }
+    r->rs[r->nranges] = (uint32_t) off;
+    r->re[r->nranges] = (uint32_t) (off + n);
+    r->nranges++;
+    for (int i = 1; i < r->nranges; i++)
+        for (int j = i; j > 0 && r->rs[j - 1] > r->rs[j]; j--) {
+            uint32_t ts = r->rs[j], te = r->re[j];
+            r->rs[j] = r->rs[j - 1];
+            r->re[j] = r->re[j - 1];
+            r->rs[j - 1] = ts;
+            r->re[j - 1] = te;
+        }
+    int k = 0;
+    for (int i = 1; i < r->nranges; i++) {
+        if (r->rs[i] <= r->re[k]) {
+            if (r->re[i] > r->re[k])
+                r->re[k] = r->re[i];
+        } else {
+            k++;
+            r->rs[k] = r->rs[i];
+            r->re[k] = r->re[i];
+        }
+    }
+    r->nranges = k + 1;
+
+    if (r->total == 0 || r->hl == 0 || r->nranges != 1 || r->rs[0] != 0 || r->re[0] != r->total)
+        return NULL;
+
+    *outlen = r->hl + r->total;
+    uint8_t *out = ng_malloc(*outlen, "reassembled");
+    memcpy(out, r->hdr, r->hl);
+    memcpy(out + r->hl, r->buf, r->total);
+    struct iphdr *oip = (struct iphdr *) out;
+    oip->tot_len = htons(*outlen);
+    oip->frag_off = 0;
+    oip->check = 0;
+    oip->check = ~calc_checksum(0, out, r->hl);
+    ng_free(r->buf, __FILE__, __LINE__);
+    r->buf = NULL;
+    log_android(ANDROID_LOG_DEBUG, "Reassembled a %zu-byte IPv4 datagram (protocol %u)", *outlen, oip->protocol);
+    return out;
+}
+
+void nat_reasm_free(struct nat_table *t) {
+    for (int i = 0; i < NAT_REASM_MAX; i++)
+        if (t->reasm[i].buf != NULL) {
+            ng_free(t->reasm[i].buf, __FILE__, __LINE__);
+            t->reasm[i].buf = NULL;
+        }
+}
