@@ -149,7 +149,7 @@ int nat_init(const struct arguments *args, int epoll_fd) {
     addr.sin_addr.s_addr = tun_addr;
     addr.sin_port = 0;
     socklen_t alen = sizeof(addr);
-    if (bind(fd, (struct sockaddr *) &addr, sizeof(addr)) || listen(fd, SOMAXCONN) ||
+    if (bind(fd, (struct sockaddr *) &addr, sizeof(addr)) || listen(fd, NAT_BACKLOG) ||
         getsockname(fd, (struct sockaddr *) &addr, &alen)) {
         log_android(ANDROID_LOG_ERROR, "Kernel TCP: listener error %d: %s", errno, strerror(errno));
         close(fd);
