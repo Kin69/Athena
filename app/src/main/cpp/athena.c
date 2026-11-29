@@ -23,10 +23,6 @@ int loglevel = ANDROID_LOG_WARN;
 static int current_tun_fd = -1;  // Global TUN file descriptor
 
 
-
-jclass clsPacket;
-jclass clsRR;
-
 static void free_context(struct context *ctx);
 
 jint JNI_OnLoad(JavaVM *vm, void *reserved) {
@@ -43,17 +39,8 @@ jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     return JNI_VERSION_1_6;
 }
 
-void JNI_OnUnload(JavaVM *vm, void *reserved) {
-    JNIEnv *env;
-    if ((*vm)->GetEnv(vm, (void **) &env, JNI_VERSION_1_6) == JNI_OK) {
-        (*env)->DeleteGlobalRef(env, clsPacket);
-        (*env)->DeleteGlobalRef(env, clsRR);
-    }
-}
-
-JNIEXPORT jlong JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1init(JNIEnv *env, jobject instance, jint sdk) {
+JNIEXPORT jlong JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1init(JNIEnv *env, jobject instance) {
     struct context *ctx = ng_calloc(1, sizeof(struct context), "init");
-    ctx->sdk = sdk;
     ctx->refs = 1; // the owner, until jni_done
     if (pthread_mutex_init(&ctx->lock, NULL)) log_android(ANDROID_LOG_ERROR, "pthread_mutex_init failed");
     if (pthread_mutex_init(&ctx->reset_lock, NULL)) log_android(ANDROID_LOG_ERROR, "pthread_mutex_init reset_lock failed");
@@ -73,15 +60,13 @@ loglevel = loglevel_;
 ctx->stopping = 0;
 }
 
-JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1run(JNIEnv *env, jobject instance, jlong context, jint tun, jboolean fwd53, jint rcode) {
+JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1run(JNIEnv *env, jobject instance, jlong context, jint tun) {
 struct context *ctx = (struct context *) context;
 current_tun_fd = tun;  // Store TUN file descriptor globally
 struct arguments *args = ng_malloc(sizeof(struct arguments), "arguments");
 args->env = env;
 args->instance = instance;
 args->tun = tun;
-args->fwd53 = fwd53;
-args->rcode = rcode;
 args->ctx = ctx;
 // The event thread holds a reference, so jni_done cannot free the context while the loop still uses it
 __atomic_add_fetch(&ctx->refs, 1, __ATOMIC_ACQ_REL);
@@ -127,19 +112,6 @@ JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni
         free_context(ctx);
     else
         log_android(ANDROID_LOG_INFO, "jni_done while the event loop still runs, it frees the context when it ends");
-}
-
-JNIEXPORT jstring JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1getprop(JNIEnv *env, jclass type, jstring name_) {
-    const char *name = (*env)->GetStringUTFChars(env, name_, 0);
-    char value[PROP_VALUE_MAX + 1] = "";
-    __system_property_get(name, value);
-    (*env)->ReleaseStringUTFChars(env, name_, name);
-    return (*env)->NewStringUTF(env, value);
-}
-
-JNIEXPORT jint JNICALL
-Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1get_1mtu(JNIEnv *env, jobject instance) {
-    return get_mtu();
 }
 
 // Wakes the event thread, which then handles pending clears and resets at the top of its loop
@@ -235,7 +207,7 @@ JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni
     wake_event_thread(ctx, "Reset sessions before");
 }
 
-JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1set_1dns_1servers(JNIEnv *env, jobject instance, jlong context, jstring dnsV4, jstring dnsV6) {
+JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1set_1dns_1servers(JNIEnv *env, jobject instance, jlong context, jstring dnsV4) {
     if (context == 0) return;
 
     struct context *ctx = (struct context *) context;
@@ -243,20 +215,12 @@ JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni
 
     // Get UTF strings from Java
     const char *dns_v4_str = (*env)->GetStringUTFChars(env, dnsV4, 0);
-    const char *dns_v6_str = (*env)->GetStringUTFChars(env, dnsV6, 0);
 
     if (dns_v4_str != NULL) {
         strncpy(ctx->dns_server_v4, dns_v4_str, INET_ADDRSTRLEN - 1);
         ctx->dns_server_v4[INET_ADDRSTRLEN - 1] = '\0';
         log_android(ANDROID_LOG_INFO, "DNS IPv4 server set to: %s", ctx->dns_server_v4);
         (*env)->ReleaseStringUTFChars(env, dnsV4, dns_v4_str);
-    }
-
-    if (dns_v6_str != NULL) {
-        strncpy(ctx->dns_server_v6, dns_v6_str, INET6_ADDRSTRLEN - 1);
-        ctx->dns_server_v6[INET6_ADDRSTRLEN - 1] = '\0';
-        log_android(ANDROID_LOG_INFO, "DNS IPv6 server set to: %s", ctx->dns_server_v6);
-        (*env)->ReleaseStringUTFChars(env, dnsV6, dns_v6_str);
     }
 }
 
@@ -331,44 +295,6 @@ void ng_delete_alloc(void *ptr, const char *file, int line) {
     if (pthread_mutex_unlock(alock))
         log_android(ANDROID_LOG_ERROR, "pthread_mutex_unlock failed");
 #endif
-}
-
-void log_packet_hex(const struct arguments *args, const uint8_t *data, size_t length, const char *direction) {
-    if (args == NULL || args->env == NULL || args->instance == NULL || data == NULL) {
-        return;
-    }
-    
-    JNIEnv *env = args->env;
-    
-    jclass cls = (*env)->GetObjectClass(env, args->instance);
-    if (cls == NULL) return;
-    
-    jmethodID methodID = (*env)->GetMethodID(env, cls, "onPacketReceived", "([BILjava/lang/String;)V");
-    if (methodID == NULL) {
-        (*env)->DeleteLocalRef(env, cls);
-        return;
-    }
-    
-    jbyteArray dataArray = (*env)->NewByteArray(env, (jsize)length);
-    if (dataArray == NULL) {
-        (*env)->DeleteLocalRef(env, cls);
-        return;
-    }
-    
-    (*env)->SetByteArrayRegion(env, dataArray, 0, (jsize)length, (const jbyte*)data);
-    
-    jstring directionStr = (*env)->NewStringUTF(env, direction);
-    if (directionStr == NULL) {
-        (*env)->DeleteLocalRef(env, dataArray);
-        (*env)->DeleteLocalRef(env, cls);
-        return;
-    }
-    
-    (*env)->CallVoidMethod(env, args->instance, methodID, dataArray, (jint)length, directionStr);
-    
-    (*env)->DeleteLocalRef(env, dataArray);
-    (*env)->DeleteLocalRef(env, directionStr);
-    (*env)->DeleteLocalRef(env, cls);
 }
 
 // Returns TCP_FILTER_DROP if the packet is dropped, otherwise the uid that owns the connection (-1 if unknown)

@@ -17,7 +17,6 @@
 
 package com.kin.athena.service.vpn.service
 
-import android.os.Build
 import android.os.SystemClock
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.service.firewall.handler.RuleHandler
@@ -40,8 +39,7 @@ import java.nio.ByteOrder
 
 class TunnelManager(
     private val ruleHandler: RuleHandler? = null,
-    private val dnsServerV4: String = "9.9.9.9",
-    private val dnsServerV6: String = "2620:fe::fe"
+    private val dnsServerV4: String = "9.9.9.9"
 ) {
 
     private var contextPtr: Long = 0
@@ -71,11 +69,11 @@ class TunnelManager(
 
 
     fun initialize(): Boolean {
-        contextPtr = jni_init(Build.VERSION.SDK_INT)
-        Logger.debug { "[Engine] jni_init sdk=${Build.VERSION.SDK_INT} -> ${if (contextPtr != 0L) "ok" else "failed"}" }
+        contextPtr = jni_init()
+        Logger.debug { "[Engine] jni_init -> ${if (contextPtr != 0L) "ok" else "failed"}" }
         if (contextPtr != 0L) {
             // Set DNS servers in native code
-            jni_set_dns_servers(contextPtr, dnsServerV4, dnsServerV6)
+            jni_set_dns_servers(contextPtr, dnsServerV4)
         }
         return contextPtr != 0L
     }
@@ -87,11 +85,11 @@ class TunnelManager(
         }
     }
     
-    fun run(tunFd: Int, forwardDns: Boolean = true, rcode: Int = 3) {
+    fun run(tunFd: Int) {
         if (contextPtr != 0L) {
             val startedAt = SystemClock.uptimeMillis()
-            Logger.debug { "[Engine] jni_run fd=$tunFd forwardDns=$forwardDns rcode=$rcode on ${Thread.currentThread().name}" }
-            jni_run(contextPtr, tunFd, forwardDns, rcode)
+            Logger.debug { "[Engine] jni_run fd=$tunFd on ${Thread.currentThread().name}" }
+            jni_run(contextPtr, tunFd)
             Logger.debug { "[Engine] jni_run fd=$tunFd exited after ${SystemClock.uptimeMillis() - startedAt} ms" }
         } else {
             Logger.debug { "[Engine] run fd=$tunFd skipped: not initialized" }
@@ -112,21 +110,6 @@ class TunnelManager(
             contextPtr = 0L
         }
     }
-    
-    fun getMtu(): Int {
-        return jni_get_mtu()
-    }
-    
-    fun getProperty(name: String): String {
-        return jni_getprop(name)
-    }
-    
-    fun setDnsServers(dnsV4: String, dnsV6: String) {
-        if (contextPtr != 0L) {
-            jni_set_dns_servers(contextPtr, dnsV4, dnsV6)
-        }
-    }
-    
     /**
      * Asks the packet thread to reset every TCP connection and free all sessions, and returns at once. The packet
      * thread does it at the top of its event loop, where it uses no session, so the caller never waits for it.
@@ -404,17 +387,15 @@ class TunnelManager(
     }
 
 
-    private external fun jni_init(sdk: Int): Long
+    private external fun jni_init(): Long
     private external fun jni_start(context: Long, loglevel: Int)
-    private external fun jni_run(context: Long, tun: Int, fwd53: Boolean, rcode: Int)
+    private external fun jni_run(context: Long, tun: Int)
     private external fun jni_stop(context: Long)
     private external fun jni_done(context: Long)
-    private external fun jni_getprop(name: String): String
-    private external fun jni_get_mtu(): Int
     private external fun jni_clear_sessions(context: Long)
     private external fun jni_reset_sessions(context: Long, uids: IntArray)
     private external fun jni_reset_sessions_before(context: Long, before: Long)
-    private external fun jni_set_dns_servers(context: Long, dnsV4: String, dnsV6: String)
+    private external fun jni_set_dns_servers(context: Long, dnsV4: String)
     private external fun jni_send_complete_packet(context: Long, packetData: ByteArray)
 
     companion object {

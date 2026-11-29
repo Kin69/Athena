@@ -399,19 +399,19 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
 
     private fun initializeVpnComponents(vpnInterface: ParcelFileDescriptor) {
         // Get DNS servers from settings
-        val (dnsServerV4, dnsServerV6) = runBlocking {
+        val dnsServerV4 = runBlocking {
             preferencesUseCases.loadSettings.execute().fold(
-                ifSuccess = { Pair(it.dnsServer1, it.dnsServer1v6) },
+                ifSuccess = { it.dnsServer1 },
                 ifFailure = {
-                    Logger.debug { "[Vpn] Settings not loaded (${it.message}), using the default DNS servers" }
-                    Pair("9.9.9.9", "2620:fe::fe")
+                    Logger.debug { "[Vpn] Settings not loaded (${it.message}), using the default DNS server" }
+                    "9.9.9.9"
                 }
             )
         }
-        Logger.debug { "[Vpn] Upstream DNS v4=$dnsServerV4 v6=$dnsServerV6" }
+        Logger.debug { "[Vpn] Upstream DNS v4=$dnsServerV4" }
 
-        // Initialize TunnelManager with the injected RuleHandler and user's DNS servers
-        tunnelManager = TunnelManager(ruleManager, dnsServerV4, dnsServerV6)
+        // Initialize TunnelManager with the injected RuleHandler and user's DNS server (IPv6 is not routed into the VPN)
+        tunnelManager = TunnelManager(ruleManager, dnsServerV4)
         // A DNS server on the LAN (the router, a Pi-hole) says nothing about the internet connection, so its silence
         // must not make Android drop a working Wi-Fi
         if (isLanAddress(dnsServerV4)) {
@@ -468,7 +468,7 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
                 vpnInterface?.let { vpnFd ->
                     Logger.info("Starting Tunnel Manager packet processing")
                     Logger.debug { "[Vpn] Tunnel thread started on fd=${vpnFd.fd} (${Thread.currentThread().name})" }
-                    tunnelManager.run(vpnFd.fd, forwardDns = true, rcode = 3)
+                    tunnelManager.run(vpnFd.fd)
                     Logger.debug { "[Vpn] Tunnel thread on fd=${vpnFd.fd} ended after ${SystemClock.uptimeMillis() - startedAt} ms" }
                 } ?: Logger.debug { "[Vpn] Tunnel thread not started: no VPN interface" }
             } catch (e: Exception) {
