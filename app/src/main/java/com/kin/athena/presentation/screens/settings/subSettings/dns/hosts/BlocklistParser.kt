@@ -42,6 +42,7 @@ object BlocklistParser {
     private const val IPV4_LOOPBACK = "127.0.0.1"
     private const val IPV6_LOOPBACK = "::1"
     private const val NO_ROUTE = "0.0.0.0"
+    private const val REGEX_CHARS = "^$[]()\\+?|"
 
     /**
      * Parse a single line from a blocklist file
@@ -72,7 +73,7 @@ object BlocklistParser {
             '0', '1', '2', ':', '*' -> parseHostsFormat(trimmedLine)
             else -> {
                 // Check for regex chars for pi-hole format
-                if (trimmedLine.contains(Regex("[\\^\\$\\[\\]()\\\\+?|]"))) {
+                if (trimmedLine.any { it in REGEX_CHARS }) {
                     parsePiholeRegexFormat(trimmedLine)
                 } else if (trimmedLine.contains('*')) {
                     parseWildcardFormat(trimmedLine)
@@ -278,11 +279,7 @@ object BlocklistParser {
         }
 
         // Extract the domain (take first token after IP or entire line)
-        val domain = if (startOfHost > 0) {
-            cleanLine.substring(startOfHost).trim().split(Regex("\\s+"), 2)[0]
-        } else {
-            cleanLine.split(Regex("\\s+"), 2)[0]
-        }
+        val domain = firstToken(if (startOfHost > 0) cleanLine.substring(startOfHost).trim() else cleanLine)
 
         if (domain.isEmpty()) {
             return null
@@ -294,6 +291,20 @@ object BlocklistParser {
         }
 
         return BlocklistRule.PlainDomain(domain)
+    }
+
+    /**
+     * The text before the first whitespace, as split(Regex("\\s+"))[0] gave it on Android, where ICU's \s is
+     * tab, line feed, form feed, carriage return and the Unicode space separators. No Regex per line.
+     */
+    private fun firstToken(text: String): String {
+        for (i in text.indices) {
+            val c = text[i]
+            if (c == '\t' || c == '\n' || c == '\u000C' || c == '\r' || Character.isSpaceChar(c)) {
+                return text.substring(0, i)
+            }
+        }
+        return text
     }
 
     /**
@@ -327,11 +338,6 @@ object BlocklistParser {
             return false
         }
 
-        // Check for invalid characters
-        if (domain.contains(Regex("\\s"))) {
-            return false
-        }
-
         // Must contain at least one dot or be localhost
         if (!domain.contains(".") && domain != "localhost") {
             return false
@@ -344,8 +350,8 @@ object BlocklistParser {
                 return false
             }
 
-            // Labels can only contain alphanumeric, hyphens, and underscores
-            if (!label.matches(Regex("^[a-zA-Z0-9_-]+$"))) {
+            // Labels can only contain alphanumeric, hyphens, and underscores, so whitespace is invalid too
+            if (!label.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' || it == '-' }) {
                 return false
             }
 
