@@ -30,5 +30,6 @@ data class ApplicationUseCases(
     val updatePinnedStatus: UpdatePinnedStatus,
     val updateApplicationAccess: UpdateApplicationAccess,
     val handlePackageChange: HandlePackageChange,
-    val reconcileApplications: ReconcileApplications
+    val reconcileApplications: ReconcileApplications,
+    val setNetworkAccess: SetNetworkAccess
 )

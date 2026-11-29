@@ -67,6 +67,8 @@ object NetworkConstants {
 
     const val ACTION_TOGGLE_WIFI = "com.kin.athena.vpn.controller.ACTION_TOGGLE_WIFI"
     const val ACTION_TOGGLE_CELLURAL = "com.kin.athena.vpn.controller.ACTION_TOGGLE_CELLULAR"
+    // The access an install notification button sets for its network: true allows, false blocks
+    const val EXTRA_ALLOWED = "com.kin.athena.vpn.controller.EXTRA_ALLOWED"
 
     const val ACTION_CLEAR_SESSIONS =  "com.kin.athena.vpn.controller.ACTION_CLEAR_SESSIONS"
 

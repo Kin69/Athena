@@ -133,5 +133,10 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- The Wi-Fi and mobile buttons of the "new app installed" notification -->
+        <receiver
+            android:name=".service.utils.receiver.InstallActionReceiver"
+            android:exported="false" />
     </application>
 </manifest>

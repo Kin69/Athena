@@ -171,7 +171,6 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
                     pkg,
                     applicationUseCases,
                     preferencesUseCases,
-                    useRootMode = false,
                     firewallManager = firewallManager
                 )
             }
@@ -227,16 +226,6 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         Logger.debug { "[Vpn] Server created" }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun toggleWifiAccess(packageName: String?) {
-        toggleAccess(packageName) { app -> app.copy(internetAccess = !app.internetAccess) }
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun toggleCellularAccess(packageName: String?) {
-        toggleAccess(packageName) { app -> app.copy(cellularAccess = !app.cellularAccess) }
-    }
-
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // A null intent is a restart by the system after the process was killed (START_STICKY)
         Logger.debug {
@@ -245,8 +234,15 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         }
         if (intent == null) return onStickyRestart(startId)
         when (intent.action) {
-            NetworkConstants.ACTION_TOGGLE_CELLURAL -> toggleWifiAccess(intent.getStringExtra("packageName"))
-            NetworkConstants.ACTION_TOGGLE_WIFI -> toggleCellularAccess(intent.getStringExtra("packageName"))
+            // A button of an install notification posted by an older version: the buttons now go to
+            // InstallActionReceiver, which starts no service
+            NetworkConstants.ACTION_TOGGLE_WIFI, NetworkConstants.ACTION_TOGGLE_CELLURAL -> {
+                Logger.debug { "[Vpn] Ignoring ${intent.action} for ${intent.getStringExtra("packageName")}: notification of an older version" }
+                if (netGuardJob == null) {
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+            }
             NetworkConstants.ACTION_STOP_VPN -> stopVpn()
             NetworkConstants.ACTION_START_VPN -> {
                 startVpn(intent)
@@ -264,7 +260,7 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
                 }
             }
         }
-        // A notification toggle can start this while the firewall is off: it must not bring the VPN back after a death
+        // Only a started engine is brought back after a death
         return if (netGuardJob != null) START_STICKY else START_NOT_STICKY
     }
 
@@ -373,33 +369,6 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         return previous != null
     }
 
-
-    private fun toggleAccess(packageName: String?, update: (Application) -> Application) {
-        packageName?.let { pkg ->
-            CoroutineScope(Dispatchers.IO).launch {
-                applicationUseCases.getApplication.execute(pkg).fold(
-                    ifSuccess = { app ->
-                        val updatedApp = update(app)
-                        applicationUseCases.updateApplication.execute(updatedApp).fold(
-                            ifSuccess = {
-                                ruleManager.updateAppRules(updatedApp).joinAll()
-                                resetForRuleUpdate(updatedApp)
-                                showInstallNotification(
-                                    pkg,
-                                    applicationUseCases,
-                                    preferencesUseCases,
-                                    useRootMode = true,
-                                    firewallManager = firewallManager
-                                )
-                            },
-                            ifFailure = { Logger.error("Failed to update application: ${it.message}") }
-                        )
-                    },
-                    ifFailure = { Logger.error("Failed to fetch application: ${it.message}") }
-                )
-            }
-        }
-    }
 
     private fun startVpn(intent: Intent) {
         val vpnInterfaceFd = intent.getIntExtra("vpnInterfaceFd", -1)

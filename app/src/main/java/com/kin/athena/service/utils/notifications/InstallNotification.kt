@@ -22,10 +22,10 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
-import android.os.Build
-import androidx.annotation.RequiresApi
+import android.net.Uri
 import androidx.core.app.NotificationCompat
 import com.kin.athena.R
 import com.kin.athena.core.logging.Logger
@@ -33,52 +33,40 @@ import com.kin.athena.core.utils.NotificationUtils as CoreNotificationUtils
 import com.kin.athena.core.utils.extensions.currentApplication
 import com.kin.athena.core.utils.extensions.doIfNotificationsAllowed
 import com.kin.athena.core.utils.extensions.getApplicationName
+import com.kin.athena.domain.model.AccessType
 import com.kin.athena.domain.model.Application
 import com.kin.athena.domain.model.PackageChange
 import com.kin.athena.domain.model.Settings
 import com.kin.athena.domain.usecase.application.ApplicationUseCases
 import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
-import com.kin.athena.service.root.service.RootConnectionService
 import com.kin.athena.service.utils.manager.FirewallManager
+import com.kin.athena.service.utils.receiver.InstallActionReceiver
 import com.kin.athena.service.vpn.network.util.NetworkConstants
-import com.kin.athena.service.vpn.service.VpnConnectionClient
-import com.kin.athena.service.vpn.service.VpnConnectionServer
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
-@SuppressLint("MissingPermission")
 suspend fun Service.showInstallNotification(
     packageName: String,
     applicationUseCases: ApplicationUseCases,
     preferencesUseCases: PreferencesUseCases,
-    useRootMode: Boolean = false,
-    firewallManager: FirewallManager,
-    application: Application? = null
+    firewallManager: FirewallManager
 ) {
-    val channelID = CoreNotificationUtils.createNotificationChannel(
-        context = this,
-        channelId = "install_channel",
-        channelName = R.string.notification_install_channel,
-        channelDescription = R.string.notification_install_channel_desc,
-        importance = NotificationManager.IMPORTANCE_MAX,
-    )
-
     coroutineScope {
         launch {
             preferencesUseCases.loadSettings.execute().fold(
                 ifSuccess = { settings ->
                     // The saved row, not a new default object: the app list may have added the row first, and the
                     // firewall and the buttons must get what is stored
-                    val applicationToUse = application ?: saveInstalledApplication(packageName, settings, applicationUseCases)
+                    val applicationToUse = saveInstalledApplication(packageName, settings, applicationUseCases)
                     Logger.debug {
-                        "[Pkg] Install notification for $packageName (${if (application != null) "given" else "saved"}): uid=${applicationToUse?.uid} " +
+                        "[Pkg] Install notification for $packageName (saved): uid=${applicationToUse?.uid} " +
                             "wifi=${applicationToUse?.internetAccess} cell=${applicationToUse?.cellularAccess} pinned=${applicationToUse?.isPinned} " +
-                            "bypass=${applicationToUse?.bypassVpn} root=$useRootMode notify=${settings.sendNotificationOnInstall}"
+                            "bypass=${applicationToUse?.bypassVpn} notify=${settings.sendNotificationOnInstall}"
                     }
                     applicationToUse?.let { app ->
                         firewallManager.updateFirewallRules(app)
                         if (settings.sendNotificationOnInstall) {
-                            showNotification(packageName, channelID, app, useRootMode)
+                            postInstallNotification(app)
                         }
                     } ?: run {
                         Logger.error("Failed to save application for package $packageName")
@@ -105,31 +93,34 @@ private suspend fun Service.saveInstalledApplication(
     )
 }
 
+/**
+ * Shows, or refreshes after a button tap, the "new app installed" notification for [application], the saved row:
+ * its buttons are labelled from it and each one sets the state it shows.
+ */
 @SuppressLint("MissingPermission")
-private fun Service.showNotification(
-    packageName: String,
-    channelID: String,
-    application: Application,
-    useRootMode: Boolean
-) {
-    Logger.debug { "[Pkg] Showing the install notification for $packageName" }
+fun Context.postInstallNotification(application: Application) {
+    val channelID = CoreNotificationUtils.createNotificationChannel(
+        context = this,
+        channelId = "install_channel",
+        channelName = R.string.notification_install_channel,
+        channelDescription = R.string.notification_install_channel_desc,
+        importance = NotificationManager.IMPORTANCE_MAX,
+    )
+    Logger.debug { "[Pkg] Showing the install notification for ${application.packageID}" }
     doIfNotificationsAllowed {
-        val notification = createInstallNotification(packageName, channelID, application, useRootMode)
+        val notification = createInstallNotification(channelID, application)
         notify("Package Install", 2, notification)
     }
 }
 
-private fun Service.createInstallNotification(
-    packageName: String,
+private fun Context.createInstallNotification(
     channelID: String,
-    application: Application,
-    useRootMode: Boolean
+    application: Application
 ): Notification {
-    val serviceClass = if (useRootMode) RootConnectionService::class.java else VpnConnectionServer::class.java
     Logger.debug {
-        "[Pkg] Install notification buttons for $packageName -> ${serviceClass.simpleName}: " +
-            "Wifi button=${NetworkConstants.ACTION_TOGGLE_WIFI.substringAfterLast('.')} (wifi=${application.internetAccess}), " +
-            "Cellular button=${NetworkConstants.ACTION_TOGGLE_CELLURAL.substringAfterLast('.')} (cell=${application.cellularAccess})"
+        "[Pkg] Install notification buttons for ${application.packageID} -> ${InstallActionReceiver::class.java.simpleName}: " +
+            "Wifi button=${NetworkConstants.ACTION_TOGGLE_WIFI.substringAfterLast('.')} sets allowed=${!application.internetAccess} (wifi=${application.internetAccess}), " +
+            "Cellular button=${NetworkConstants.ACTION_TOGGLE_CELLURAL.substringAfterLast('.')} sets allowed=${!application.cellularAccess} (cell=${application.cellularAccess})"
     }
 
     return NotificationCompat.Builder(this, channelID).apply {
@@ -140,61 +131,45 @@ private fun Service.createInstallNotification(
         setPriority(NotificationCompat.PRIORITY_HIGH)
         setColorized(true)
 
-        addAction(createToggleWifiAction(packageName, serviceClass, application))
-        addAction(createToggleCellularAction(packageName, serviceClass, application))
+        addAction(createAccessAction(application, AccessType.WIFI))
+        addAction(createAccessAction(application, AccessType.CELLULAR))
     }.build()
 }
 
-private fun Service.createToggleWifiAction(
-    packageName: String,
-    serviceClass: Class<*>,
-    application: Application
-): NotificationCompat.Action {
-    val toggleWifiIntent = createPendingIntent(
-        packageName,
-        serviceClass,
-        NetworkConstants.ACTION_TOGGLE_WIFI
-    )
-    return NotificationCompat.Action.Builder(
-        android.R.drawable.ic_menu_close_clear_cancel,
-        "${getEnableDisableText(application.internetAccess)} Wifi",
-        toggleWifiIntent
-    ).build()
-}
-
-private fun Service.createToggleCellularAction(
-    packageName: String,
-    serviceClass: Class<*>,
-    application: Application
-): NotificationCompat.Action {
-    val toggleCellularIntent = createPendingIntent(
-        packageName,
-        serviceClass,
-        NetworkConstants.ACTION_TOGGLE_CELLURAL
-    )
-    return NotificationCompat.Action.Builder(
-        android.R.drawable.ic_menu_close_clear_cancel,
-        "${getEnableDisableText(application.cellularAccess)} Cellular",
-        toggleCellularIntent
-    ).build()
-}
-
-private fun Service.createPendingIntent(
-    packageName: String,
-    serviceClass: Class<*>,
-    action: String
-): PendingIntent {
-    return PendingIntent.getService(
+private fun Context.createAccessAction(application: Application, accessType: AccessType): NotificationCompat.Action {
+    val allowed = when (accessType) {
+        AccessType.WIFI -> application.internetAccess
+        AccessType.CELLULAR -> application.cellularAccess
+    }
+    val intent = Intent(this, InstallActionReceiver::class.java).apply {
+        action = when (accessType) {
+            AccessType.WIFI -> NetworkConstants.ACTION_TOGGLE_WIFI
+            AccessType.CELLULAR -> NetworkConstants.ACTION_TOGGLE_CELLURAL
+        }
+        // The data is part of the PendingIntent's identity (extras are not): one PendingIntent per app and network
+        data = Uri.fromParts("package", application.packageID, null)
+        // The state this tap sets, so a stale label cannot invert it
+        putExtra(NetworkConstants.EXTRA_ALLOWED, !allowed)
+    }
+    val pendingIntent = PendingIntent.getBroadcast(
         this,
-        packageName.hashCode() + action.hashCode(),
-        Intent(this, serviceClass).apply {
-            this.action = action
-            putExtra("packageName", packageName)
-        },
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        // One PendingIntent per network and target state as well: the button of a notification shown before a
+        // refresh keeps its own target, it is never updated to the new one
+        application.uid * 4 + accessType.ordinal * 2 + if (allowed) 0 else 1,
+        intent,
+        PendingIntent.FLAG_IMMUTABLE
     )
+    val network = when (accessType) {
+        AccessType.WIFI -> "Wifi"
+        AccessType.CELLULAR -> "Cellular"
+    }
+    return NotificationCompat.Action.Builder(
+        android.R.drawable.ic_menu_close_clear_cancel,
+        "${getEnableDisableText(allowed)} $network",
+        pendingIntent
+    ).build()
 }
 
-private fun Service.getEnableDisableText(isEnabled: Boolean): String {
+private fun Context.getEnableDisableText(isEnabled: Boolean): String {
     return if (isEnabled) this.getString(R.string.common_disable) else this.getString(R.string.common_enable)
 }

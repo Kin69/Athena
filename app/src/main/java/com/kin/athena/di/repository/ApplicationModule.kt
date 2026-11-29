@@ -33,6 +33,7 @@ import com.kin.athena.domain.usecase.application.GetFilteredApplications
 import com.kin.athena.domain.usecase.application.HandlePackageChange
 import com.kin.athena.domain.usecase.application.ObserveApplication
 import com.kin.athena.domain.usecase.application.ReconcileApplications
+import com.kin.athena.domain.usecase.application.SetNetworkAccess
 import com.kin.athena.domain.usecase.application.UpdateApplication
 import com.kin.athena.domain.usecase.application.UpdateApplicationAccess
 import com.kin.athena.domain.usecase.application.UpdatePinnedStatus
@@ -76,7 +77,8 @@ object ApplicationModule {
             updatePinnedStatus = UpdatePinnedStatus(repository),
             updateApplicationAccess = UpdateApplicationAccess(repository),
             handlePackageChange = HandlePackageChange(repository),
-            reconcileApplications = ReconcileApplications(repository)
+            reconcileApplications = ReconcileApplications(repository),
+            setNetworkAccess = SetNetworkAccess(repository)
         )
     }
 }

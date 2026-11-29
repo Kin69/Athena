@@ -105,54 +105,15 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
         }
         intent?.action?.let { action ->
             when (action) {
-                NetworkConstants.ACTION_TOGGLE_CELLURAL -> toggleAccess(intent.getStringExtra("packageName"), AccessType.CELLULAR)
-                NetworkConstants.ACTION_TOGGLE_WIFI -> toggleAccess(intent.getStringExtra("packageName"), AccessType.WIFI)
+                // A button of an install notification posted by an older version: the buttons now go to
+                // InstallActionReceiver, which starts no service
+                NetworkConstants.ACTION_TOGGLE_WIFI, NetworkConstants.ACTION_TOGGLE_CELLURAL ->
+                    Logger.debug { "[Root] Ignoring $action for ${intent.getStringExtra("packageName")}: notification of an older version" }
                 NetworkConstants.ACTION_STOP_ROOT -> onStopIntent()
                 NetworkConstants.ACTION_START_ROOT -> onStartIntent()
             }
         }
         return START_STICKY
-    }
-
-    private fun toggleAccess(packageName: String?, accessType: AccessType) {
-        packageName?.let { pkgName ->
-            launch {
-                packageManager.getApplication.execute(pkgName).fold(
-                    ifSuccess = { application ->
-                        val updatedApplication = application.toggleAccess(accessType)
-                        Logger.debug {
-                            "[Rules] Notification toggle $accessType $pkgName uid=${application.uid}: wifi ${application.internetAccess}->${updatedApplication.internetAccess} " +
-                                "cell ${application.cellularAccess}->${updatedApplication.cellularAccess}"
-                        }
-                        packageManager.updateApplication.execute(updatedApplication).fold(
-                            ifSuccess = {
-                                firewallRulesHandler.updateAppRules(updatedApplication)
-                                showInstallNotification(pkgName, updatedApplication)
-                            }
-                        )
-                    },
-                    ifFailure = {
-                        Logger.debug { "[Rules] Toggle for unknown $pkgName, treating it as a new install" }
-                        onAppInstalled(packageName)
-                    }
-                )
-            }
-        }
-    }
-
-    @RequiresApi(Build.VERSION_CODES.M)
-    @SuppressLint("MissingPermission")
-    private fun showInstallNotification(packageName: String, application: Application) {
-        launch {
-            showInstallNotification(
-                packageName = packageName,
-                applicationUseCases = applicationUseCases,
-                preferencesUseCases = preferencesUseCases,
-                useRootMode = true,
-                firewallManager = firewallManager,
-                application = application
-            )
-        }
     }
 
     override fun onBind(intent: Intent?): IBinder = RootBinder()
@@ -617,7 +578,6 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
                     it,
                     applicationUseCases,
                     preferencesUseCases,
-                    true,
                     firewallManager,
                 )
             }
@@ -641,16 +601,5 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
         packageName?.let { pkg ->
             launch { appContext.packageManager.refreshUpdatedApplication(pkg, applicationUseCases, by = "root") }
         }
-    }
-
-    private fun Application.toggleAccess(accessType: AccessType): Application {
-        return when (accessType) {
-            AccessType.WIFI -> copy(internetAccess = !internetAccess)
-            AccessType.CELLULAR -> copy(cellularAccess = !cellularAccess)
-        }
-    }
-
-    enum class AccessType {
-        WIFI, CELLULAR
     }
 }
