@@ -222,6 +222,13 @@
     <string name="dns_add_domain">Add Domain</string>
     <string name="dns_no_domains_allowlist">No domains in allowlist</string>
     <string name="dns_no_domains_blocklist">No domains in blocklist</string>
+    <string name="dns_domain_error_empty">Please enter a domain</string>
+    <string name="dns_domain_error_no_dot">Enter a full domain such as example.com</string>
+    <string name="dns_domain_error_too_long">Domain is too long (maximum 253 characters)</string>
+    <string name="dns_domain_error_invalid">This is not a valid domain</string>
+    <string name="dns_domain_error_regex">Invalid regex pattern</string>
+    <string name="dns_domain_error_in_allowlist">This domain is already in the allowlist</string>
+    <string name="dns_domain_error_in_blocklist">This domain is already in the blocklist</string>
     <string name="blocklist_custom">Custom Blocklist</string>
     <string name="blocklist_custom_desc">Add custom blocklists</string>
     <string name="blocklist_no_lists">No custom blocklists</string>

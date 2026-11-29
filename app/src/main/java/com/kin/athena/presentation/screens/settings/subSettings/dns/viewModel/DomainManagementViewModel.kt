@@ -17,21 +17,27 @@
 
 package com.kin.athena.presentation.screens.settings.subSettings.dns.viewModel
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.kin.athena.R
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.domain.model.CustomDomain
 import com.kin.athena.domain.repository.CustomDomainRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
+import java.net.IDN
 import javax.inject.Inject
 
 @HiltViewModel
 class DomainManagementViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val customDomainRepository: CustomDomainRepository
 ) : ViewModel() {
 
@@ -98,37 +104,43 @@ class DomainManagementViewModel @Inject constructor(
         }
     }
 
-    fun addDomain(domain: String, description: String, isRegex: Boolean, isAllowlist: Boolean) {
+    /**
+     * Regex mode is picked from the input itself. A pasted URL is never a regex, even when its query has "?".
+     */
+    fun isRegexPattern(input: String): Boolean {
+        val text = input.trim()
+        if (URL_LIKE.containsMatchIn(text)) {
+            return false
+        }
+        return REGEX_MARKERS.any { text.contains(it) }
+    }
+
+    /** Validates and saves the entry. [onAdded] runs only when it was saved, otherwise [errorMessage] says why. */
+    fun addDomain(input: String, description: String, isAllowlist: Boolean, onAdded: () -> Unit) {
         viewModelScope.launch {
             try {
-                Logger.info("=== addDomain called ===")
-                Logger.info("Original input: '$domain'")
-                Logger.info("isRegex: $isRegex")
-                Logger.info("isAllowlist: $isAllowlist")
-                
-                // Extract clean domain from URL if needed (for non-regex entries)
-                val cleanDomain = if (isRegex) domain else extractDomainFromUrl(domain)
-                Logger.info("Clean domain after extraction: '$cleanDomain'")
-                
-                // Validate the clean domain (not the original input)
-                val validationResult = validateDomain(cleanDomain, isRegex)
-                Logger.info("Validation result: $validationResult")
+                val isRegex = isRegexPattern(input)
+                val domain = if (isRegex) input.trim() else normalizeDomain(input)
+                val validationResult = validateDomain(domain, isRegex)
+                Logger.debug {
+                    "[UI] Add custom domain input=$input domain=$domain regex=$isRegex allowlist=$isAllowlist " +
+                        "result=${(validationResult as? ValidationResult.Error)?.message ?: "valid"}"
+                }
                 if (validationResult is ValidationResult.Error) {
-                    Logger.error("Validation failed with message: ${validationResult.message}")
                     _errorMessage.value = validationResult.message
                     return@launch
                 }
 
-                // Check for duplicates using the clean domain
-                val isDuplicate = customDomainRepository.isDomainExists(cleanDomain, isAllowlist)
-                if (isDuplicate) {
-                    Logger.debug { "[UI] Custom domain $cleanDomain already in ${if (isAllowlist) "allowlist" else "blocklist"}, not added" }
-                    _errorMessage.value = "Domain already exists in ${if (isAllowlist) "allowlist" else "blocklist"}"
+                if (customDomainRepository.isDomainExists(domain, isAllowlist)) {
+                    Logger.debug { "[UI] Custom domain $domain already in ${if (isAllowlist) "allowlist" else "blocklist"}, not added" }
+                    _errorMessage.value = context.getString(
+                        if (isAllowlist) R.string.dns_domain_error_in_allowlist else R.string.dns_domain_error_in_blocklist
+                    )
                     return@launch
                 }
 
                 val customDomain = CustomDomain(
-                    domain = cleanDomain,
+                    domain = domain,
                     description = description,
                     isRegex = isRegex,
                     isAllowlist = isAllowlist
@@ -136,8 +148,11 @@ class DomainManagementViewModel @Inject constructor(
 
                 customDomainRepository.insertDomain(customDomain)
                 loadCounts() // Update counts after adding
-                Logger.info("Added domain: $cleanDomain to ${if (isAllowlist) "allowlist" else "blocklist"}")
-                
+                _errorMessage.value = null
+                Logger.debug { "[UI] Added custom domain $domain to ${if (isAllowlist) "allowlist" else "blocklist"}" }
+                onAdded()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Logger.error("Failed to add domain: ${e.message}", e)
                 _errorMessage.value = "Failed to add domain: ${e.message}"
@@ -178,101 +193,60 @@ class DomainManagementViewModel @Inject constructor(
     }
 
     fun validateDomain(domain: String, isRegex: Boolean): ValidationResult {
-        Logger.info("=== validateDomain called ===")
-        Logger.info("Domain: '$domain'")
-        Logger.info("Domain length: ${domain.length}")
-        Logger.info("isRegex: $isRegex")
-        
         return when {
-            domain.isBlank() -> {
-                Logger.warn("VALIDATION FAILED: blank domain")
-                ValidationResult.Error("Please enter a domain")
-            }
+            domain.isBlank() -> ValidationResult.Error(context.getString(R.string.dns_domain_error_empty))
             isRegex -> {
                 try {
                     Regex(domain)
-                    Logger.info("VALIDATION SUCCESS: Regex validation successful for: '$domain'")
                     ValidationResult.Success
                 } catch (e: Exception) {
-                    Logger.warn("VALIDATION FAILED: Regex validation failed for: '$domain' - ${e.message}")
-                    ValidationResult.Error("Invalid regex pattern: ${e.message}")
+                    ValidationResult.Error(context.getString(R.string.dns_domain_error_regex))
                 }
             }
-            else -> {
-                Logger.info("Checking domain validation rules...")
-                when {
-                    domain.contains(" ") -> {
-                        Logger.warn("VALIDATION FAILED: contains spaces - '$domain'")
-                        ValidationResult.Error("Domain cannot contain spaces")
-                    }
-                    domain.length < 2 -> {
-                        Logger.warn("VALIDATION FAILED: too short (${domain.length}) - '$domain'")
-                        ValidationResult.Error("Domain too short (minimum 2 characters)")
-                    }
-                    domain.length > 253 -> {
-                        Logger.warn("VALIDATION FAILED: too long (${domain.length}) - '$domain'")
-                        ValidationResult.Error("Domain too long (maximum 253 characters)")
-                    }
-                    domain.startsWith(".") -> {
-                        Logger.warn("VALIDATION FAILED: starts with dot - '$domain'")
-                        ValidationResult.Error("Domain cannot start with a dot")
-                    }
-                    !domain.contains(".") && domain.length > 2 -> {
-                        // Allow simple hostnames like "localhost" but warn for very short ones
-                        Logger.info("VALIDATION SUCCESS: allowing hostname without dots: '$domain'")
-                        ValidationResult.Success
-                    }
-                    !domain.matches(Regex("^[a-zA-Z0-9.-]+$")) -> {
-                        Logger.warn("VALIDATION FAILED: invalid characters - '$domain'")
-                        Logger.warn("Characters check: ${domain.toCharArray().joinToString { "'$it'(${it.code})" }}")
-                        ValidationResult.Error("Domain contains invalid characters")
-                    }
-                    else -> {
-                        Logger.info("VALIDATION SUCCESS: Domain validation successful for: '$domain'")
-                        ValidationResult.Success
-                    }
-                }
-            }
+            // A name without a dot ("tiktok") never matches a real query, which always has a domain and a TLD
+            !domain.contains('.') -> ValidationResult.Error(context.getString(R.string.dns_domain_error_no_dot))
+            domain.length > 253 -> ValidationResult.Error(context.getString(R.string.dns_domain_error_too_long))
+            !domain.split('.').all { isValidLabel(it) } -> ValidationResult.Error(context.getString(R.string.dns_domain_error_invalid))
+            else -> ValidationResult.Success
         }
     }
 
-    private fun extractDomainFromUrl(input: String): String {
+    private fun isValidLabel(label: String): Boolean {
+        return label.isNotEmpty() && label.length <= 63 &&
+            !label.startsWith('-') && !label.endsWith('-') &&
+            label.all { it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' }
+    }
+
+    /**
+     * Reduces what a user types or pastes to the domain a DNS query carries: "https://www.TikTok.com:443/@x?lang=en"
+     * and "*.tiktok.com" both become "tiktok.com". A custom domain already covers all of its subdomains.
+     */
+    private fun normalizeDomain(input: String): String {
+        var domain = input.trim().lowercase()
+
+        // Remove protocol if present (http://, https://, ftp://, etc.)
+        domain = domain.replace(SCHEME, "")
+
+        // Keep only the host: no path, query, fragment, user info or port
+        domain = domain.substringBefore('/').substringBefore('?').substringBefore('#')
+        domain = domain.substringAfterLast('@').substringBefore(':')
+        domain = domain.trimEnd('.')
+
+        // "*.example.com" and ".example.com" mean the domain and its subdomains, which is what an entry does anyway
+        while (domain.startsWith("*.") || domain.startsWith(".")) {
+            domain = domain.removePrefix("*").removePrefix(".")
+        }
+
+        // Remove www. if present
+        if (domain.startsWith("www.") && domain.indexOf('.', 4) != -1) {
+            domain = domain.removePrefix("www.")
+        }
+
+        // DNS queries carry internationalised names in their ASCII (punycode) form
         return try {
-            val trimmed = input.trim()
-            if (trimmed.isBlank()) return trimmed
-            
-            var domain = trimmed
-            
-            // Remove protocol if present (http://, https://, ftp://, etc.)
-            domain = domain.replace(Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://"), "")
-            
-            // Remove www. if present
-            domain = domain.replace(Regex("^www\\."), "")
-            
-            // Remove everything after first slash (path)
-            domain = domain.split("/")[0]
-            
-            // Remove everything after ? (query parameters)
-            domain = domain.split("?")[0]
-            
-            // Remove everything after # (fragment)
-            domain = domain.split("#")[0]
-            
-            // Remove port number if present
-            domain = domain.split(":")[0]
-            
-            // Remove any trailing dots
-            domain = domain.trimEnd('.')
-            
-            // Convert to lowercase for consistency
-            domain = domain.lowercase()
-            
-            Logger.info("Domain extraction: '$input' -> '$domain'")
+            IDN.toASCII(domain, IDN.ALLOW_UNASSIGNED).lowercase()
+        } catch (e: IllegalArgumentException) {
             domain
-            
-        } catch (e: Exception) {
-            Logger.error("Error extracting domain from: '$input'", e)
-            input.trim().lowercase() // Return original if extraction fails
         }
     }
 
@@ -288,6 +262,15 @@ class DomainManagementViewModel @Inject constructor(
                 _errorMessage.value = "Failed to delete domains: ${e.message}"
             }
         }
+    }
+
+    private companion object {
+        val SCHEME = Regex("^[a-z][a-z0-9+.-]*://")
+
+        // A scheme, or a host with a dot and a TLD followed by a path, query or fragment: "www.example.com/?a=b"
+        val URL_LIKE = Regex("^([a-z][a-z0-9+.-]*://|[a-z0-9_*.-]+\\.[a-z0-9-]{2,63}\\.?(:[0-9]+)?[/?#])", RegexOption.IGNORE_CASE)
+
+        val REGEX_MARKERS = listOf(".*", "?", "+", "^", "$", "{", "}", "(", ")", "|", "[", "]", "\\")
     }
 }
 

@@ -17,7 +17,6 @@
 
 package com.kin.athena.presentation.screens.settings.subSettings.dns
 
-import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -41,7 +40,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,7 +62,6 @@ import com.kin.athena.presentation.screens.home.components.SearchBar
 import com.kin.athena.presentation.screens.settings.components.*
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
 import com.kin.athena.presentation.screens.settings.subSettings.dns.viewModel.DomainManagementViewModel
-import com.kin.athena.presentation.screens.settings.subSettings.dns.viewModel.ValidationResult
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -90,7 +87,10 @@ fun DomainManagementScreen(
                 searchQuery = searchQuery,
                 onSearchQueryChange = { searchQuery = it },
                 onClearSearch = { searchQuery = "" },
-                onAddDomain = { showAddDomainDialog = true },
+                onAddDomain = {
+                    viewModel.clearError()
+                    showAddDomainDialog = true
+                },
                 onBackClicked = { navController.navigateUp() },
                 coroutineScope = coroutineScope
             )
@@ -121,12 +121,21 @@ fun DomainManagementScreen(
     
     // Add domain dialog
     if (showAddDomainDialog) {
+        val isAllowlist = pagerState.currentPage == 0
         AddDomainDialog(
-            isAllowlist = pagerState.currentPage == 0,
-            onDismiss = { showAddDomainDialog = false },
-            onDomainAdded = { domain, description, isRegex ->
-                viewModel.addDomain(domain, description, isRegex, pagerState.currentPage == 0)
+            isAllowlist = isAllowlist,
+            errorMessage = errorMessage,
+            isRegexPattern = viewModel::isRegexPattern,
+            onInputChanged = { viewModel.clearError() },
+            onDismiss = {
+                viewModel.clearError()
                 showAddDomainDialog = false
+            },
+            onDomainAdded = { domain, description ->
+                // The dialog stays open with the error when the entry is not valid
+                viewModel.addDomain(domain, description, isAllowlist) {
+                    showAddDomainDialog = false
+                }
             }
         )
     }
@@ -417,39 +426,21 @@ private fun DomainCard(
 @Composable
 private fun AddDomainDialog(
     isAllowlist: Boolean,
+    errorMessage: String?,
+    isRegexPattern: (String) -> Boolean,
+    onInputChanged: () -> Unit,
     onDismiss: () -> Unit,
-    onDomainAdded: (String, String, Boolean) -> Unit
+    onDomainAdded: (String, String) -> Unit
 ) {
-    val context = LocalContext.current
     var domain by remember { mutableStateOf(TextFieldValue()) }
     var description by remember { mutableStateOf(TextFieldValue()) }
     
     // Auto-detect regex patterns
-    val isRegex = remember(domain.text) {
-        val regexChars = listOf(".*", "?", "+", "^", "$", "{", "}", "(", ")", "|", "[", "]", "\\")
-        regexChars.any { domain.text.contains(it) }
-    }
+    val isRegex = remember(domain.text) { isRegexPattern(domain.text) }
     
     fun validateAndAdd() {
-        when {
-            domain.text.isBlank() -> {
-                Toast.makeText(context, "Please enter a domain", Toast.LENGTH_SHORT).show()
-            }
-            isRegex -> {
-                try {
-                    Regex(domain.text)
-                    onDomainAdded(domain.text, description.text, true)
-                    onDismiss()
-                } catch (_: Exception) {
-                    Toast.makeText(context, "Invalid regex pattern", Toast.LENGTH_SHORT).show()
-                }
-            }
-            else -> {
-                // Let ViewModel handle URL extraction and validation
-                onDomainAdded(domain.text, description.text, false)
-                onDismiss()
-            }
-        }
+        // The ViewModel extracts the domain from URLs, validates it and reports errors through errorMessage
+        onDomainAdded(domain.text, description.text)
     }
     
     SettingDialog(
@@ -544,9 +535,20 @@ private fun AddDomainDialog(
                 MaterialTextField(
                     modifier = Modifier.fillMaxWidth(),
                     value = domain,
-                    onValueChange = { domain = it },
+                    onValueChange = {
+                        if (it.text != domain.text) onInputChanged()
+                        domain = it
+                    },
                     placeholder = if (isRegex) ".*\\.example\\.com" else "example.com",
                     singleLine = true
+                )
+            }
+            errorMessage?.let {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
                 )
             }
             
