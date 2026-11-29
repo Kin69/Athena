@@ -78,7 +78,7 @@ fun DomainManagementScreen(
     val isLoading by viewModel.isLoading.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
     val coroutineScope = rememberCoroutineScope()
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val pagerState = rememberPagerState(initialPage = 1, pageCount = { 2 })
     
     var showAddDomainDialog by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
