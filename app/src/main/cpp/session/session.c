@@ -53,21 +53,16 @@ void clear_sessions(const struct arguments *args, long long requested) {
     // Tell the apps their connections are gone before freeing them (nat_reset). Without an RST an idle connection
     // (push, chat) still looks alive to the app and hangs until the app itself sends something, which for
     // Play services' push connection is its next heartbeat, often 10+ minutes after a network change.
-    int udp = 0;
     int icmp = 0;
-    for (struct ng_session *s = args->ctx->ng_session; s != NULL; s = s->next) {
-        if (s->protocol == IPPROTO_UDP)
-            udp++;
-        else
-            icmp++;
-    }
+    for (struct ng_session *s = args->ctx->ng_session; s != NULL; s = s->next)
+        icmp++;
 
     clear(args->ctx);
     int nat = nat_reset(args, NULL, 0, 0, 1);
-    unat_clear(args);
+    int udp = unat_clear(args);
 
-    log_android(ANDROID_LOG_INFO, "Cleared all sessions on the event thread: reset %d kernel TCP connections, freed %d sessions (%d UDP, %d ICMP), requested %lld ms ago",
-                nat, udp + icmp, udp, icmp, get_ms() - requested);
+    log_android(ANDROID_LOG_INFO, "Cleared all sessions on the event thread: reset %d kernel TCP connections, freed %d UDP flows and %d ICMP sessions, requested %lld ms ago",
+                nat, udp, icmp, get_ms() - requested);
 
     pthread_mutex_unlock(&args->ctx->lock);
 }
@@ -180,19 +175,13 @@ void *handle_events(void *a) {
         }
 
         int isessions = 0;
-        int usessions = 0;
         struct ng_session *s = args->ctx->ng_session;
         while (s != NULL) {
-            if (s->protocol == IPPROTO_ICMP || s->protocol == IPPROTO_ICMPV6) {
-                if (!s->icmp.stop)
-                    isessions++;
-            } else if (s->protocol == IPPROTO_UDP) {
-                if (s->udp.state == UDP_ACTIVE)
-                    usessions++;
-            }
+            if (!s->icmp.stop)
+                isessions++;
             s = s->next;
         }
-        int sessions = isessions + usessions + nat_active(args) + unat_active(args);
+        int sessions = isessions + nat_active(args) + unat_active(args);
 
         long long ms = get_ms();
         if (ms - last_check > EPOLL_MIN_CHECK) {
@@ -206,27 +195,11 @@ void *handle_events(void *a) {
                 struct ng_session *sl = NULL;
                 s = args->ctx->ng_session;
                 while (s != NULL) {
-                    int del = 0;
-                    if (s->protocol == IPPROTO_ICMP || s->protocol == IPPROTO_ICMPV6) {
-                        del = check_icmp_session(args, s, sessions, maxsessions);
-                        if (!s->icmp.stop && !del) {
-                            int stimeout = s->icmp.time + get_icmp_timeout(&s->icmp, sessions, maxsessions) - now + 1;
-                            if (stimeout > 0 && stimeout < timeout)
-                                timeout = stimeout;
-                        }
-                    } else if (s->protocol == IPPROTO_UDP) {
-                        del = check_udp_session(args, s, sessions, maxsessions);
-                        if (s->udp.state == UDP_ACTIVE && !del) {
-                            int stimeout = s->udp.time + get_udp_timeout(&s->udp, sessions, maxsessions) - now + 1;
-                            if (stimeout > 0 && stimeout < timeout)
-                                timeout = stimeout;
-                            // Wake up in time to count a forwarded DNS query that stays unanswered
-                            if (s->udp.dns_sent > 0) {
-                                int dtimeout = (int) ((s->udp.dns_sent + DNS_ANSWER_TIMEOUT * 1000 - get_ms()) / 1000) + 1;
-                                if (dtimeout > 0 && dtimeout < timeout)
-                                    timeout = dtimeout;
-                            }
-                        }
+                    int del = check_icmp_session(args, s, sessions, maxsessions);
+                    if (!s->icmp.stop && !del) {
+                        int stimeout = s->icmp.time + get_icmp_timeout(&s->icmp, sessions, maxsessions) - now + 1;
+                        if (stimeout > 0 && stimeout < timeout)
+                            timeout = stimeout;
                     }
 
                     if (del) {
@@ -301,13 +274,6 @@ void *handle_events(void *a) {
                         unat_event(args, &ev[i]);
                     else if (session->protocol == IPPROTO_ICMP || session->protocol == IPPROTO_ICMPV6)
                         check_icmp_socket(args, &ev[i]);
-                    else if (session->protocol == IPPROTO_UDP) {
-                        int count = 0;
-                        while (count < UDP_YIELD && !args->ctx->stopping && !(ev[i].events & EPOLLERR) && (ev[i].events & EPOLLIN) && is_readable(session->socket)) {
-                            count++;
-                            check_udp_socket(args, &ev[i]);
-                        }
-                    }
                 }
 
                 if (error)

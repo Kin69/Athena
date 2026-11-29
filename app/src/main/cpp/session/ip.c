@@ -72,25 +72,6 @@ int is_upper_layer(int protocol) {
     return (protocol == IPPROTO_TCP || protocol == IPPROTO_UDP || protocol == IPPROTO_ICMP || protocol == IPPROTO_ICMPV6);
 }
 
-int has_udp_session(const struct arguments *args, const uint8_t *pkt, const uint8_t *payload) {
-    const uint8_t version = (*pkt) >> 4;
-    const struct iphdr *ip4 = (struct iphdr *) pkt;
-    const struct ip6_hdr *ip6 = (struct ip6_hdr *) pkt;
-    const struct udphdr *udphdr = (struct udphdr *) payload;
-
-    if (ntohs(udphdr->dest) == 53 && !args->fwd53)
-        return 1;
-
-    struct ng_session *cur = args->ctx->ng_session;
-    while (cur != NULL && !(cur->protocol == IPPROTO_UDP && cur->udp.version == version &&
-                            cur->udp.source == udphdr->source && cur->udp.dest == udphdr->dest &&
-                            (version == 4 ? cur->udp.saddr.ip4 == ip4->saddr && cur->udp.daddr.ip4 == ip4->daddr :
-                             memcmp(&cur->udp.saddr.ip6, &ip6->ip6_src, 16) == 0 && memcmp(&cur->udp.daddr.ip6, &ip6->ip6_dst, 16) == 0)))
-        cur = cur->next;
-
-    return (cur != NULL);
-}
-
 void handle_ip(const struct arguments *args, const uint8_t *pkt, const size_t length, const int epoll_fd, int sessions, int maxsessions) {
     uint8_t protocol;
     uint8_t *payload;
@@ -109,7 +90,7 @@ void handle_ip(const struct arguments *args, const uint8_t *pkt, const size_t le
             return;
 
         // The header is validated (RFC 791 3.1, RFC 1122 3.2.1), fragments are reassembled, then TCP goes to the NAT
-        // and UDP to the relay. ICMP continues below.
+        // and UDP to the relay. ICMP continues below, anything else is dropped.
         size_t hl = ip4hdr->ihl * 4;
         if (ip4hdr->ihl < 5 || hl > length || ntohs(ip4hdr->tot_len) != length ||
             calc_checksum(0, (uint8_t *) ip4hdr, hl) != 0xFFFF)
@@ -135,6 +116,8 @@ void handle_ip(const struct arguments *args, const uint8_t *pkt, const size_t le
             unat_handle_udp(args, (uint8_t *) pkt, length, payload, epoll_fd, sessions >= maxsessions);
             return;
         }
+        if (protocol != IPPROTO_ICMP)
+            return;
     } else if (version == 6) {
         if (length < sizeof(struct ip6_hdr)) {
             return;
@@ -169,17 +152,8 @@ void handle_ip(const struct arguments *args, const uint8_t *pkt, const size_t le
     }
 
     // ICMP echo requests are answered from a datagram socket per echo identifier (icmp.c)
-    if (protocol == IPPROTO_ICMP || protocol == IPPROTO_ICMPV6) {
-        if (length - (payload - pkt) < ICMP_MINLEN || sessions >= maxsessions)
-            return;
-        if (filter_icmp_packet(args, pkt, length, "TUN_IN"))
-            handle_icmp(args, pkt, length, payload, -1, epoll_fd);
-    } else if (protocol == IPPROTO_UDP) {
-        if (length - (payload - pkt) < sizeof(struct udphdr))
-            return;
-        if (sessions >= maxsessions && !has_udp_session(args, pkt, payload))
-            return;
-        if (filter_udp_packet(args, pkt, length, "TUN_IN"))
-            handle_udp(args, pkt, length, payload, -1, NULL, epoll_fd);
-    }
+    if (length - (payload - pkt) < ICMP_MINLEN || sessions >= maxsessions)
+        return;
+    if (filter_icmp_packet(args, pkt, length, "TUN_IN"))
+        handle_icmp(args, pkt, length, payload, -1, epoll_fd);
 }
