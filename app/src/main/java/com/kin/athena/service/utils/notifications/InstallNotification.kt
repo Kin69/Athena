@@ -23,7 +23,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.graphics.Color
 import android.os.Build
 import androidx.annotation.RequiresApi
@@ -31,9 +30,11 @@ import androidx.core.app.NotificationCompat
 import com.kin.athena.R
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.NotificationUtils as CoreNotificationUtils
+import com.kin.athena.core.utils.extensions.currentApplication
 import com.kin.athena.core.utils.extensions.doIfNotificationsAllowed
 import com.kin.athena.core.utils.extensions.getApplicationName
 import com.kin.athena.domain.model.Application
+import com.kin.athena.domain.model.PackageChange
 import com.kin.athena.domain.model.Settings
 import com.kin.athena.domain.usecase.application.ApplicationUseCases
 import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
@@ -66,44 +67,42 @@ suspend fun Service.showInstallNotification(
         launch {
             preferencesUseCases.loadSettings.execute().fold(
                 ifSuccess = { settings ->
-                    val applicationToUse = application ?: createApplication(packageName, settings)
+                    // The saved row, not a new default object: the app list may have added the row first, and the
+                    // firewall and the buttons must get what is stored
+                    val applicationToUse = application ?: saveInstalledApplication(packageName, settings, applicationUseCases)
                     Logger.debug {
-                        "[Pkg] Install notification for $packageName (${if (application != null) "given" else "new"}): uid=${applicationToUse?.uid} " +
-                            "wifi=${applicationToUse?.internetAccess} cell=${applicationToUse?.cellularAccess} root=$useRootMode notify=${settings.sendNotificationOnInstall}"
+                        "[Pkg] Install notification for $packageName (${if (application != null) "given" else "saved"}): uid=${applicationToUse?.uid} " +
+                            "wifi=${applicationToUse?.internetAccess} cell=${applicationToUse?.cellularAccess} pinned=${applicationToUse?.isPinned} " +
+                            "bypass=${applicationToUse?.bypassVpn} root=$useRootMode notify=${settings.sendNotificationOnInstall}"
                     }
                     applicationToUse?.let { app ->
-                        applicationUseCases.addApplication.execute(app).fold(
-                            ifSuccess = {
-                                Logger.debug { "[Pkg] Saved $packageName, updating the firewall rules" }
-                                firewallManager.updateFirewallRules(app)
-                                if (settings.sendNotificationOnInstall) {
-                                    showNotification(packageName, channelID, app, useRootMode)
-                                }
-                            }
-                        )
+                        firewallManager.updateFirewallRules(app)
+                        if (settings.sendNotificationOnInstall) {
+                            showNotification(packageName, channelID, app, useRootMode)
+                        }
                     } ?: run {
-                        Logger.error("Failed to create application for package $packageName")
+                        Logger.error("Failed to save application for package $packageName")
                     }
-                }
+                },
+                ifFailure = { Logger.error("Failed to load settings: ${it.message}") }
             )
         }
     }
 }
 
-private fun Service.createApplication(packageName: String, settings: Settings): Application? {
-    return try {
-        val info = packageManager.getApplicationInfo(packageName, 0)
-        Application(
-            packageID = packageName,
-            uid = info.uid,
-            internetAccess = settings.wiFiDefault,
-            cellularAccess = settings.cellularDefault,
-            systemApp = info.flags and ApplicationInfo.FLAG_SYSTEM != 0
-        )
-    } catch (e: Exception) {
-        Logger.error("Failed to get application info for package $packageName: ${e.message}", e)
-        null
-    }
+private suspend fun Service.saveInstalledApplication(
+    packageName: String,
+    settings: Settings,
+    applicationUseCases: ApplicationUseCases
+): Application? {
+    val current = packageManager.currentApplication(packageName, settings.wiFiDefault, settings.cellularDefault) ?: return null
+    return applicationUseCases.handlePackageChange.execute(PackageChange.Installed(current)).fold(
+        ifSuccess = { it },
+        ifFailure = {
+            Logger.error("Failed to save application $packageName: ${it.message}")
+            null
+        }
+    )
 }
 
 @SuppressLint("MissingPermission")

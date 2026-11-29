@@ -18,8 +18,6 @@
 package com.kin.athena.presentation.screens.home.viewModel
 
 import android.content.Context
-import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager.NameNotFoundException
 import android.graphics.drawable.Drawable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
@@ -31,9 +29,12 @@ import com.kin.athena.core.utils.Result
 import com.kin.athena.core.utils.extensions.getApplicationName
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.Shell
+import com.kin.athena.core.utils.extensions.currentApplication
 import com.kin.athena.core.utils.extensions.getApplicationIcon
+import com.kin.athena.core.utils.extensions.refreshUpdatedApplication
 import com.kin.athena.data.service.PackageLoader
 import com.kin.athena.domain.model.Application
+import com.kin.athena.domain.model.PackageChange
 import com.kin.athena.domain.usecase.application.ApplicationUseCases
 import com.kin.athena.service.utils.receiver.AppChangeCallback
 import com.kin.athena.service.utils.receiver.AppChangeReceiver
@@ -320,9 +321,9 @@ class HomeViewModel @Inject constructor(
     fun updatePackage(packageEntity: Application, updateUI: Boolean = true) {
         viewModelScope.launch {
             Logger.info("HomeViewModel: updatePackage called for ${packageEntity.packageID}, wifi=${packageEntity.internetAccess}, cellular=${packageEntity.cellularAccess}")
+            val before = (_applicationState.value as? ApplicationListState.Success)
+                ?.applications?.find { it.packageID == packageEntity.packageID }
             Logger.debug {
-                val before = (_applicationState.value as? ApplicationListState.Success)
-                    ?.applications?.find { it.packageID == packageEntity.packageID }
                 "[UI] App rule change pkg=${packageEntity.packageID} uid=${packageEntity.uid} " +
                     "wifi=${before?.internetAccess}->${packageEntity.internetAccess} " +
                     "cell=${before?.cellularAccess}->${packageEntity.cellularAccess} " +
@@ -342,9 +343,13 @@ class HomeViewModel @Inject constructor(
                 }
             }
 
-            // Update database on IO thread and wait for completion
+            // Update database on IO thread and wait for completion. Only the changed access is written: the list's
+            // copy of the row can be older than what a receiver or the notification saved since.
             withContext(Dispatchers.IO) {
-                applicationUseCases.updateApplication.execute(packageEntity)
+                applicationUseCases.updateApplicationAccess.execute(before, packageEntity).fold(
+                    ifSuccess = {},
+                    ifFailure = { Logger.error("Failed to update application ${packageEntity.packageID}: ${it.message}") }
+                )
             }
             Logger.info("HomeViewModel: Database updated for ${packageEntity.packageID}")
 
@@ -391,16 +396,20 @@ class HomeViewModel @Inject constructor(
     fun addPackageByName(name: String, settingsViewModel: SettingsViewModel) {
         Logger.debug { "[UI] Package added pkg=$name, adding to the app list" }
         viewModelScope.launch {
-            try {
-                val info = context.packageManager.getApplicationInfo(name, 0)
-                applicationUseCases.addApplication.execute(
-                    Application(name, info.uid, info.flags and ApplicationInfo.FLAG_SYSTEM != 0)
-                )
-                loadPackages(settingsViewModel)
-            } catch (e: NameNotFoundException) {
-               Logger.error("Package $name not found.")
-               Logger.debug(e) { "[UI] Installed package $name is not visible to the package manager" }
+            val settings = settingsViewModel.settings.value
+            // The same new row as the firewall's receiver saves, with the access a new app gets
+            val current = withContext(Dispatchers.IO) {
+                context.packageManager.currentApplication(name, settings.wiFiDefault, settings.cellularDefault)
+            } ?: run {
+                Logger.error("Package $name not found.")
+                return@launch
             }
+            applicationUseCases.handlePackageChange.execute(PackageChange.Installed(current)).fold(
+                ifSuccess = {},
+                ifFailure = { Logger.error("Failed to add application $name: ${it.message}") }
+            )
+            loadPackages(settingsViewModel)
+            loadApplications(reset = false, settingsViewModel = settingsViewModel)
         }
     }
 
@@ -443,8 +452,9 @@ class HomeViewModel @Inject constructor(
     }
 
     fun loadIcons(applications: List<Application>, settingsViewModel: SettingsViewModel, color: Color) {
-        // Prevent duplicate icon loading
-        if (applications.size == lastIconLoadSize) {
+        // Prevent duplicate icon loading. The same size is not enough: an install plus an uninstall, or an update that
+        // dropped an icon, keep the size, and rows without an icon are not drawn.
+        if (applications.size == lastIconLoadSize && applications.all { iconMap.value.containsKey(it.packageID) }) {
             return // Same size, likely a duplicate call
         }
         
@@ -525,23 +535,27 @@ class HomeViewModel @Inject constructor(
             packageName?.let { addPackageByName(it, settingsViewModel) }
         }
 
-        override fun onAppUninstalled(packageName: String?) {
+        override fun onAppUninstalled(packageName: String?, dataRemoved: Boolean) {
             packageName?.let {
-                Logger.debug { "[UI] Package removed pkg=$it, deleting from the app list" }
+                Logger.debug { "[UI] Package removed pkg=$it dataRemoved=$dataRemoved" }
                 viewModelScope.launch {
-                    try {
-                        val application = applicationUseCases.getApplication.execute(it)
-                        application.fold(
-                            ifSuccess = { applicationModel ->
-                                applicationUseCases.deleteApplication.execute(applicationModel)
-                            },
-                            ifFailure = { error ->
-                                Logger.error("Failed to get application $it for uninstall cleanup: ${error.message}")
-                            }
-                        )
-                    } catch (e: Exception) {
-                        Logger.error("Error handling app uninstall for $it: ${e.message}")
+                    applicationUseCases.handlePackageChange.execute(PackageChange.Removed(it, dataRemoved)).fold(
+                        ifSuccess = { loadApplications(reset = false, settingsViewModel = settingsViewModel) },
+                        ifFailure = { error -> Logger.error("Failed to remove application $it: ${error.message}") }
+                    )
+                }
+            }
+        }
+
+        override fun onAppUpdated(packageName: String?) {
+            packageName?.let {
+                viewModelScope.launch {
+                    withContext(Dispatchers.IO) {
+                        context.packageManager.refreshUpdatedApplication(it, applicationUseCases, by = "ui")
                     }
+                    // The update may bring a new icon
+                    iconMap.value = iconMap.value - it
+                    loadApplications(reset = false, settingsViewModel = settingsViewModel)
                 }
             }
         }
@@ -600,5 +614,8 @@ class HomeViewModel @Inject constructor(
     override fun onCleared() {
         super.onCleared()
         searchJob?.cancel()
+        // Registered on the application context: without this it outlives the ViewModel and every new one adds another
+        appChangeReceiver?.unregister(context)
+        appChangeReceiver = null
     }
 }

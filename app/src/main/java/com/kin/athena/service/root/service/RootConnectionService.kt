@@ -28,10 +28,12 @@ import androidx.annotation.RequiresApi
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.Shell
 import com.kin.athena.core.utils.constants.AppConstants
+import com.kin.athena.core.utils.extensions.refreshUpdatedApplication
 import com.kin.athena.core.utils.extensions.requiresNetworkPermissions
 import com.kin.athena.core.utils.registerShell
 import com.kin.athena.domain.model.Application
 import com.kin.athena.domain.model.Ip
+import com.kin.athena.domain.model.PackageChange
 import com.kin.athena.domain.model.Settings
 import com.kin.athena.domain.usecase.application.ApplicationUseCases
 import com.kin.athena.domain.usecase.networkFilter.NetworkFilterUseCases
@@ -605,9 +607,23 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
         }
     }
 
-    override fun onAppUninstalled(packageName: String?) {
-        Logger.debug { "[Pkg] Uninstalled $packageName" }
-        // Handle app uninstallation logic here
+    override fun onAppUninstalled(packageName: String?, dataRemoved: Boolean) {
+        // The iptables rules stay until the next start: Android hands out a freed uid only after a reboot
+        packageName?.let { pkg ->
+            launch {
+                applicationUseCases.handlePackageChange.execute(PackageChange.Removed(pkg, dataRemoved)).fold(
+                    ifSuccess = { row -> Logger.debug { "[Pkg] Removed $pkg dataRemoved=$dataRemoved row=${if (row == null) "deleted" else "kept"} by=root" } },
+                    ifFailure = { Logger.error("Failed to remove application $pkg: ${it.message}") }
+                )
+            }
+        }
+    }
+
+    override fun onAppUpdated(packageName: String?) {
+        // Same uid and rules: the iptables rules stay as they are, and no install notification is shown
+        packageName?.let { pkg ->
+            launch { appContext.packageManager.refreshUpdatedApplication(pkg, applicationUseCases, by = "root") }
+        }
     }
 
     private fun Application.toggleAccess(accessType: AccessType): Application {

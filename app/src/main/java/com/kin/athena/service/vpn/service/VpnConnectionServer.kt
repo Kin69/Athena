@@ -35,7 +35,9 @@ import com.kin.athena.service.vpn.network.util.NetworkConstants
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.data.service.ConnectionStateManager
 import com.kin.athena.data.service.NetworkManager
+import com.kin.athena.core.utils.extensions.refreshUpdatedApplication
 import com.kin.athena.domain.model.Application
+import com.kin.athena.domain.model.PackageChange
 import com.kin.athena.service.utils.receiver.AppChangeCallback
 import com.kin.athena.service.utils.receiver.AppChangeReceiver
 import com.kin.athena.domain.usecase.application.ApplicationUseCases
@@ -175,8 +177,29 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         }
     }
 
-    override fun onAppUninstalled(packageName: String?) {
+    override fun onAppUninstalled(packageName: String?, dataRemoved: Boolean) {
+        packageName?.let { pkg ->
+            CoroutineScope(Dispatchers.IO).launch {
+                applicationUseCases.handlePackageChange.execute(PackageChange.Removed(pkg, dataRemoved)).fold(
+                    ifSuccess = { row ->
+                        Logger.debug { "[Pkg] Removed $pkg dataRemoved=$dataRemoved row=${if (row == null) "deleted" else "kept"} by=vpn" }
+                        // A reload only: the app is gone, so it has no connections to reset. Its rules no longer
+                        // hold its uid, which Android gives to another app after a reboot.
+                        if (row == null && ::ruleManager.isInitialized) ruleManager.updateAppRules()
+                    },
+                    ifFailure = { Logger.error("Failed to remove application $pkg: ${it.message}") }
+                )
+            }
+        }
+    }
 
+    override fun onAppUpdated(packageName: String?) {
+        // Same uid and rules: no reload, no connection reset and no install notification
+        packageName?.let { pkg ->
+            CoroutineScope(Dispatchers.IO).launch {
+                packageManager.refreshUpdatedApplication(pkg, applicationUseCases, by = "vpn")
+            }
+        }
     }
 
     override fun onBind(intent: Intent): IBinder {

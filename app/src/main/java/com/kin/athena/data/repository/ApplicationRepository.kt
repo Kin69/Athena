@@ -18,6 +18,7 @@
 package com.kin.athena.data.repository
 
 import com.kin.athena.data.local.provider.DatabaseProvider
+import com.kin.athena.domain.model.AccessType
 import com.kin.athena.domain.model.Application
 import com.kin.athena.domain.repository.ApplicationRepository
 import kotlinx.coroutines.flow.Flow
@@ -88,5 +89,24 @@ class ApplicationRepositoryImpl @Inject constructor(
 
     override suspend fun updatePinnedStatus(packageId: String, isPinned: Boolean) {
         provider.applicationDao().updatePinnedStatus(packageId, isPinned)
+    }
+
+    override suspend fun updateNetworkAccess(packageId: String, accessType: AccessType, allowed: Boolean): Int {
+        return when (accessType) {
+            AccessType.WIFI -> provider.applicationDao().updateWifiAccess(packageId, allowed)
+            AccessType.CELLULAR -> provider.applicationDao().updateCellularAccess(packageId, allowed)
+        }
+    }
+
+    override suspend fun updateBypassVpn(packageId: String, bypassVpn: Boolean): Int {
+        return provider.applicationDao().updateBypassVpn(packageId, bypassVpn)
+    }
+
+    override suspend fun updatePackageInfo(packageId: String, displayName: String, requiresNetwork: Boolean) {
+        provider.applicationDao().updatePackageInfo(packageId, displayName, requiresNetwork)
+    }
+
+    override suspend fun deleteApplicationByID(packageId: String) {
+        provider.applicationDao().deleteByID(packageId)
     }
 }

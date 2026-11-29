@@ -39,6 +39,8 @@ import androidx.core.graphics.drawable.DrawableCompat
 import androidx.core.graphics.drawable.IconCompat
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.domain.model.Application
+import com.kin.athena.domain.model.PackageChange
+import com.kin.athena.domain.usecase.application.ApplicationUseCases
 import java.util.Locale
 
 fun Application.toApplicationInfo(packageManager: PackageManager): ApplicationInfo? {
@@ -224,4 +226,45 @@ fun Context.getAppNameFromPackage(packageId: String): String? {
         Logger.error("Package not found: $packageId")
         null
     }
+}
+
+/**
+ * [packageName] as Android has it now: its uid, label and INTERNET permission, with [wifiDefault] and
+ * [cellularDefault] as the access of a new app. Null if it is not installed.
+ */
+fun PackageManager.currentApplication(packageName: String, wifiDefault: Boolean, cellularDefault: Boolean): Application? {
+    return try {
+        val info = getApplicationInfo(packageName, 0)
+        val application = Application(
+            packageID = packageName,
+            uid = info.uid,
+            systemApp = info.flags and ApplicationInfo.FLAG_SYSTEM != 0,
+            internetAccess = wifiDefault,
+            cellularAccess = cellularDefault,
+            displayName = getApplicationLabel(info).toString(),
+            requiresNetwork = checkPermission(android.Manifest.permission.INTERNET, packageName) == PackageManager.PERMISSION_GRANTED
+        )
+        application.copy(usesGooglePlayServices = application.usesGooglePlayServices())
+    } catch (e: NameNotFoundException) {
+        Logger.debug { "[Pkg] $packageName is not installed: ${e.message}" }
+        null
+    }
+}
+
+/**
+ * After an update of [packageName]: saves its new label and INTERNET permission. Its access, pin and VPN bypass stay
+ * as they are, and its uid cannot change, so the rules need no reload. [by] names the receiver, for the log.
+ */
+suspend fun PackageManager.refreshUpdatedApplication(packageName: String, applicationUseCases: ApplicationUseCases, by: String) {
+    // The access defaults only apply to a new row, an update keeps the row's own
+    val current = currentApplication(packageName, wifiDefault = true, cellularDefault = true) ?: return
+    applicationUseCases.handlePackageChange.execute(PackageChange.Updated(current)).fold(
+        ifSuccess = { row ->
+            Logger.debug {
+                "[Pkg] Updated $packageName uid=${current.uid} label=${current.displayName} by=$by row=" +
+                    (row?.let { "kept wifi=${it.internetAccess} cell=${it.cellularAccess} pinned=${it.isPinned} bypass=${it.bypassVpn}" } ?: "none")
+            }
+        },
+        ifFailure = { Logger.error("Failed to refresh application $packageName: ${it.message}") }
+    )
 }

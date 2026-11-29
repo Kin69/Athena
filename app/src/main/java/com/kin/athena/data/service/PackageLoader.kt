@@ -191,8 +191,14 @@ class PackageLoader(
                         appsToUpdate.forEach { app ->
                             try {
                                 val correctedGmsStatus = app.usesGooglePlayServices()
-                                applicationUseCases.updateApplication.execute(
-                                    app.copy(usesGooglePlayServices = correctedGmsStatus)
+                                // Fresh row, as for the display names: the list above can be older than a toggle
+                                applicationUseCases.getApplication.execute(app.packageID).fold(
+                                    ifSuccess = { currentApp ->
+                                        applicationUseCases.updateApplication.execute(
+                                            currentApp.copy(usesGooglePlayServices = correctedGmsStatus)
+                                        )
+                                    },
+                                    ifFailure = { Logger.debug { "[Pkg] ${app.packageID} gone before its GMS flag was saved" } }
                                 )
                             } catch (e: Exception) {
                                 Logger.error("Failed to update GMS status for ${app.packageID}: ${e.message}")

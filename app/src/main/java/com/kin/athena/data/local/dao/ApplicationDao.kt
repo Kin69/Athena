@@ -99,4 +99,19 @@ interface ApplicationDao {
 
     @Query("UPDATE applications SET is_pinned = :isPinned WHERE package_id = :packageId")
     suspend fun updatePinnedStatus(packageId: String, isPinned: Boolean)
+
+    @Query("UPDATE applications SET internet_access = :allowed WHERE package_id = :packageId")
+    suspend fun updateWifiAccess(packageId: String, allowed: Boolean): Int
+
+    @Query("UPDATE applications SET cellular_access = :allowed WHERE package_id = :packageId")
+    suspend fun updateCellularAccess(packageId: String, allowed: Boolean): Int
+
+    @Query("UPDATE applications SET bypass_vpn = :bypassVpn WHERE package_id = :packageId")
+    suspend fun updateBypassVpn(packageId: String, bypassVpn: Boolean): Int
+
+    @Query("UPDATE applications SET display_name = :displayName, requires_network = :requiresNetwork WHERE package_id = :packageId")
+    suspend fun updatePackageInfo(packageId: String, displayName: String, requiresNetwork: Boolean)
+
+    @Query("DELETE FROM applications WHERE package_id = :packageId")
+    suspend fun deleteByID(packageId: String)
 }

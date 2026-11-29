@@ -16,6 +16,7 @@
 */
 package com.kin.athena.domain.repository
 
+import com.kin.athena.domain.model.AccessType
 import com.kin.athena.domain.model.Application
 import kotlinx.coroutines.flow.Flow
 
@@ -55,4 +56,12 @@ interface ApplicationRepository {
     ): Int
 
     suspend fun updatePinnedStatus(packageId: String, isPinned: Boolean)
+
+    suspend fun updateNetworkAccess(packageId: String, accessType: AccessType, allowed: Boolean): Int
+
+    suspend fun updateBypassVpn(packageId: String, bypassVpn: Boolean): Int
+
+    suspend fun updatePackageInfo(packageId: String, displayName: String, requiresNetwork: Boolean)
+
+    suspend fun deleteApplicationByID(packageId: String)
 }

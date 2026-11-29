@@ -27,5 +27,7 @@ data class ApplicationUseCases(
     val checkApplicationExists: CheckApplicationExists,
     val getExistingPackageIds: GetExistingPackageIds,
     val getFilteredApplications: GetFilteredApplications,
-    val updatePinnedStatus: UpdatePinnedStatus
+    val updatePinnedStatus: UpdatePinnedStatus,
+    val updateApplicationAccess: UpdateApplicationAccess,
+    val handlePackageChange: HandlePackageChange
 )

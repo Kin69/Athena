@@ -101,15 +101,19 @@ class DetailsViewModel @Inject constructor(
     fun updatePackage(packageEntity: Application) {
         viewModelScope.launch {
             Logger.info("DetailsViewModel: Updating package ${packageEntity.packageID}, wifi=${packageEntity.internetAccess}, cellular=${packageEntity.cellularAccess}, bypassVpn=${packageEntity.bypassVpn}")
+            val before = (uiState.value as? DetailsUiState.Success)?.application
             Logger.debug {
-                val before = (uiState.value as? DetailsUiState.Success)?.application
                 "[UI] App rule change (details) pkg=${packageEntity.packageID} uid=${packageEntity.uid} " +
                     "wifi=${before?.internetAccess}->${packageEntity.internetAccess} " +
                     "cell=${before?.cellularAccess}->${packageEntity.cellularAccess} " +
                     "bypassVpn=${before?.bypassVpn}->${packageEntity.bypassVpn} " +
                     "firewall=${firewallManager.rulesLoaded.value.name()}"
             }
-            applicationUseCases.updateApplication.execute(packageEntity)
+            // Only the changed access is written, never the uid or the pin
+            applicationUseCases.updateApplicationAccess.execute(before, packageEntity).fold(
+                ifSuccess = {},
+                ifFailure = { Logger.error("Failed to update application ${packageEntity.packageID}: ${it.message}") }
+            )
             Logger.info("DetailsViewModel: Package updated in database")
             // The observeApplication flow will automatically update the UI
             if (firewallManager.rulesLoaded.value == FirewallStatus.ONLINE) {

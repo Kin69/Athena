@@ -30,8 +30,10 @@ import com.kin.athena.domain.usecase.application.GetApplication
 import com.kin.athena.domain.usecase.application.GetApplications
 import com.kin.athena.domain.usecase.application.GetExistingPackageIds
 import com.kin.athena.domain.usecase.application.GetFilteredApplications
+import com.kin.athena.domain.usecase.application.HandlePackageChange
 import com.kin.athena.domain.usecase.application.ObserveApplication
 import com.kin.athena.domain.usecase.application.UpdateApplication
+import com.kin.athena.domain.usecase.application.UpdateApplicationAccess
 import com.kin.athena.domain.usecase.application.UpdatePinnedStatus
 import dagger.Module
 import dagger.Provides
@@ -70,7 +72,9 @@ object ApplicationModule {
             checkApplicationExists = CheckApplicationExists(repository),
             getExistingPackageIds = GetExistingPackageIds(repository),
             getFilteredApplications = GetFilteredApplications(repository),
-            updatePinnedStatus = UpdatePinnedStatus(repository)
+            updatePinnedStatus = UpdatePinnedStatus(repository),
+            updateApplicationAccess = UpdateApplicationAccess(repository),
+            handlePackageChange = HandlePackageChange(repository)
         )
     }
 }
