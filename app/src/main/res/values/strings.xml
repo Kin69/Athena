@@ -70,6 +70,8 @@
     <string name="blocklist_validating">Validating…</string>
     <string name="blocklist_valid">Valid blocklist</string>
     <string name="blocklist_validation_failed">Validation failed</string>
+    <string name="blocklist_error_web_page">This address is a web page, not a blocklist</string>
+    <string name="blocklist_error_no_domains">No domains found in this list</string>
     <string name="download_success">Success</string>
     <string name="download_failed_title">Download Failed</string>
     <string name="download_error_message">Something went wrong while downloading rules</string>

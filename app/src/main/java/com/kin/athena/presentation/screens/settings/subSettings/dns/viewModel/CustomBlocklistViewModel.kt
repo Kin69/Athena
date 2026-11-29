@@ -20,7 +20,9 @@ package com.kin.athena.presentation.screens.settings.subSettings.dns.viewModel
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.kin.athena.R
 import com.kin.athena.core.logging.Logger
+import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.BlocklistParser
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -31,7 +33,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.BufferedReader
 import java.io.IOException
+import java.io.InputStream
+import java.io.InputStreamReader
 import java.net.MalformedURLException
 import java.net.URL
 import java.util.concurrent.TimeUnit
@@ -200,12 +205,32 @@ class CustomBlocklistViewModel @Inject constructor(
 
                 val getRequest = Request.Builder()
                     .url(url)
-                    .header("Range", "bytes=0-1023")
+                    .header("Range", "bytes=0-${MAX_CHECKED_BYTES - 1}")
                     .build()
 
                 val contentResponse = httpClient.newCall(getRequest).execute()
-                val sampleContent = contentResponse.body?.string() ?: ""
-                val entryCount = estimateEntryCount(sampleContent, contentLength)
+                val sample = contentResponse.use { readSample(it.body?.byteStream()) }
+                val bodyType = contentResponse.header("Content-Type") ?: contentType
+                Logger.debug {
+                    "[Blocklist] Checked url=$url http=${contentResponse.code} type=$bodyType read=${sample.bytesRead} " +
+                        "rules=${sample.ruleCount} webPage=${sample.isWebPage}"
+                }
+
+                // A web page such as "https://tiktok.com" answers 200 too, but it holds no rules
+                if (sample.isWebPage || bodyType?.contains("html", ignoreCase = true) == true) {
+                    return BlocklistValidationState(
+                        isValid = false,
+                        errorMessage = context.getString(R.string.blocklist_error_web_page)
+                    )
+                }
+                if (sample.ruleCount == 0) {
+                    return BlocklistValidationState(
+                        isValid = false,
+                        errorMessage = context.getString(R.string.blocklist_error_no_domains)
+                    )
+                }
+
+                val entryCount = estimateEntryCount(sample.text, contentLength)
                 Logger.debug { "[Blocklist] Valid url=$url size=$contentLength estimatedEntries=$entryCount type=$contentType" }
 
                 BlocklistValidationState(
@@ -235,6 +260,34 @@ class CustomBlocklistViewModel @Inject constructor(
                 errorMessage = "Validation error: ${e.message}"
             )
         }
+    }
+
+    private class ContentSample(val text: String, val bytesRead: Int, val ruleCount: Int, val isWebPage: Boolean)
+
+    /**
+     * Reads the start of a list the way RuleDatabase parses it. Stops once rules were found in the first
+     * [ESTIMATE_SAMPLE_CHARS], or after [MAX_CHECKED_BYTES] for lists with a long header.
+     */
+    private fun readSample(stream: InputStream?): ContentSample {
+        if (stream == null) return ContentSample("", 0, 0, false)
+        val text = StringBuilder()
+        var bytesRead = 0
+        var ruleCount = 0
+        var firstContent: Char? = null
+        BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { reader ->
+            while (bytesRead < MAX_CHECKED_BYTES) {
+                val line = reader.readLine() ?: break
+                bytesRead += line.length + 1
+                if (firstContent == null) {
+                    firstContent = line.trimStart('\uFEFF', ' ', '\t').firstOrNull()
+                    if (firstContent == '<') break
+                }
+                if (text.length < ESTIMATE_SAMPLE_CHARS) text.append(line).append('\n')
+                if (BlocklistParser.parseLine(line) != null) ruleCount++
+                if (ruleCount > 0 && bytesRead >= ESTIMATE_SAMPLE_CHARS) break
+            }
+        }
+        return ContentSample(text.toString(), bytesRead, ruleCount, firstContent == '<')
     }
 
     private fun estimateEntryCount(sampleContent: String, totalSize: Long?): Int? {
@@ -475,6 +528,9 @@ class CustomBlocklistViewModel @Inject constructor(
     }
 
     companion object {
+        private const val MAX_CHECKED_BYTES = 1024 * 1024
+        private const val ESTIMATE_SAMPLE_CHARS = 16 * 1024
+
         const val CATEGORY_POPULAR = "Popular"
         const val CATEGORY_PRIVACY = "Privacy"
         const val CATEGORY_SECURITY = "Security"

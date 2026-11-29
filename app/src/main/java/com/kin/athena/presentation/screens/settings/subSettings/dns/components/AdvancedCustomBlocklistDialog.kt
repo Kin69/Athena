@@ -290,7 +290,8 @@ private fun AddEditBlocklistContent(
                     modifier = Modifier.weight(1f),
                     enabled = url.text.isNotBlank() && 
                              viewModel.isValidUrl(url.text) &&
-                             (validationState.isValid == true || !validationState.isValidating)
+                             !validationState.isValidating &&
+                             validationState.isValid != false
                 ) {
                     Text(stringResource(R.string.blocklist_custom))
                 }
