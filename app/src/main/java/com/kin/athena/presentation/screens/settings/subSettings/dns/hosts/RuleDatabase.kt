@@ -12,13 +12,9 @@
 
 package com.kin.athena.presentation.screens.settings.subSettings.dns.hosts
 
-import androidx.collection.IntSet
-import androidx.collection.MutableIntSet
-import androidx.collection.intSetOf
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.Shell
 import com.kin.athena.presentation.config
-import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -27,6 +23,7 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.Reader
+import java.util.Arrays
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Singleton
 
@@ -40,6 +37,34 @@ class RuleDatabase {
 
         // Process-wide because root mode has its own RuleDatabase
         private val parseLock = Mutex()
+
+        // FNV-1a, 64 bit. With a million listed names, an unlisted name matches by chance about once in 2^44 lookups.
+        private const val FNV_OFFSET = -0x340d631b7bdddcdbL // 0xcbf29ce484222325
+        private const val FNV_PRIME = 0x100000001b3L
+
+        private val NO_HASHES = LongArray(0)
+
+        private fun hash(name: String, start: Int): Long {
+            var hash = FNV_OFFSET
+            for (i in start until name.length) {
+                hash = (hash xor name[i].code.toLong()) * FNV_PRIME
+            }
+            return hash
+        }
+
+        private fun LongArray.hasHash(hash: Long): Boolean = isNotEmpty() && Arrays.binarySearch(this, hash) >= 0
+
+        /** [name] or one of its parent domains is listed. A single label such as "com" is never matched. */
+        private fun LongArray.hasDomainOrParent(name: String, nameHash: Long): Boolean {
+            if (isEmpty()) return false
+            if (hasHash(nameHash)) return true
+            var start = name.indexOf('.') + 1
+            while (start > 0 && name.indexOf('.', start) != -1) {
+                if (hasHash(hash(name, start))) return true
+                start = name.indexOf('.', start) + 1
+            }
+            return false
+        }
 
         @Deprecated("Use BlocklistParser.parseLine() instead")
         fun parseLine(line: String): String? {
@@ -93,38 +118,81 @@ class RuleDatabase {
         }
     }
 
-    var blockedHosts = MutableStateFlow(atomic(intSetOf()))
+    // Number of blocked names, shown on the DNS screen
+    val blockedCount = MutableStateFlow(0)
 
+    /** Sorted 64-bit name hashes, searched with a binary search. About 8 MB per million names. */
     private class Snapshot(
-        val hosts: IntSet,
+        val exact: LongArray,
+        val withSubdomains: LongArray,
+        val allowExact: LongArray,
+        val allowWithSubdomains: LongArray,
         val wildcard: List<BlocklistRule.WildcardDomain>,
         val regex: List<BlocklistRule.RegexPattern>,
-        val allow: Set<String>,
     )
 
-    private class Build {
+    /** A growable LongArray, so a list of a million names never holds a million boxed values. */
+    private class HashList(capacity: Int) {
+        private var hashes = LongArray(capacity.coerceAtLeast(16))
+        var size = 0
+            private set
+
+        fun add(hash: Long) {
+            if (size == hashes.size) {
+                hashes = hashes.copyOf(size + (size shr 1))
+            }
+            hashes[size++] = hash
+        }
+
+        /** Sorted, without duplicates and without the hashes in the sorted [remove]. Empties the list. */
+        fun toSortedArray(remove: LongArray = NO_HASHES): LongArray {
+            Arrays.sort(hashes, 0, size)
+            var count = 0
+            for (i in 0 until size) {
+                val hash = hashes[i]
+                if ((count == 0 || hashes[count - 1] != hash) && !remove.hasHash(hash)) {
+                    hashes[count++] = hash
+                }
+            }
+            val result = hashes.copyOf(count)
+            hashes = NO_HASHES
+            size = 0
+            return result
+        }
+    }
+
+    // Sized from the last load, so a reload of the same lists does not grow the arrays step by step
+    private class Build(previous: Snapshot) {
+        val exact = HashList(previous.exact.size)
+        val withSubdomains = HashList(previous.withSubdomains.size)
+        val allowExact = HashList(previous.allowExact.size)
+        val allowWithSubdomains = HashList(previous.allowWithSubdomains.size)
         val wildcard = ArrayList<BlocklistRule.WildcardDomain>()
         val regex = ArrayList<BlocklistRule.RegexPattern>()
-        val allow = HashSet<String>()
     }
 
     // Replaced as a whole, so lookups on the tunnel thread never see a half-loaded rule set
     @Volatile
-    private var snapshot = Snapshot(intSetOf(), emptyList(), emptyList(), emptySet())
+    private var snapshot = Snapshot(NO_HASHES, NO_HASHES, NO_HASHES, NO_HASHES, emptyList(), emptyList())
     private val requested = AtomicLong(0)
     private var completed = 0L // guarded by parseLock
 
+    /**
+     * Hosts-file and plain-domain lines block only that name. ABP "||x^" and dnsmasq "address=/x/" lines
+     * block the name and its subdomains. Allow rules (allowlists, "@@||x^", allow exceptions) win over blocks.
+     */
     fun isBlocked(host: String): Boolean {
-        val lowerHost = host.lowercase()
+        val lowerHost = host.lowercase().trimEnd('.')
         val current = snapshot
+        val hostHash = hash(lowerHost, 0)
 
         // Check if whitelisted first
-        if (current.allow.contains(lowerHost)) {
+        if (current.allowExact.hasHash(hostHash) || current.allowWithSubdomains.hasDomainOrParent(lowerHost, hostHash)) {
             return false
         }
 
-        // Check exact match in blocked hosts
-        if (current.hosts.contains(lowerHost.hashCode())) {
+        // Check the listed names
+        if (current.exact.hasHash(hostHash) || current.withSubdomains.hasDomainOrParent(lowerHost, hostHash)) {
             return true
         }
 
@@ -172,10 +240,9 @@ class RuleDatabase {
             }
             .sortedBy { it.state.ordinal }
 
-        val newHosts = MutableIntSet(sortedHostItems.size + config.hosts.exceptions.size)
         val allHosts = mutableListOf<String>()
 
-        val build = Build()
+        val build = Build(snapshot)
 
         val totalItems = sortedHostItems.size
         Logger.debug {
@@ -186,7 +253,7 @@ class RuleDatabase {
             if (Thread.interrupted()) {
                 throw InterruptedException("Interrupted")
             }
-            val hostsFromItem = loadItem(newHosts, build, item, rootMode)
+            val hostsFromItem = loadItem(build, item, rootMode)
             if (rootMode && hostsFromItem != null) {
                 allHosts.addAll(hostsFromItem)
             }
@@ -200,24 +267,52 @@ class RuleDatabase {
             return allHosts
         }
 
+        // Exceptions come last and the last one for a name wins. A deny exception also beats an allowlist.
+        val exceptionStates = HashMap<String, HostState>()
         for (exception in config.hosts.exceptions) {
             if (Thread.interrupted()) {
                 throw InterruptedException("Interrupted")
             }
-            addHostException(newHosts, exception)
+            if (exception.state != HostState.IGNORE) {
+                exceptionStates[exception.data.lowercase()] = exception.state
+            }
         }
+        val deniedByException = HashList(exceptionStates.size)
+        for ((name, state) in exceptionStates) {
+            if (state == HostState.ALLOW) {
+                build.allowExact.add(hash(name, 0))
+            } else {
+                build.exact.add(hash(name, 0))
+                deniedByException.add(hash(name, 0))
+            }
+        }
+        val parsedAt = System.currentTimeMillis()
 
-        snapshot = Snapshot(newHosts, build.wildcard, build.regex, build.allow)
-        blockedHosts.value = atomic(newHosts)
-        val totalRules = newHosts.size + build.wildcard.size + build.regex.size
-        Logger.info("Domain rules loaded: $totalRules total (${newHosts.size} domains, ${build.wildcard.size} wildcards, ${build.regex.size} regex, ${build.allow.size} whitelisted)")
-        Logger.debug { "[Blocklist] Domain rules loaded in ${System.currentTimeMillis() - startedAt} ms" }
+        val exact = build.exact.toSortedArray()
+        val withSubdomains = build.withSubdomains.toSortedArray()
+        val newSnapshot = Snapshot(
+            exact = exact,
+            withSubdomains = withSubdomains,
+            allowExact = build.allowExact.toSortedArray(remove = deniedByException.toSortedArray()),
+            allowWithSubdomains = build.allowWithSubdomains.toSortedArray(),
+            wildcard = build.wildcard,
+            regex = build.regex,
+        )
+        snapshot = newSnapshot
+        blockedCount.value = exact.size + withSubdomains.size
+        val totalRules = exact.size + withSubdomains.size + build.wildcard.size + build.regex.size
+        val allowed = newSnapshot.allowExact.size + newSnapshot.allowWithSubdomains.size
+        Logger.info("Domain rules loaded: $totalRules total (${exact.size} domains, ${withSubdomains.size} with subdomains, ${build.wildcard.size} wildcards, ${build.regex.size} regex, $allowed whitelisted)")
+        Logger.debug {
+            "[Blocklist] Domain rules loaded in ${System.currentTimeMillis() - startedAt} ms " +
+                "(sort ${System.currentTimeMillis() - parsedAt} ms) hashBytes=${8L * (exact.size + withSubdomains.size + allowed)}"
+        }
         Runtime.getRuntime().gc()
         return null
     }
 
     @Throws(InterruptedException::class)
-    private fun loadItem(set: MutableIntSet, build: Build, item: HostFile, rootMode: Boolean): List<String>? {
+    private fun loadItem(build: Build, item: HostFile, rootMode: Boolean): List<String>? {
         if (item.state == HostState.IGNORE) {
             return null
         }
@@ -232,13 +327,13 @@ class RuleDatabase {
         val hosts = mutableListOf<String>()
 
         if (reader == null) {
-            val host = addHost(set, item, item.data, rootMode)
+            val host = addHost(build, item, item.data.lowercase(), rootMode)
             if (rootMode && host != null) {
                 hosts.add(host)
                 return hosts
             }
         } else {
-            val readerHosts = loadReader(set, build, item, reader, rootMode)
+            val readerHosts = loadReader(build, item, reader, rootMode)
             if (rootMode && readerHosts != null) {
                 hosts.addAll(readerHosts)
                 return hosts
@@ -247,17 +342,19 @@ class RuleDatabase {
         return if (rootMode) hosts else null
     }
 
-    private fun addHost(set: MutableIntSet, item: Host, host: String, rootMode: Boolean): String? {
+    private fun addHost(build: Build, item: Host, host: String, rootMode: Boolean, withSubdomains: Boolean = false): String? {
         when (item.state) {
             HostState.ALLOW -> {
-                set.remove(host.hashCode())
+                if (!rootMode) {
+                    (if (withSubdomains) build.allowWithSubdomains else build.allowExact).add(hash(host, 0))
+                }
                 return if (rootMode) host else null
             }
             HostState.DENY -> {
                 if (rootMode) {
                     return host
                 } else {
-                    set.add(host.hashCode())
+                    (if (withSubdomains) build.withSubdomains else build.exact).add(hash(host, 0))
                     return null
                 }
             }
@@ -265,16 +362,8 @@ class RuleDatabase {
         }
     }
 
-    private fun addHostException(set: MutableIntSet, exception: HostException) {
-        when (exception.state) {
-            HostState.ALLOW -> set.remove(exception.data.hashCode())
-            HostState.DENY -> set.add(exception.data.hashCode())
-            else -> return
-        }
-    }
-
     @Throws(InterruptedException::class)
-    private fun loadReader(set: MutableIntSet, build: Build, item: Host, reader: Reader, rootMode: Boolean): List<String>? {
+    private fun loadReader(build: Build, item: Host, reader: Reader, rootMode: Boolean): List<String>? {
         val hosts = if (rootMode) ArrayList<String>(10000) else null
         var count = 0
         var wildcardCount = 0
@@ -298,7 +387,15 @@ class RuleDatabase {
                         when (rule) {
                             is BlocklistRule.PlainDomain -> {
                                 count++
-                                val result = addHost(set, item, rule.domain, rootMode)
+                                val result = addHost(build, item, rule.domain, rootMode)
+                                if (rootMode && result != null) {
+                                    hosts!!.add(result)
+                                }
+                            }
+                            is BlocklistRule.SuffixDomain -> {
+                                count++
+                                // The hosts file of root mode can only hold the name itself
+                                val result = addHost(build, item, rule.domain, rootMode, withSubdomains = true)
                                 if (rootMode && result != null) {
                                     hosts!!.add(result)
                                 }
@@ -325,7 +422,7 @@ class RuleDatabase {
                             }
                             is BlocklistRule.WhitelistDomain -> {
                                 if (!rootMode) {
-                                    build.allow.add(rule.domain)
+                                    build.allowWithSubdomains.add(hash(rule.domain, 0))
                                     whitelistCount++
                                 } else {
                                     hosts!!.add("!" + rule.domain)

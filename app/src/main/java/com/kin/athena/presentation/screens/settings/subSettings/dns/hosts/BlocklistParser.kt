@@ -23,6 +23,8 @@ import com.kin.athena.core.logging.Logger
  */
 sealed class BlocklistRule {
     data class PlainDomain(val domain: String) : BlocklistRule()
+    /** The domain and all of its subdomains, as ABP "||x^" and dnsmasq "address=/x/" mean it */
+    data class SuffixDomain(val domain: String) : BlocklistRule()
     data class WildcardDomain(val pattern: String, val regex: Regex) : BlocklistRule()
     data class RegexPattern(val pattern: String, val regex: Regex) : BlocklistRule()
     data class WhitelistDomain(val domain: String) : BlocklistRule()
@@ -84,8 +86,8 @@ object BlocklistParser {
     /**
      * Parse ABP (Adblock Plus) format
      * Examples:
-     * - ||example.com^ (block domain)
-     * - @@||example.com^ (whitelist domain)
+     * - ||example.com^ (block domain and its subdomains)
+     * - @@||example.com^ (whitelist domain and its subdomains)
      * - ||ads.example.com^ (block subdomain)
      */
     private fun parseABPFormat(line: String): BlocklistRule? {
@@ -112,7 +114,7 @@ object BlocklistParser {
                     val regex = wildcardToRegex(domain)
                     return BlocklistRule.WildcardDomain(domain, regex)
                 }
-                return BlocklistRule.PlainDomain(domain)
+                return BlocklistRule.SuffixDomain(domain)
             }
         }
 
@@ -120,7 +122,7 @@ object BlocklistParser {
     }
 
     /**
-     * Parse DNSmasq format
+     * Parse DNSmasq format, which blocks the domain and its subdomains
      * Examples:
      * - address=/example.com/
      * - address=/ads.example.com/0.0.0.0
@@ -154,7 +156,7 @@ object BlocklistParser {
             val regex = wildcardToRegex(domain)
             return BlocklistRule.WildcardDomain(domain, regex)
         }
-        return BlocklistRule.PlainDomain(domain)
+        return BlocklistRule.SuffixDomain(domain)
     }
 
     /**
