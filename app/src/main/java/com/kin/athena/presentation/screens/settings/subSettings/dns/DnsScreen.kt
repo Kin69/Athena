@@ -608,19 +608,11 @@ fun DnsScreen(
                     onExit()
                 },
             )
-            val firewallStatus by blockListViewModel.firewallManager.rulesLoaded.collectAsState()
-            val isFirewallOnline = firewallStatus.name() == "ONLINE"
-            
             SettingsBox(
                 title = stringResource(R.string.dns_domain_management_title),
                 description = stringResource(R.string.dns_domain_management_desc),
                 icon = IconType.VectorIcon(Icons.Rounded.List),
                 actionType = SettingType.CUSTOM,
-                isUsable = !isFirewallOnline,
-                onNotUsableClicked = {
-                    // Show message why Domain Management is not available
-                    blockListViewModel.showDomainManagementDisabledMessage()
-                },
                 customAction = { onExit ->
                     navController.navigate(SettingRoutes.DomainManagement.route)
                     onExit()

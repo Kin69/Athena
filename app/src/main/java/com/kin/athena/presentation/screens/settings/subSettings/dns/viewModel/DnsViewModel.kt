@@ -159,14 +159,6 @@ class BlockListViewModel @Inject constructor(
         }
     }
     
-    fun showDomainManagementDisabledMessage() {
-        Toast.makeText(
-            context, 
-            context.getString(com.kin.athena.R.string.dns_domain_management_disabled_message), 
-            Toast.LENGTH_LONG
-        ).show()
-    }
-    
     fun showRootDisabledMessage() {
         Toast.makeText(
             context, 

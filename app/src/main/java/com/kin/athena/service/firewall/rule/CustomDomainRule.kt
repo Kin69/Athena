@@ -27,16 +27,22 @@ import com.kin.athena.service.vpn.network.transport.dns.DNSModel
 import com.kin.athena.service.firewall.handler.RuleHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/**
+ * The user's own allowlist and blocklist from Domain Management. Both follow their Room flows, so an entry added,
+ * removed or switched while the firewall runs is checked from the next DNS query on.
+ */
 class CustomDomainRule @Inject constructor(
     private val customDomainRepository: CustomDomainRepository
 ) : FirewallRule {
     
-    private var allowlistDomains: List<CustomDomain> = emptyList()
-    private var blocklistDomains: List<CustomDomain> = emptyList()
+    // Written by the flow collectors, read on the tunnel thread: each list is swapped in whole
+    @Volatile
+    private var allowlist = DomainSet(emptyList())
+    @Volatile
+    private var blocklist = DomainSet(emptyList())
     private var isCustomDomainRulesEnabled = true
     private var ruleHandler: RuleHandler? = null
 
@@ -48,16 +54,16 @@ class CustomDomainRule @Inject constructor(
         CoroutineScope(Dispatchers.IO).launch {
             // Observe allowlist domains
             customDomainRepository.getEnabledAllowlistDomains().collect { domains ->
-                allowlistDomains = domains
-                Logger.info("Updated allowlist domains: ${domains.size} domains")
+                allowlist = DomainSet(domains)
+                Logger.debug { "[Rules] Custom allowlist loaded: ${domains.size} entries" }
             }
         }
         
         CoroutineScope(Dispatchers.IO).launch {
             // Observe blocklist domains
             customDomainRepository.getEnabledBlocklistDomains().collect { domains ->
-                blocklistDomains = domains
-                Logger.info("Updated blocklist domains: ${domains.size} domains")
+                blocklist = DomainSet(domains)
+                Logger.debug { "[Rules] Custom blocklist loaded: ${domains.size} entries" }
             }
         }
     }
@@ -92,22 +98,16 @@ class CustomDomainRule @Inject constructor(
         }
         
         dnsModel?.let { dns ->
-            val domainName = dns.domainName
+            val domainName = dns.domainName.lowercase()
             
             // Check blocklist first - if domain matches blocklist, block it
-            for (blockDomain in blocklistDomains) {
-                if (isDomainMatch(domainName, blockDomain)) {
-                    Logger.info("Blocked custom domain: $domainName (matched: ${blockDomain.domain})")
-                    return FirewallResult.DNS_BLOCKED
-                }
+            if (blocklist.matches(domainName)) {
+                return FirewallResult.DNS_BLOCKED
             }
             
             // Check allowlist - if domain matches allowlist, allow it (override other blocks)
-            for (allowDomain in allowlistDomains) {
-                if (isDomainMatch(domainName, allowDomain)) {
-                    Logger.info("Allowed custom domain: $domainName (matched: ${allowDomain.domain})")
-                    return FirewallResult.ACCEPT
-                }
+            if (allowlist.matches(domainName)) {
+                return FirewallResult.ACCEPT
             }
         }
         
@@ -115,19 +115,30 @@ class CustomDomainRule @Inject constructor(
         return result
     }
     
-    private fun isDomainMatch(domainName: String, customDomain: CustomDomain): Boolean {
-        return if (customDomain.isRegex) {
+    /** The enabled entries of one list, built once per change of the list and only read afterwards. */
+    private class DomainSet(entries: List<CustomDomain>) {
+        private val names: Set<String> = entries.filter { !it.isRegex }.mapTo(HashSet()) { it.domain.lowercase() }
+        private val patterns: List<Regex> = entries.filter { it.isRegex }.mapNotNull { entry ->
             try {
-                val regex = Regex(customDomain.domain, RegexOption.IGNORE_CASE)
-                regex.matches(domainName)
+                Regex(entry.domain, RegexOption.IGNORE_CASE)
             } catch (e: Exception) {
-                Logger.error("Invalid regex pattern in custom domain: ${customDomain.domain}", e)
-                false
+                Logger.error("Invalid regex pattern in custom domain: ${entry.domain}", e)
+                null
             }
-        } else {
-            // Exact match or subdomain match
-            domainName.equals(customDomain.domain, ignoreCase = true) ||
-            domainName.endsWith(".${customDomain.domain}", ignoreCase = true)
+        }
+
+        /** True when [domainName] (lowercase) is an entry or a subdomain of one, or matches a pattern. */
+        fun matches(domainName: String): Boolean {
+            if (names.isNotEmpty()) {
+                var suffix = domainName
+                while (true) {
+                    if (suffix in names) return true
+                    val dot = suffix.indexOf('.')
+                    if (dot < 0) break
+                    suffix = suffix.substring(dot + 1)
+                }
+            }
+            return patterns.any { it.matches(domainName) }
         }
     }
 }
