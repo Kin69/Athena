@@ -22,6 +22,9 @@
 //   RFC 4787 REQ-1), protected from the VPN;
 // - a reply is accepted only from an address and port the app sent to, and reaches the app with its real source
 //   (RFC 4787 5, RFC 1122 4.1.3.6); queries to the VPN's DNS address have their own flow, whose answers come from it;
+// - a forwarded DNS query is sent again when it is not answered in DNS_RESEND_MS, when it could not be sent for lack of
+//   a network, and when the network is lost, so a query lost in a network switch costs about a second, not the
+//   resolver's 5 s timeout;
 // - ICMP errors for the flow (IP_RECVERR) go back to the app as ICMP (RFC 1122 4.1.3.3, RFC 5508 REQ-4);
 // - a blocked new flow gets ICMP administratively prohibited (RFC 5508 REQ-8), DNS queries keep the blocked answer;
 // - the mapping lives UNAT_TIMEOUT seconds without traffic, whatever the load (RFC 4787 REQ-5, REQ-11);
@@ -131,7 +134,69 @@ static uint32_t unat_hash(__be32 saddr, __be16 source, uint8_t dns) {
     return (h >> 16) % NAT_HASH_SIZE;
 }
 
+// The upstream address of the VPN's DNS address: the user's DNS server
+static void unat_dns_server(const struct arguments *args, struct sockaddr_in *to) {
+    memset(to, 0, sizeof(*to));
+    to->sin_family = AF_INET;
+    to->sin_port = htons(53);
+    struct in_addr server;
+    if (inet_pton(AF_INET, args->ctx->dns_server_v4, &server) == 1)
+        to->sin_addr = server;
+    else
+        to->sin_addr.s_addr = htonl(0x09090909);
+}
+
+// Sendto errors that mean there is no network for the socket right now: a switch is under way
+static int unat_no_network(int err) {
+    return (err == ENETUNREACH || err == EHOSTUNREACH || err == ENETDOWN || err == ENONET || err == EADDRNOTAVAIL);
+}
+
+// The next send of the flow's kept DNS query at get_ms() at, 0 = none
+static void unat_dns_schedule(struct nat_table *t, struct unat_flow *f, long long at) {
+    if (f->dns_resend_at == 0 && at > 0)
+        t->dns_pending++;
+    else if (f->dns_resend_at > 0 && at == 0)
+        t->dns_pending--;
+    f->dns_resend_at = at;
+}
+
+// The kept DNS query was answered, or is not worth sending again
+static void unat_dns_forget(struct nat_table *t, struct unat_flow *f) {
+    unat_dns_schedule(t, f, 0);
+    if (f->dns_query != NULL) {
+        ng_free(f->dns_query, __FILE__, __LINE__);
+        f->dns_query = NULL;
+    }
+}
+
+// Sends the flow's kept DNS query again and schedules the next send. 0, or the errno of a failed send.
+static int unat_dns_resend(const struct arguments *args, struct nat_table *t, struct unat_flow *f, const char *why) {
+    struct sockaddr_in to;
+    unat_dns_server(args, &to);
+    long long now = get_ms();
+    if (sendto(f->fd, f->dns_query, f->dns_qlen, MSG_NOSIGNAL, (struct sockaddr *) &to, sizeof(to)) < 0) {
+        int err = errno;
+        if (unat_no_network(err) || err == EAGAIN || err == EINTR) {
+            f->dns_unsent = 1;
+            unat_dns_schedule(t, f, now + DNS_RETRY_MS);
+        } else
+            unat_dns_forget(t, f);
+        log_android(ANDROID_LOG_DEBUG, "UDP relay: DNS query of :%u not sent again (%s) error %d: %s",
+                    ntohs(f->source), why, err, strerror(err));
+        return err;
+    }
+    if (!f->dns_unsent)
+        f->dns_resends++;
+    f->dns_unsent = 0;
+    f->sent += f->dns_qlen;
+    unat_dns_schedule(t, f, f->dns_resends < DNS_RESENDS ? now + DNS_RESEND_MS : 0);
+    log_android(ANDROID_LOG_DEBUG, "UDP relay: DNS query of :%u sent again (%s), %lld ms after the first send",
+                ntohs(f->source), why, now - f->dns_sent);
+    return 0;
+}
+
 static void unat_free(struct nat_table *t, struct unat_flow *f) {
+    unat_dns_forget(t, f);
     if (f->fd >= 0) {
         epoll_ctl(t->epoll_fd, EPOLL_CTL_DEL, f->fd, NULL);
         close(f->fd);
@@ -253,11 +318,7 @@ void unat_handle_udp(const struct arguments *args, uint8_t *pkt, size_t length, 
     to.sin_addr.s_addr = ip->daddr;
     to.sin_port = udp->dest;
     if (dns) {
-        struct in_addr server;
-        if (inet_pton(AF_INET, args->ctx->dns_server_v4, &server) == 1)
-            to.sin_addr = server;
-        else
-            to.sin_addr.s_addr = htonl(0x09090909);
+        unat_dns_server(args, &to);
         if (f->dns_sent == 0)
             f->dns_sent = get_ms();
     }
@@ -279,11 +340,31 @@ void unat_handle_udp(const struct arguments *args, uint8_t *pkt, size_t length, 
     f->peers[slot].dst = ip->daddr;
     f->peers[slot].time = f->time;
 
+    int err = 0;
     if (sendto(f->fd, data, datalen, MSG_NOSIGNAL, (struct sockaddr *) &to, sizeof(to)) < 0) {
-        if (errno != EAGAIN && errno != EINTR)
-            log_android(ANDROID_LOG_DEBUG, "UDP relay: sendto :%u error %d: %s", ntohs(to.sin_port), errno, strerror(errno));
+        err = errno;
+        if (err != EAGAIN && err != EINTR)
+            log_android(ANDROID_LOG_DEBUG, "UDP relay: sendto :%u error %d: %s", ntohs(to.sin_port), err, strerror(err));
     } else
         f->sent += datalen;
+
+    // A DNS query is kept until its answer: sent again if none comes in DNS_RESEND_MS, at once when the network is
+    // lost (unat_clear), and every DNS_RETRY_MS while there is no network to send it on
+    if (dns)
+        unat_dns_forget(t, f);
+    if (dns && datalen <= DNS_QUERY_MAX) {
+        f->dns_query = ng_malloc(datalen, "dns query");
+        memcpy(f->dns_query, data, datalen);
+        f->dns_qlen = (uint16_t) datalen;
+        f->dns_resends = 0;
+        f->dns_unsent = (err != 0);
+        if (err == 0)
+            unat_dns_schedule(t, f, get_ms() + DNS_RESEND_MS);
+        else if (unat_no_network(err) || err == EAGAIN || err == EINTR)
+            unat_dns_schedule(t, f, get_ms() + DNS_RETRY_MS);
+        else
+            unat_dns_forget(t, f);
+    }
 }
 
 static int unat_peer(const struct unat_flow *f, __be32 addr, __be16 port) {
@@ -363,6 +444,8 @@ void unat_event(const struct arguments *args, const struct epoll_event *ev) {
         f->received += (uint64_t) r;
         if (f->dns) {
             f->dns_sent = 0;
+            if (f->dns_query != NULL && r >= 2 && memcmp(t->buf, f->dns_query, 2) == 0)
+                unat_dns_forget(t, f);
             if (args->ctx->dns_unanswered > 0) {
                 log_android(ANDROID_LOG_INFO, "Forwarded DNS answered again after %d unanswered queries", args->ctx->dns_unanswered);
                 args->ctx->dns_unanswered = 0;
@@ -389,6 +472,8 @@ int unat_check(const struct arguments *args) {
             log_android(ANDROID_LOG_INFO, "Forwarded DNS query got no answer in %lld ms, %d in a row", get_ms() - f->dns_sent, args->ctx->dns_unanswered);
             report_upstream_dns(args, JNI_FALSE, f->dns_sent);
             f->dns_sent = 0;
+            // The resolver has sent the query again itself by now
+            unat_dns_forget(t, f);
         }
         int timeout = (f->dns ? UNAT_DNS_TIMEOUT : UNAT_TIMEOUT);
         if (f->time + timeout < now)
@@ -405,17 +490,50 @@ int unat_check(const struct arguments *args) {
     return next;
 }
 
-// Closes all UDP mappings (a clear: the network is gone or all rules changed)
-int unat_clear(const struct arguments *args) {
+// Closes all UDP mappings (a clear: the network is gone or all rules changed, or the engine stops). With keep_dns,
+// the DNS flows with a query not answered yet stay and send it again at once: it went out on the network that is
+// gone, so its answer will never come, and the resolver would wait 5 s before it asks again. Their sockets are not
+// connected, so the query goes out on the new default network.
+int unat_clear(const struct arguments *args, int keep_dns) {
     struct nat_table *t = args->ctx->nat;
     if (t == NULL)
         return 0;
-    int n = 0;
-    while (t->uall != NULL) {
-        unat_free(t, t->uall);
-        n++;
+    int n = 0, resent = 0;
+    struct unat_flow *f = t->uall;
+    while (f != NULL) {
+        struct unat_flow *next = f->next;
+        if (keep_dns && f->dns && f->dns_query != NULL && f->dns_sent > 0) {
+            f->dns_resends = 0;
+            unat_dns_resend(args, t, f, "network lost");
+            resent++;
+        } else {
+            unat_free(t, f);
+            n++;
+        }
+        f = next;
     }
+    if (resent > 0)
+        log_android(ANDROID_LOG_INFO, "UDP relay: %d unanswered DNS queries sent again after the clear", resent);
     return n;
+}
+
+// Event thread only: sends the kept DNS queries that are due (unat_handle_udp). Returns the ms until the next one
+// is due, -1 = none.
+int unat_resend(const struct arguments *args) {
+    struct nat_table *t = args->ctx->nat;
+    if (t == NULL || t->dns_pending == 0)
+        return -1;
+    long long now = get_ms();
+    long long next = -1;
+    struct unat_flow *f = t->uall;
+    while (f != NULL) {
+        if (f->dns_resend_at > 0 && f->dns_resend_at <= now)
+            unat_dns_resend(args, t, f, f->dns_unsent ? "no network before" : "no answer yet");
+        if (f->dns_resend_at > 0 && (next < 0 || f->dns_resend_at - now < next))
+            next = f->dns_resend_at - now;
+        f = f->next;
+    }
+    return (int) (next < 0 ? -1 : next);
 }
 
 // IPv4 reassembly (RFC 791 3.2, RFC 1122 3.3.2, RFC 815 hole tracking by merged ranges). Returns a complete

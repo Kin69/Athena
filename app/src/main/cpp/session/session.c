@@ -59,7 +59,7 @@ void clear_sessions(const struct arguments *args, long long requested) {
 
     clear(args->ctx);
     int nat = nat_reset(args, NULL, 0, 0, 1);
-    int udp = unat_clear(args);
+    int udp = unat_clear(args, 1);
 
     log_android(ANDROID_LOG_INFO, "Cleared all sessions on the event thread: reset %d kernel TCP connections, freed %d UDP flows and %d ICMP sessions, requested %lld ms ago",
                 nat, udp, icmp, get_ms() - requested);
@@ -237,8 +237,21 @@ void *handle_events(void *a) {
             recheck = 1;
         }
 
+        // Forwarded DNS queries that are due to be sent again (unat_resend), in ms rather than whole seconds
+        int wait_ms = (recheck ? EPOLL_MIN_CHECK : timeout * 1000);
+        if (args->ctx->nat != NULL && args->ctx->nat->dns_pending > 0) {
+            if (pthread_mutex_lock(&args->ctx->lock)) {
+                log_android(ANDROID_LOG_ERROR, "Failed to lock mutex for sending DNS queries again");
+            } else {
+                int resend_ms = unat_resend(args);
+                pthread_mutex_unlock(&args->ctx->lock);
+                if (resend_ms >= 0 && resend_ms < wait_ms)
+                    wait_ms = resend_ms;
+            }
+        }
+
         struct epoll_event ev[EPOLL_EVENTS];
-        int ready = epoll_wait(epoll_fd, ev, EPOLL_EVENTS, recheck ? EPOLL_MIN_CHECK : timeout * 1000);
+        int ready = epoll_wait(epoll_fd, ev, EPOLL_EVENTS, wait_ms);
 
         if (ready < 0) {
             if (errno == EINTR)
