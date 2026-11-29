@@ -19,11 +19,6 @@
 
 #include "../athena.h"
 
-char socks5_addr[INET6_ADDRSTRLEN + 1];
-int socks5_port = 0;
-char socks5_username[127 + 1];
-char socks5_password[127 + 1];
-
 void clear_tcp_data(struct tcp_session *cur) {
     struct segment *s = cur->forward;
     while (s != NULL) {
@@ -100,12 +95,9 @@ int monitor_tcp_session(const struct arguments *args, struct ng_session *s, int 
     int recheck = 0;
     unsigned int events = EPOLLERR;
 
-    if (s->tcp.state == TCP_LISTEN) {
-        if (s->tcp.socks5 == SOCKS5_NONE)
-            events = events | EPOLLOUT;
-        else
-            events = events | EPOLLIN;
-    } else if (s->tcp.state == TCP_ESTABLISHED || s->tcp.state == TCP_CLOSE_WAIT) {
+    if (s->tcp.state == TCP_LISTEN)
+        events = events | EPOLLOUT;
+    else if (s->tcp.state == TCP_ESTABLISHED || s->tcp.state == TCP_CLOSE_WAIT) {
         if (get_send_window(&s->tcp) > 0)
             events = events | EPOLLIN;
         else {
@@ -273,81 +265,7 @@ void check_tcp_socket(const struct arguments *args, const struct epoll_event *ev
         write_rst(args, &s->tcp);
     } else {
         if (s->tcp.state == TCP_LISTEN) {
-            if (s->tcp.socks5 == SOCKS5_NONE) {
-                if (ev->events & EPOLLOUT) {
-                    if (*socks5_addr && socks5_port)
-                        s->tcp.socks5 = SOCKS5_HELLO;
-                    else
-                        s->tcp.socks5 = SOCKS5_CONNECTED;
-                }
-            } else {
-                if (ev->events & EPOLLIN) {
-                    uint8_t buffer[32];
-                    ssize_t bytes = recv(s->socket, buffer, sizeof(buffer), 0);
-                    if (bytes < 0) {
-                        write_rst(args, &s->tcp);
-                    } else {
-                        if (s->tcp.socks5 == SOCKS5_HELLO && bytes == 2 && buffer[0] == 5) {
-                            if (buffer[1] == 0)
-                                s->tcp.socks5 = SOCKS5_CONNECT;
-                            else if (buffer[1] == 2)
-                                s->tcp.socks5 = SOCKS5_AUTH;
-                            else {
-                                s->tcp.socks5 = 0;
-                                write_rst(args, &s->tcp);
-                            }
-                        } else if (s->tcp.socks5 == SOCKS5_AUTH && bytes == 2 && (buffer[0] == 1 || buffer[0] == 5)) {
-                            if (buffer[1] == 0)
-                                s->tcp.socks5 = SOCKS5_CONNECT;
-                            else {
-                                s->tcp.socks5 = 0;
-                                write_rst(args, &s->tcp);
-                            }
-                        } else if (s->tcp.socks5 == SOCKS5_CONNECT && bytes == 6 + (s->tcp.version == 4 ? 4 : 16) && buffer[0] == 5) {
-                            if (buffer[1] == 0)
-                                s->tcp.socks5 = SOCKS5_CONNECTED;
-                            else {
-                                s->tcp.socks5 = 0;
-                                write_rst(args, &s->tcp);
-                            }
-                        } else {
-                            s->tcp.socks5 = 0;
-                            write_rst(args, &s->tcp);
-                        }
-                    }
-                }
-            }
-
-            if (s->tcp.socks5 == SOCKS5_HELLO) {
-                uint8_t buffer[4] = {5, 2, 0, 2};
-                send(s->socket, buffer, sizeof(buffer), MSG_NOSIGNAL);
-            } else if (s->tcp.socks5 == SOCKS5_AUTH) {
-                uint8_t ulen = strlen(socks5_username);
-                uint8_t plen = strlen(socks5_password);
-                uint8_t buffer[512];
-                *(buffer + 0) = 1;
-                *(buffer + 1) = ulen;
-                memcpy(buffer + 2, socks5_username, ulen);
-                *(buffer + 2 + ulen) = plen;
-                memcpy(buffer + 2 + ulen + 1, socks5_password, plen);
-                size_t len = 2 + ulen + 1 + plen;
-                send(s->socket, buffer, len, MSG_NOSIGNAL);
-            } else if (s->tcp.socks5 == SOCKS5_CONNECT) {
-                uint8_t buffer[22];
-                *(buffer + 0) = 5;
-                *(buffer + 1) = 1;
-                *(buffer + 2) = 0;
-                *(buffer + 3) = (uint8_t) (s->tcp.version == 4 ? 1 : 4);
-                if (s->tcp.version == 4) {
-                    memcpy(buffer + 4, &s->tcp.daddr.ip4, 4);
-                    *((__be16 *) (buffer + 4 + 4)) = s->tcp.dest;
-                } else {
-                    memcpy(buffer + 4, &s->tcp.daddr.ip6, 16);
-                    *((__be16 *) (buffer + 4 + 16)) = s->tcp.dest;
-                }
-                size_t len = (s->tcp.version == 4 ? 10 : 22);
-                send(s->socket, buffer, len, MSG_NOSIGNAL);
-            } else if (s->tcp.socks5 == SOCKS5_CONNECTED) {
+            if (ev->events & EPOLLOUT) {
                 s->tcp.remote_seq++;
                 if (write_syn_ack(args, &s->tcp) >= 0) {
                     s->tcp.time = time(NULL);
@@ -529,7 +447,6 @@ jboolean handle_tcp(const struct arguments *args, const uint8_t *pkt, size_t len
             s->tcp.source = tcphdr->source;
             s->tcp.dest = tcphdr->dest;
             s->tcp.state = TCP_LISTEN;
-            s->tcp.socks5 = SOCKS5_NONE;
             s->tcp.forward = NULL;
             s->next = NULL;
 
@@ -710,14 +627,7 @@ static int close_failed_socket(int sock, const char *what) {
 
 int open_tcp_socket(const struct arguments *args, const struct tcp_session *cur, const struct allowed *redirect) {
     int sock;
-    int version;
-    if (redirect == NULL) {
-        if (*socks5_addr && socks5_port)
-            version = (strstr(socks5_addr, ":") == NULL ? 4 : 6);
-        else
-            version = cur->version;
-    } else
-        version = (strstr(redirect->raddr, ":") == NULL ? 4 : 6);
+    int version = (redirect == NULL ? cur->version : (strstr(redirect->raddr, ":") == NULL ? 4 : 6));
 
     if ((sock = socket(version == 4 ? PF_INET : PF_INET6, SOCK_STREAM, 0)) < 0)
         return -1;
@@ -738,26 +648,14 @@ int open_tcp_socket(const struct arguments *args, const struct tcp_session *cur,
     struct sockaddr_in addr4;
     struct sockaddr_in6 addr6;
     if (redirect == NULL) {
-        if (*socks5_addr && socks5_port) {
-            if (version == 4) {
-                addr4.sin_family = AF_INET;
-                inet_pton(AF_INET, socks5_addr, &addr4.sin_addr);
-                addr4.sin_port = htons(socks5_port);
-            } else {
-                addr6.sin6_family = AF_INET6;
-                inet_pton(AF_INET6, socks5_addr, &addr6.sin6_addr);
-                addr6.sin6_port = htons(socks5_port);
-            }
+        if (version == 4) {
+            addr4.sin_family = AF_INET;
+            addr4.sin_addr.s_addr = (__be32) cur->daddr.ip4;
+            addr4.sin_port = cur->dest;
         } else {
-            if (version == 4) {
-                addr4.sin_family = AF_INET;
-                addr4.sin_addr.s_addr = (__be32) cur->daddr.ip4;
-                addr4.sin_port = cur->dest;
-            } else {
-                addr6.sin6_family = AF_INET6;
-                memcpy(&addr6.sin6_addr, &cur->daddr.ip6, 16);
-                addr6.sin6_port = cur->dest;
-            }
+            addr6.sin6_family = AF_INET6;
+            memcpy(&addr6.sin6_addr, &cur->daddr.ip6, 16);
+            addr6.sin6_port = cur->dest;
         }
     } else {
         if (version == 4) {
