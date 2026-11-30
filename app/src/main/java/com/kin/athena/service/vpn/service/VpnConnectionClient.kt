@@ -19,6 +19,7 @@ package com.kin.athena.service.vpn.service
 
 import android.content.Context
 import android.content.Intent
+import android.net.IpPrefix
 import android.net.Network
 import android.net.VpnService
 import android.os.Build
@@ -47,6 +48,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.net.InetAddress
 import javax.inject.Inject
 
 // The temporary foreground notification of a start while the VPN already runs: id 2 would replace the server's
@@ -236,6 +238,13 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
         // IPv6 disabled - filtering not implemented, would allow unfiltered traffic
         // addAddress(settings!!.ipv6, 128)
         addRoute(NetworkConstants.ALL_TRAFFIC, 0)  // Route IPv4 traffic only
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // An excluded route turns off Android's ingress isolation of the tun (ConnectivityService
+            // getVpnIsolationInterface). Athena is inside its own VPN, and on Android 13-16 an in-place update can leave
+            // its uid with an IIF_MATCH rule for the old tun that drops all its traffic until a reboot
+            // (PermissionMonitor.updateVpnUid, b/441491199). Without isolation that rule matches any interface.
+            excludeRoute(IpPrefix(InetAddress.getByName(NetworkConstants.ISOLATION_OFF_ROUTE), 32))
+        }
         // addRoute("::", 0)  // IPv6 routing disabled
         setMtu(NetworkConstants.MAX_PACKET_LEN)
         setBlocking(true)
@@ -274,6 +283,7 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
         }
         Logger.debug {
             "[Vpn] Builder: address=${settings?.ipv4}/32 dns=${NetworkConstants.VPN_DNS_ADDRESS} route=${NetworkConstants.ALL_TRAFFIC}/0 " +
+                "excluded=${if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) NetworkConstants.ISOLATION_OFF_ROUTE + "/32" else "none"} " +
                 "mtu=${NetworkConstants.MAX_PACKET_LEN} disallowed=${bypassApps + 1} ($bypassApps bypass apps)"
         }
     }
