@@ -47,6 +47,7 @@ import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.RuleDa
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.Configuration
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
 import com.kin.athena.service.utils.manager.NetworkSpeedManager
+import com.kin.athena.exitIfRestrictedBackup
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.runBlocking
 import javax.inject.Inject
@@ -64,6 +65,8 @@ class MainActivity : AppCompatActivity() {
     lateinit var billingProvider: BillingProvider
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // A full backup runs the process with the base Application: Hilt would crash in super.onCreate()
+        if (exitIfRestrictedBackup()) return
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
         billingProvider.setActivity(this)

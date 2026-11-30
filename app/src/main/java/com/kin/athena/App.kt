@@ -98,3 +98,16 @@ fun Service.exitIfRestrictedBackup(): Boolean {
     Process.killProcess(Process.myPid())
     return true
 }
+
+/**
+ * The same for an activity launched into that process, such as the user opening Athena while a restore at install
+ * runs: Hilt injects it in super.onCreate(), so call first in onCreate. finish() drops it, so the system does not
+ * start it again in a process that is still restricted; the user opens Athena again in a normal one.
+ */
+fun Activity.exitIfRestrictedBackup(): Boolean {
+    if (application is App) return false
+    Logger.warn("${javaClass.simpleName} created in a restricted backup process, exiting pid=${Process.myPid()}")
+    finish()
+    Process.killProcess(Process.myPid())
+    return true
+}
