@@ -43,6 +43,8 @@ object BlocklistParser {
     private const val IPV6_LOOPBACK = "::1"
     private const val NO_ROUTE = "0.0.0.0"
     private const val REGEX_CHARS = "^$[]()\\+?|"
+    // The character after '#' in the element hiding rules of browser lists: "##", "#@#", "#?#", "#$#", "#%#"
+    private const val COSMETIC_MARKERS = "#@?$%"
 
     /**
      * Parse a single line from a blocklist file
@@ -60,7 +62,7 @@ object BlocklistParser {
         }
 
         val trimmedLine = line.trim()
-        if (trimmedLine.isEmpty()) {
+        if (trimmedLine.isEmpty() || isCosmeticRule(trimmedLine)) {
             return null
         }
 
@@ -82,6 +84,20 @@ object BlocklistParser {
                 }
             }
         }
+    }
+
+    /**
+     * Browser lists such as EasyList have element hiding rules like "example.com##.ad" and "example.com#@#.ad". They hide
+     * parts of a page and never block a name, but cut at '#' as a comment they would block the whole site (and
+     * "www.google.*##.ad" every Google search domain). A hosts line has whitespace before its comment, these rules none.
+     */
+    private fun isCosmeticRule(line: String): Boolean {
+        for (i in 0 until line.length - 1) {
+            val c = line[i]
+            if (c == ' ' || c == '\t') return false
+            if (c == '#' && line[i + 1] in COSMETIC_MARKERS) return true
+        }
+        return false
     }
 
     /**
