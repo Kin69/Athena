@@ -294,7 +294,7 @@ suspend fun PackageManager.reconcileApplications(
     val known = kept ?: return emptyList<UidChange>().also {
         Logger.warn("Package list incomplete, applications not reconciled ($by)")
     }
-    return applicationUseCases.reconcileApplications.execute(known).fold(
+    return applicationUseCases.reconcileApplications.execute(known, askAgain = { keptPackageUids() }).fold(
         ifSuccess = { result ->
             Logger.debug {
                 "[Pkg] Reconciled in ${SystemClock.uptimeMillis() - startedAt} ms by=$by: " +

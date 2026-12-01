@@ -36,9 +36,11 @@ class ReconcileApplications @Inject constructor(
 ) {
     /**
      * [known]: package -> uid of every package Android still keeps for this user, including apps uninstalled with
-     * `pm uninstall -k` and archived apps, which keep their uid and their rules.
+     * `pm uninstall -k` and archived apps, which keep their uid and their rules. [askAgain] answers the same again: when
+     * more than [MASS_REMOVAL] rows would be deleted, only rows missing from both answers are, since Android can
+     * briefly answer with a partial list. Null: delete none.
      */
-    suspend fun execute(known: Map<String, Int>): Result<ReconcileResult, Error> {
+    suspend fun execute(known: Map<String, Int>, askAgain: suspend () -> Map<String, Int>? = { null }): Result<ReconcileResult, Error> {
         return try {
             if (known.isEmpty()) {
                 return Result.Failure(Error.ServerError("No installed packages, applications not reconciled"))
@@ -48,12 +50,19 @@ class ReconcileApplications @Inject constructor(
             val moved = rows.mapNotNull { row ->
                 known[row.packageID]?.takeIf { it != row.uid }?.let { UidChange(row.packageID, row.uid, it) }
             }.filter { packageRepository.moveUid(it.packageID, it.oldUid, it.newUid) > 0 }
-            val removed = rows.filter { it.packageID !in known }
+            val gone = rows.filter { it.packageID !in known }.let { gone ->
+                if (gone.size <= MASS_REMOVAL) gone else askAgain()?.let { again -> gone.filter { it.packageID !in again } }.orEmpty()
+            }
+            val removed = gone
                 .filter { packageRepository.deleteApplicationWithUid(it.packageID, it.uid) > 0 }
                 .map { it.packageID }
             Result.Success(ReconcileResult(moved, removed))
         } catch (e: Exception) {
             Result.Failure(Error.ServerError(e.message ?: "Error while reconciling applications"))
         }
+    }
+
+    private companion object {
+        const val MASS_REMOVAL = 30
     }
 }
