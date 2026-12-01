@@ -17,6 +17,8 @@
 
 package com.kin.athena.data.service
 
+import android.Manifest
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.SystemClock
@@ -29,7 +31,11 @@ import com.kin.athena.core.utils.extensions.usesGooglePlayServices
 import com.kin.athena.domain.model.Application
 import com.kin.athena.domain.model.Settings
 import com.kin.athena.domain.usecase.application.ApplicationUseCases
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -45,15 +51,25 @@ class PackageLoader(
     suspend fun loadPackages(settings: Settings): Result<Int, Error> = withContext(Dispatchers.IO) {
         try {
             val startedAt = SystemClock.uptimeMillis()
+            // Only decides which new apps are labelled first, so it is read while the list is
+            val launcherApps = async { launcherPackages() }
             // One list for both: the reconcile needs the kept packages, the rows only the installed ones
             val packages = packageManager.getInstalledApplications(PackageManager.MATCH_UNINSTALLED_PACKAGES)
+            val listedAt = SystemClock.uptimeMillis()
             // Before the list is shown: apps uninstalled or reinstalled while no receiver was listening
             packageManager.reconcileApplications(applicationUseCases, by = "list", kept = packages.packageUids())
             val installed = packages.filter { it.flags and ApplicationInfo.FLAG_INSTALLED != 0 }
             val shown = installed.filter { it.isShownBy(settings) }
 
             val stored = applicationUseCases.getExistingPackageIds.execute(shown.map { it.packageName }).toHashSet()
-            val newApplications = shown.filter { it.packageName !in stored }.map { it.toNewApplication(settings) }
+            val newApps = shown.filter { it.packageName !in stored }
+            val labelsAt = SystemClock.uptimeMillis()
+            val newApplications = if (newApps.isEmpty()) emptyList() else newApplications(newApps, settings, launcherApps.await())
+            launcherApps.cancel()
+            Logger.debug {
+                "[Pkg] Listed in ${listedAt - startedAt} ms, reconciled in ${labelsAt - listedAt} ms, " +
+                    "labelled ${newApplications.size} new apps in ${SystemClock.uptimeMillis() - labelsAt} ms"
+            }
             if (newApplications.isNotEmpty()) {
                 Logger.debug { "[Pkg] New apps (wifi=${settings.wiFiDefault} cell=${settings.cellularDefault}): ${newApplications.joinToString { "${it.packageID}/${it.uid}" }}" }
                 applicationUseCases.addApplications.execute(newApplications).fold(
@@ -106,15 +122,51 @@ class PackageLoader(
         )
     }
 
-    private fun ApplicationInfo.toNewApplication(settings: Settings): Application {
+    /**
+     * Rows for [apps], in the order of [apps] with the apps in [launcherApps] first. Labels that load the app's resources
+     * are looked up a few at a time in parallel; the INTERNET permission of all apps comes from one query.
+     */
+    private suspend fun newApplications(apps: List<ApplicationInfo>, settings: Settings, launcherApps: Set<String>): List<Application> = coroutineScope {
+        val internetHolders = internetHolders()
+        // Stable: within each group the apps keep the order Android listed them in
+        apps.sortedByDescending { it.packageName in launcherApps }.map { info ->
+            if (info.labelNeedsResources()) {
+                async(LABEL_DISPATCHER) { info.toNewApplication(settings, internetHolders) }
+            } else {
+                // The label is in the ApplicationInfo itself, or there is none and the package name is shown
+                CompletableDeferred(info.toNewApplication(settings, internetHolders))
+            }
+        }.awaitAll()
+    }
+
+    /** Packages with an icon in the launcher, the apps people look for first. Empty if Android does not answer. */
+    private fun launcherPackages(): Set<String> = try {
+        packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            .mapTo(HashSet()) { it.activityInfo.packageName }
+    } catch (e: Exception) {
+        Logger.debug { "[Pkg] Cannot list the launcher apps: ${e.message}" }
+        emptySet()
+    }
+
+    /** Every package granted INTERNET, in one query instead of one check per app. Null if Android does not answer. */
+    private fun internetHolders(): Set<String>? = try {
+        packageManager.getPackagesHoldingPermissions(arrayOf(Manifest.permission.INTERNET), PackageManager.MATCH_UNINSTALLED_PACKAGES)
+            .mapTo(HashSet()) { it.packageName }
+    } catch (e: Exception) {
+        Logger.debug { "[Pkg] Cannot list the apps with INTERNET: ${e.message}" }
+        null
+    }
+
+    private fun ApplicationInfo.toNewApplication(settings: Settings, internetHolders: Set<String>?): Application {
         val displayName = try {
             packageManager.getApplicationLabel(this).toString()
         } catch (e: Exception) {
             Logger.debug { "[Pkg] No label for $packageName: ${e.message}" }
             packageName
         }
-        val requiresNetwork = try {
-            packageManager.checkPermission(android.Manifest.permission.INTERNET, packageName) == PackageManager.PERMISSION_GRANTED
+        // A holder is granted INTERNET by the same check; the others are checked one by one, in case the query left one out
+        val requiresNetwork = packageName in internetHolders.orEmpty() || try {
+            packageManager.checkPermission(Manifest.permission.INTERNET, packageName) == PackageManager.PERMISSION_GRANTED
         } catch (e: Exception) {
             Logger.debug { "[Pkg] Cannot check INTERNET for $packageName: ${e.message}" }
             true // Default to true for safety
@@ -132,6 +184,12 @@ class PackageLoader(
         )
         return application.copy(usesGooglePlayServices = application.usesGooglePlayServices())
     }
+
+    private companion object {
+        // Each label lookup loads the app's resources from storage. A few in parallel are much faster than one at a
+        // time; more only compete for storage and for the CPU the UI needs
+        val LABEL_DISPATCHER = Dispatchers.IO.limitedParallelism(if (Runtime.getRuntime().availableProcessors() <= 4) 2 else 3)
+    }
 }
 
 // Athena itself is never listed; system and disabled apps only when the filters show them
@@ -142,3 +200,6 @@ private fun ApplicationInfo.isShownBy(settings: Settings): Boolean =
 
 // getApplicationLabel falls back to the package name when an app has neither
 private fun ApplicationInfo.hasOwnLabel() = labelRes != 0 || nonLocalizedLabel != null
+
+// getApplicationLabel returns nonLocalizedLabel as it is; only a label resource has to be loaded from the app
+private fun ApplicationInfo.labelNeedsResources() = labelRes != 0 && nonLocalizedLabel == null
