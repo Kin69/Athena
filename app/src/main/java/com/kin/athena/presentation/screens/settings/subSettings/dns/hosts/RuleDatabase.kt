@@ -376,7 +376,6 @@ class RuleDatabase {
             "[Blocklist] Domain rules loaded in ${System.currentTimeMillis() - startedAt} ms " +
                 "(sort ${System.currentTimeMillis() - parsedAt} ms) hashBytes=${8L * (exact.size + withSubdomains.size + allowed)}"
         }
-        Runtime.getRuntime().gc()
         return null
     }
 
