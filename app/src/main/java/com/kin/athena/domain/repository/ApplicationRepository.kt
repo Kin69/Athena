@@ -39,7 +39,7 @@ interface ApplicationRepository {
 
     suspend fun isPackageIdExists(packageId: String): Boolean
     
-    suspend fun getExistingPackageIds(packageIds: List<String>): List<String>
+    suspend fun getAllPackageIds(): List<String>
     
     suspend fun getFilteredApplications(
         showSystemPackages: Boolean,

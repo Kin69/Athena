@@ -54,8 +54,8 @@ interface ApplicationDao {
     @Query("SELECT EXISTS(SELECT 1 FROM applications WHERE package_id = :packageId)")
     suspend fun isPackageIdExists(packageId: String): Boolean
 
-    @Query("SELECT package_id FROM applications WHERE package_id IN (:packageIds)")
-    suspend fun getExistingPackageIds(packageIds: List<String>): List<String>
+    @Query("SELECT package_id FROM applications")
+    suspend fun getAllPackageIds(): List<String>
 
     @Query("""
         SELECT * FROM applications

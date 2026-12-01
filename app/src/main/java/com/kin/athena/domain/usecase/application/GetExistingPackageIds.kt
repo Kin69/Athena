@@ -26,6 +26,8 @@ class GetExistingPackageIds @Inject constructor(
     private val applicationRepository: ApplicationRepository
 ) {
     suspend fun execute(packageIds: List<String>): List<String> {
-        return applicationRepository.getExistingPackageIds(packageIds)
+        // Not an IN list: SQLite before 3.32 (Android 11 and older) takes at most 999 parameters
+        val stored = applicationRepository.getAllPackageIds().toHashSet()
+        return packageIds.filter { it in stored }
     }
 }

@@ -60,8 +60,8 @@ class ApplicationRepositoryImpl @Inject constructor(
         return provider.applicationDao().isPackageIdExists(packageId)
     }
 
-    override suspend fun getExistingPackageIds(packageIds: List<String>): List<String> {
-        return provider.applicationDao().getExistingPackageIds(packageIds)
+    override suspend fun getAllPackageIds(): List<String> {
+        return provider.applicationDao().getAllPackageIds()
     }
 
     override suspend fun getFilteredApplications(
