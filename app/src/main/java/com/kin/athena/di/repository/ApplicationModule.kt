@@ -37,6 +37,7 @@ import com.kin.athena.domain.usecase.application.SetNetworkAccess
 import com.kin.athena.domain.usecase.application.UpdateApplication
 import com.kin.athena.domain.usecase.application.UpdateApplicationAccess
 import com.kin.athena.domain.usecase.application.UpdatePinnedStatus
+import com.kin.athena.domain.usecase.application.UpdateScannedInfo
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -78,7 +79,8 @@ object ApplicationModule {
             updateApplicationAccess = UpdateApplicationAccess(repository),
             handlePackageChange = HandlePackageChange(repository),
             reconcileApplications = ReconcileApplications(repository),
-            setNetworkAccess = SetNetworkAccess(repository)
+            setNetworkAccess = SetNetworkAccess(repository),
+            updateScannedInfo = UpdateScannedInfo(repository)
         )
     }
 }

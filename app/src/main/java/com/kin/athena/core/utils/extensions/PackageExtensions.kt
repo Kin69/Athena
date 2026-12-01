@@ -269,20 +269,29 @@ fun PackageManager.keptPackageUids(): Map<String, Int>? = packageUids(PackageMan
 
 private fun PackageManager.packageUids(flags: Int): Map<String, Int>? {
     return try {
-        getInstalledApplications(flags).associate { it.packageName to it.uid }.takeIf { BuildConfig.APPLICATION_ID in it }
+        getInstalledApplications(flags).packageUids()
     } catch (e: Exception) {
         Logger.error("Failed to read the installed packages: ${e.message}", e)
         null
     }
 }
 
+/** Package -> uid of [this] list, null if it looks incomplete (it lacks Athena itself). */
+fun List<ApplicationInfo>.packageUids(): Map<String, Int>? =
+    associate { it.packageName to it.uid }.takeIf { BuildConfig.APPLICATION_ID in it }
+
 /**
  * Brings the rows in line with the packages Android has now, see [com.kin.athena.domain.usecase.application.ReconcileApplications].
- * [by] names the caller, for the log. Returns the uids that changed.
+ * [by] names the caller, for the log. [kept] is the answer of [keptPackageUids] when the caller already has it.
+ * Returns the uids that changed.
  */
-suspend fun PackageManager.reconcileApplications(applicationUseCases: ApplicationUseCases, by: String): List<UidChange> {
+suspend fun PackageManager.reconcileApplications(
+    applicationUseCases: ApplicationUseCases,
+    by: String,
+    kept: Map<String, Int>? = keptPackageUids()
+): List<UidChange> {
     val startedAt = SystemClock.uptimeMillis()
-    val known = keptPackageUids() ?: return emptyList<UidChange>().also {
+    val known = kept ?: return emptyList<UidChange>().also {
         Logger.warn("Package list incomplete, applications not reconciled ($by)")
     }
     return applicationUseCases.reconcileApplications.execute(known).fold(

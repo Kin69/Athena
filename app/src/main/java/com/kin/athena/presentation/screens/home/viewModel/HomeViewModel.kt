@@ -531,7 +531,7 @@ class HomeViewModel @Inject constructor(
     }
 
     private suspend fun loadPackages(settingsViewModel: SettingsViewModel) {
-        PackageLoader(settingsViewModel, context.packageManager, applicationUseCases).loadPackages()
+        PackageLoader(context.packageManager, applicationUseCases).loadPackages(settingsViewModel.settings.value)
     }
 
     private fun createAppChangeCallback(settingsViewModel: SettingsViewModel) = object : AppChangeCallback {

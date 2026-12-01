@@ -64,6 +64,10 @@ class ApplicationRepositoryImpl @Inject constructor(
         return provider.applicationDao().getAllPackageIds()
     }
 
+    override suspend fun updateScannedInfo(applications: List<Application>) {
+        provider.applicationDao().updateScannedInfo(applications)
+    }
+
     override suspend fun getFilteredApplications(
         showSystemPackages: Boolean,
         showOfflinePackages: Boolean,

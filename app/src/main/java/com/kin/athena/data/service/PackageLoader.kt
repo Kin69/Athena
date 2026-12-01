@@ -19,204 +19,126 @@ package com.kin.athena.data.service
 
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import com.kin.athena.core.utils.Error
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.Result
+import com.kin.athena.core.utils.extensions.packageUids
 import com.kin.athena.core.utils.extensions.reconcileApplications
 import com.kin.athena.core.utils.extensions.usesGooglePlayServices
 import com.kin.athena.domain.model.Application
+import com.kin.athena.domain.model.Settings
 import com.kin.athena.domain.usecase.application.ApplicationUseCases
-import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.cancellation.CancellationException
 
 class PackageLoader(
-    val settingsViewModel: SettingsViewModel,
     private val packageManager: PackageManager,
     private val applicationUseCases: ApplicationUseCases
 ) {
 
-    suspend fun loadPackages(): Result<Unit, Error> = withContext(Dispatchers.IO) {
-        return@withContext try {
-            Logger.info("PackageLoader: loadPackages() called")
+    /**
+     * Brings the stored rows in line with the installed apps: follows changed uids, adds a row for every app [settings]
+     * shows that has none yet, and fixes missing labels and Google Play services flags. Returns the number of rows added.
+     */
+    suspend fun loadPackages(settings: Settings): Result<Int, Error> = withContext(Dispatchers.IO) {
+        try {
+            val startedAt = SystemClock.uptimeMillis()
+            // One list for both: the reconcile needs the kept packages, the rows only the installed ones
+            val packages = packageManager.getInstalledApplications(PackageManager.MATCH_UNINSTALLED_PACKAGES)
             // Before the list is shown: apps uninstalled or reinstalled while no receiver was listening
-            packageManager.reconcileApplications(applicationUseCases, by = "list")
-            val allApps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+            packageManager.reconcileApplications(applicationUseCases, by = "list", kept = packages.packageUids())
+            val installed = packages.filter { it.flags and ApplicationInfo.FLAG_INSTALLED != 0 }
+            val shown = installed.filter { it.isShownBy(settings) }
 
-            val showSystemPackages = settingsViewModel.settings.value.showSystemPackages
-            val showOfflinePackages = settingsViewModel.settings.value.showOfflinePackages
-            val wifiDefault = settingsViewModel.settings.value.wiFiDefault
-            val cellularDefault = settingsViewModel.settings.value.cellularDefault
-            Logger.info("PackageLoader: Settings - showSystem=$showSystemPackages, showOffline=$showOfflinePackages, wifiDefault=$wifiDefault, cellularDefault=$cellularDefault")
-            
-            val filteredApps = allApps.filter { appInfo ->
-                if (appInfo.packageName == "com.kin.athena") {
-                    return@filter false
-                }
-                
-                val isSystemApp = appInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0
-                
-                if (isSystemApp && !showSystemPackages) {
-                    return@filter false
-                }
-                
-                if (!appInfo.enabled && !showOfflinePackages) {
-                    return@filter false
-                }
-                
-                true
-            }
-            
-            Logger.info("PackageLoader: Found ${allApps.size} total apps, filtered to ${filteredApps.size} apps (removed ${allApps.size - filteredApps.size} apps)")
-            
-            // Get all existing package IDs in one batch query
-            val allPackageIds = filteredApps.map { it.packageName }
-            val existingPackageIds = applicationUseCases.getExistingPackageIds.execute(allPackageIds)
-            val existingPackageSet = existingPackageIds.toSet()
-            
-            // Create list of new applications to insert with proper display names
-            val newApplications = filteredApps.mapNotNull { appInfo ->
-                if (appInfo.packageName !in existingPackageSet) {
-                    val isSystemApp = appInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0
-                    
-                    // Get display name efficiently
-                    val displayName = try {
-                        packageManager.getApplicationLabel(appInfo).toString()
-                    } catch (e: Exception) {
-                        Logger.debug { "[Pkg] No label for ${appInfo.packageName}: ${e.message}" }
-                        appInfo.packageName
-                    }
-                    
-                    // Check network permissions efficiently
-                    val requiresNetwork = try {
-                        packageManager.checkPermission(
-                            android.Manifest.permission.INTERNET,
-                            appInfo.packageName
-                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                    } catch (e: Exception) {
-                        Logger.debug { "[Pkg] Cannot check INTERNET for ${appInfo.packageName}: ${e.message}" }
-                        true // Default to true for safety
-                    }
-                    
-                    val tempApp = Application(
-                        packageID = appInfo.packageName,
-                        uid = appInfo.uid,
-                        systemApp = isSystemApp,
-                        usesGooglePlayServices = false,
-                        internetAccess = wifiDefault,
-                        cellularAccess = cellularDefault,
-                        displayName = displayName,
-                        lastUpdated = System.currentTimeMillis(),
-                        requiresNetwork = requiresNetwork
-                    )
-                    
-                    tempApp.copy(usesGooglePlayServices = tempApp.usesGooglePlayServices())
-                } else null
-            }
-            
-            // Batch insert all new applications
+            val stored = applicationUseCases.getExistingPackageIds.execute(shown.map { it.packageName }).toHashSet()
+            val newApplications = shown.filter { it.packageName !in stored }.map { it.toNewApplication(settings) }
             if (newApplications.isNotEmpty()) {
-                Logger.info("PackageLoader: Inserting ${newApplications.size} new applications")
-                Logger.debug { "[Pkg] New apps (wifi=$wifiDefault cell=$cellularDefault): ${newApplications.joinToString { "${it.packageID}/${it.uid}" }}" }
-                applicationUseCases.addApplications.execute(newApplications)
-            } else {
-                Logger.info("PackageLoader: No new applications to insert")
+                Logger.debug { "[Pkg] New apps (wifi=${settings.wiFiDefault} cell=${settings.cellularDefault}): ${newApplications.joinToString { "${it.packageID}/${it.uid}" }}" }
+                applicationUseCases.addApplications.execute(newApplications).fold(
+                    ifSuccess = {},
+                    ifFailure = { Logger.error("Failed to add ${newApplications.size} applications: ${it.message}") }
+                )
             }
-            
-            // Update display names for existing apps that have empty display names
-            updateEmptyDisplayNames()
-            
-            // Update GMS status for existing apps
-            updateGmsStatus()
-            
-            Result.Success(Unit)
+
+            // One read for the label and Google Play services passes, one transaction for what they fix
+            applicationUseCases.getApplications.execute().fold(
+                ifSuccess = { rows -> saveCorrections(rows, installed.associateBy { it.packageName }) },
+                ifFailure = { Logger.error("Failed to read applications after the scan: ${it.message}") }
+            )
+            Logger.debug {
+                "[Pkg] Scanned ${packages.size} packages in ${SystemClock.uptimeMillis() - startedAt} ms: " +
+                    "installed=${installed.size} shown=${shown.size} added=${newApplications.size}"
+            }
+            Result.Success(newApplications.size)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Logger.error("Error while loading packages: ${e.message}")
+            Logger.error("Error while loading packages: ${e.message}", e)
             Result.Failure(Error.ServerError(e.message ?: "Error while loading packages"))
         }
     }
-    
-    private suspend fun updateEmptyDisplayNames() {
-        try {
-            // Get all apps with empty display names
-            val allAppsResult = applicationUseCases.getApplications.execute()
-            allAppsResult.fold(
-                ifSuccess = { allApps ->
-                    val appsToUpdate = allApps.filter { it.displayName.isEmpty() || it.displayName == it.packageID }
 
-                    if (appsToUpdate.isNotEmpty()) {
-                        Logger.info("PackageLoader: Updating display names for ${appsToUpdate.size} applications")
-
-                        appsToUpdate.forEach { app ->
-                            try {
-                                val appInfo = packageManager.getApplicationInfo(app.packageID, 0)
-                                val displayName = packageManager.getApplicationLabel(appInfo).toString()
-
-                                // Get fresh app data from database to avoid overwriting recent changes
-                                val freshApp = applicationUseCases.getApplication.execute(app.packageID)
-                                freshApp.fold(
-                                    ifSuccess = { currentApp ->
-                                        applicationUseCases.updateApplication.execute(
-                                            currentApp.copy(displayName = displayName)
-                                        )
-                                    }
-                                )
-                            } catch (e: Exception) {
-                                Logger.error("Failed to get display name for ${app.packageID}: ${e.message}")
-                            }
-                        }
-
-                        Logger.info("PackageLoader: Updated ${appsToUpdate.size} display names")
-                    }
-                },
-                ifFailure = { error ->
-                    Logger.error("Error getting all applications: ${error.message}")
+    /**
+     * Saves the label of rows that have none, looked up only for apps with a label of their own (the others are shown
+     * by package name for good), and the Google Play services flag where it is wrong.
+     */
+    private suspend fun saveCorrections(rows: List<Application>, installed: Map<String, ApplicationInfo>) {
+        val corrected = rows.mapNotNull { row ->
+            val info = installed[row.packageID]
+            val label = if ((row.displayName.isEmpty() || row.displayName == row.packageID) && info?.hasOwnLabel() == true) {
+                try {
+                    packageManager.getApplicationLabel(info).toString().takeIf { it.isNotEmpty() && it != row.displayName }
+                } catch (e: Exception) {
+                    Logger.debug { "[Pkg] No label for ${row.packageID}: ${e.message}" }
+                    null
                 }
-            )
-        } catch (e: Exception) {
-            Logger.error("Error updating display names: ${e.message}")
+            } else null
+            val usesGooglePlayServices = row.usesGooglePlayServices()
+            if (label == null && usesGooglePlayServices == row.usesGooglePlayServices) return@mapNotNull null
+            row.copy(displayName = label ?: row.displayName, usesGooglePlayServices = usesGooglePlayServices)
         }
+        if (corrected.isEmpty()) return
+        applicationUseCases.updateScannedInfo.execute(corrected).fold(
+            ifSuccess = { Logger.debug { "[Pkg] Corrected ${corrected.size} rows: ${corrected.joinToString { "${it.packageID}=${it.displayName}" }}" } },
+            ifFailure = { Logger.error("Failed to save the labels of ${corrected.size} applications: ${it.message}") }
+        )
     }
-    
-    private suspend fun updateGmsStatus() {
-        try {
-            val allAppsResult = applicationUseCases.getApplications.execute()
-            allAppsResult.fold(
-                ifSuccess = { allApps ->
-                    val appsToUpdate = allApps.filter { app ->
-                        val expectedGmsStatus = app.usesGooglePlayServices()
-                        app.usesGooglePlayServices != expectedGmsStatus
-                    }
 
-                    if (appsToUpdate.isNotEmpty()) {
-                        Logger.info("PackageLoader: Updating GMS status for ${appsToUpdate.size} applications")
-
-                        appsToUpdate.forEach { app ->
-                            try {
-                                val correctedGmsStatus = app.usesGooglePlayServices()
-                                // Fresh row, as for the display names: the list above can be older than a toggle
-                                applicationUseCases.getApplication.execute(app.packageID).fold(
-                                    ifSuccess = { currentApp ->
-                                        applicationUseCases.updateApplication.execute(
-                                            currentApp.copy(usesGooglePlayServices = correctedGmsStatus)
-                                        )
-                                    },
-                                    ifFailure = { Logger.debug { "[Pkg] ${app.packageID} gone before its GMS flag was saved" } }
-                                )
-                            } catch (e: Exception) {
-                                Logger.error("Failed to update GMS status for ${app.packageID}: ${e.message}")
-                            }
-                        }
-
-                        Logger.info("PackageLoader: Updated GMS status for ${appsToUpdate.size} applications")
-                    }
-                },
-                ifFailure = { error ->
-                    Logger.error("Error getting all applications for GMS update: ${error.message}")
-                }
-            )
+    private fun ApplicationInfo.toNewApplication(settings: Settings): Application {
+        val displayName = try {
+            packageManager.getApplicationLabel(this).toString()
         } catch (e: Exception) {
-            Logger.error("Error updating GMS status: ${e.message}")
+            Logger.debug { "[Pkg] No label for $packageName: ${e.message}" }
+            packageName
         }
+        val requiresNetwork = try {
+            packageManager.checkPermission(android.Manifest.permission.INTERNET, packageName) == PackageManager.PERMISSION_GRANTED
+        } catch (e: Exception) {
+            Logger.debug { "[Pkg] Cannot check INTERNET for $packageName: ${e.message}" }
+            true // Default to true for safety
+        }
+        val application = Application(
+            packageID = packageName,
+            uid = uid,
+            systemApp = flags and ApplicationInfo.FLAG_SYSTEM != 0,
+            usesGooglePlayServices = false,
+            internetAccess = settings.wiFiDefault,
+            cellularAccess = settings.cellularDefault,
+            displayName = displayName,
+            lastUpdated = System.currentTimeMillis(),
+            requiresNetwork = requiresNetwork
+        )
+        return application.copy(usesGooglePlayServices = application.usesGooglePlayServices())
     }
 }
+
+// Athena itself is never listed; system and disabled apps only when the filters show them
+private fun ApplicationInfo.isShownBy(settings: Settings): Boolean =
+    packageName != "com.kin.athena" &&
+        (settings.showSystemPackages || flags and ApplicationInfo.FLAG_SYSTEM == 0) &&
+        (settings.showOfflinePackages || enabled)
+
+// getApplicationLabel falls back to the package name when an app has neither
+private fun ApplicationInfo.hasOwnLabel() = labelRes != 0 || nonLocalizedLabel != null

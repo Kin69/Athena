@@ -22,6 +22,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.kin.athena.core.utils.constants.AppConstants
 import com.kin.athena.domain.model.Application
@@ -111,6 +112,15 @@ interface ApplicationDao {
 
     @Query("UPDATE applications SET display_name = :displayName, requires_network = :requiresNetwork WHERE package_id = :packageId")
     suspend fun updatePackageInfo(packageId: String, displayName: String, requiresNetwork: Boolean)
+
+    @Query("UPDATE applications SET display_name = :displayName, requires_network = :requiresNetwork, uses_google_play_services = :usesGooglePlayServices WHERE package_id = :packageId")
+    suspend fun updateScannedInfo(packageId: String, displayName: String, requiresNetwork: Boolean, usesGooglePlayServices: Boolean)
+
+    /** Writes what the package scan corrected, in one transaction. Never the access, pin or VPN bypass the user set. */
+    @Transaction
+    suspend fun updateScannedInfo(applications: List<Application>) {
+        applications.forEach { updateScannedInfo(it.packageID, it.displayName, it.requiresNetwork, it.usesGooglePlayServices) }
+    }
 
     @Query("DELETE FROM applications WHERE package_id = :packageId")
     suspend fun deleteByID(packageId: String)
