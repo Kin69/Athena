@@ -199,6 +199,9 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.core.splashscreen)
 
+    // Installs the baseline profiles in the APK on every install source, not only Play
+    implementation(libs.androidx.profileinstaller)
+
     // AndroidX
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.core.ktx)

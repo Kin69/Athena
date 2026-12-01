@@ -28,6 +28,7 @@ appcompat = "1.8.0"
 workRuntimeKtx = "2.12.0"
 hiltCommon = "1.4.0"
 m3color = "2026.1"
+profileinstaller = "1.4.1"
 
 [libraries]
 # DataStore
@@ -68,6 +69,9 @@ shizuku-api = { module = "dev.rikka.shizuku:api", version.ref = "shizuku-api" }
 shizuku-provider = { module = "dev.rikka.shizuku:provider", version.ref = "shizuku-provider" }
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "workRuntimeKtx" }
 androidx-hilt-common = { group = "androidx.hilt", name = "hilt-common", version.ref = "hiltCommon" }
+
+# Baseline profile
+androidx-profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }
 
 # AGP 9 bundles an older Kotlin Gradle plugin; this classpath entry raises it.
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
