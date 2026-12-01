@@ -17,6 +17,7 @@
 
 package com.kin.athena.service.utils.notifications
 
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.Service
@@ -39,6 +40,7 @@ import android.widget.RemoteViews
 import java.util.Locale
 import androidx.core.app.NotificationCompat
 import com.kin.athena.R
+import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.NotificationUtils
 import com.kin.athena.core.utils.NumberFormatter
 import java.util.LinkedList
@@ -59,6 +61,7 @@ class NetworkSpeedMonitorService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var updateRunnable: Runnable? = null
     private var notificationManager: NotificationManager? = null
+    private var foregroundDenied = false
     
     private var lastRxBytes = 0L
     private var lastTxBytes = 0L
@@ -81,6 +84,21 @@ class NetworkSpeedMonitorService : Service() {
         
         initializeTrafficStats()
 
+        // Android 12+ may refuse when a sticky restart happens while the app is in the background
+        try {
+            startForegroundCompat()
+        } catch (e: Exception) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || e !is ForegroundServiceStartNotAllowedException) throw e
+            Logger.warn("NetworkSpeedMonitorService not allowed to start in foreground, stopping: ${e.message}")
+            foregroundDenied = true
+            stopSelf()
+            return
+        }
+
+        startMonitoring()
+    }
+
+    private fun startForegroundCompat() {
         // Start foreground with proper service type for Android 14+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
@@ -91,13 +109,14 @@ class NetworkSpeedMonitorService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, createNotification(0f, 0f))
         }
-
-        startMonitoring()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Not sticky after a refused start, so the system does not restart it into the same refusal
+        if (foregroundDenied) return START_NOT_STICKY
+
         when (intent?.action) {
             ACTION_START -> {
                 // Service is already started in onCreate
