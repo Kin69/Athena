@@ -21,6 +21,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.SystemClock
 import com.kin.athena.core.utils.Error
 import com.kin.athena.core.logging.Logger
@@ -224,8 +225,15 @@ class PackageLoader(
         const val ADD_BATCH_SIZE = 15
 
         // Each label lookup loads the app's resources from storage. A few in parallel are much faster than one at a
-        // time; more only compete for storage and for the CPU the UI needs
-        val LABEL_DISPATCHER = Dispatchers.IO.limitedParallelism(if (Runtime.getRuntime().availableProcessors() <= 4) 2 else 3)
+        // time; more only compete for storage and for the CPU the UI needs. On Android 11 and older, resource loading
+        // holds a lock the main thread needs as well, so lookups in parallel there can stall the UI: one at a time
+        val LABEL_DISPATCHER = Dispatchers.IO.limitedParallelism(
+            when {
+                Build.VERSION.SDK_INT <= Build.VERSION_CODES.R -> 1
+                Runtime.getRuntime().availableProcessors() <= 4 -> 2
+                else -> 3
+            }
+        )
     }
 }
 

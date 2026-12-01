@@ -18,6 +18,7 @@
 package com.kin.athena.data.service
 
 import android.content.Context
+import android.os.Build
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.Error
 import com.kin.athena.core.utils.Result
@@ -71,8 +72,12 @@ class PackageScanner(
     /**
      * Starts the first scan when nothing is stored yet (first start, or data cleared), so it runs while the splash
      * screen and the first-start help are shown. Returns at once; later starts show the stored list and scan from it.
+     * Android 12 and newer only.
      */
     fun startIfEmpty() {
+        // On Android 11 and older, loading other apps' labels holds a lock the starting activity needs too; there the
+        // scan starts with the list, after the first frame
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.R) return
         scope.launch(Dispatchers.IO) {
             val stored = applicationUseCases.getFilteredApplications.execute(
                 showSystemPackages = true, showOfflinePackages = true, searchQuery = "", limit = 1
