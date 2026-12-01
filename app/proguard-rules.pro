@@ -27,14 +27,10 @@
 # Suppress kotlinx-serialization R8 warnings
 -dontwarn kotlinx.serialization.**
 
-# Keep license verification classes (prevent R8 from breaking premium code verification)
--keep class com.kin.athena.data.remote.LicenseResponse { *; }
--keep class com.kin.athena.data.remote.LicenseData { *; }
--keep class com.kin.athena.data.remote.ActivationData { *; }
--keep class com.kin.athena.data.remote.LicenseApi { *; }
--keep class com.kin.athena.data.remote.LicenseRepository { *; }
--keep class com.kin.athena.data.remote.LicenseRepositoryImpl { *; }
--keep class com.kin.athena.data.remote.VerifyLicenseUseCase { *; }
+# Gson fills the license response by field name. Retrofit's own rules cover LicenseApi.
+-keep class com.kin.athena.data.remote.LicenseResponse { <fields>; <init>(...); }
+-keep class com.kin.athena.data.remote.LicenseData { <fields>; <init>(...); }
+-keep class com.kin.athena.data.remote.ActivationData { <fields>; <init>(...); }
 
 # SettingsRepositoryImpl stores each Settings field under the field's name, read by reflection
 -keepclassmembers class com.kin.athena.domain.model.Settings {
