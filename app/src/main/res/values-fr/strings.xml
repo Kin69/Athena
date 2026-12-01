@@ -127,7 +127,6 @@
     <string name="home_preparing_commands">Préparation des commandes du pare-feu…</string>
     <string name="home_executing_commands">Exécution des commandes…</string>
     <string name="home_rules_applied">Règles du pare-feu appliquées avec succès</string>
-    <string name="home_apps_loading">Chargement des applications</string>
     <string name="home_gms_warning">Les messages entrants sont reçus par Google Play Services et ne peuvent pas être bloqués en bloquant cette application</string>
     <string name="permissions_request">Demande d\'autorisations</string>
     <string name="permissions_request_desc">Accorder les autorisations requises</string>

@@ -23,14 +23,16 @@ sealed class ApplicationListState {
     /** Before the stored list has been read: one database read after start, behind the splash screen. */
     object Loading : ApplicationListState()
 
-    /** Nothing stored yet (first start, or data cleared) and the first package scan is running. */
+    /** Nothing stored yet (first start, or data cleared), or not all rows the list shows: the first scan is running. */
     object FirstScan : ApplicationListState()
 
     data class Success(
         val applications: List<Application>,
         val totalCount: Int,
         /** A package scan is running and may still add, remove or rename rows. */
-        val isRefreshing: Boolean = false
+        val isRefreshing: Boolean = false,
+        /** The first scan is still adding rows to a list that was empty, see PackageScanner.fillingEmptyList. */
+        val isFirstFill: Boolean = false
     ) : ApplicationListState()
 
     /** Nothing to show: the stored list cannot be read and the scan did not fix it. */

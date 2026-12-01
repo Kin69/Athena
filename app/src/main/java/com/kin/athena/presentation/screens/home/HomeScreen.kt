@@ -113,9 +113,15 @@ import com.kin.athena.presentation.screens.home.components.BottomMenu
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
 import com.kin.athena.presentation.screens.home.components.SearchBar
 import com.kin.athena.presentation.screens.home.viewModel.HomeViewModel
-import com.kin.athena.presentation.screens.home.components.ApplicationListSkeleton
 import com.kin.athena.presentation.screens.home.viewModel.ApplicationListState
 import android.graphics.drawable.Drawable
+import android.os.SystemClock
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import com.kin.athena.presentation.screens.settings.components.IconType
 import com.kin.athena.presentation.screens.settings.components.SettingDialog
 import com.kin.athena.presentation.screens.settings.components.SettingType
@@ -358,7 +364,9 @@ fun HomeScreen(
     }
 
     // Onboarding overlay for first-time users - show regardless of firewall status
-    if (settingsViewModel.settings.value.isFirstTimeRunning) {
+    val showOnboarding = settingsViewModel.settings.value.isFirstTimeRunning
+    LaunchedEffect(showOnboarding) { homeViewModel.setListCovered(showOnboarding) }
+    if (showOnboarding) {
         OnboardingOverlay(
             targetIconPosition = securityIconPosition,
             onDismiss = {
@@ -386,41 +394,12 @@ private fun HomeScreenContent(
     val applicationState = homeViewModel.applicationState.value
     val searchQuery = homeViewModel.searchQuery.value
 
-    // Track animation state for search changes only
-    var animationKey by remember { mutableStateOf(0) }
-    var previousSearchQuery by remember { mutableStateOf(searchQuery) }
-    var previousAppList by remember { mutableStateOf<List<String>>(emptyList()) }
-    var isFirstLoad by remember { mutableStateOf(true) }
-
-    // Animate on search changes and initial load only
-    LaunchedEffect(applicationState) {
-        if (applicationState is ApplicationListState.Success) {
-            val currentAppList = applicationState.applications.map { it.packageID }
-
-            if (isFirstLoad) {
-                isFirstLoad = false
-                animationKey++
-                previousAppList = currentAppList
-            } else if (searchQuery != previousSearchQuery) {
-                // Search query changed - animate
-                if (currentAppList != previousAppList) {
-                    previousSearchQuery = searchQuery
-                    previousAppList = currentAppList
-                    animationKey++
-                }
-            } else if (currentAppList != previousAppList) {
-                // List structure changed but not search - don't animate to prevent scroll interference
-                previousAppList = currentAppList
-            }
-        }
-    }
-
     when (applicationState) {
         // Only until the stored list is read, behind the splash screen
         is ApplicationListState.Loading -> Unit
 
-        // First start: nothing stored yet, the first scan is running
-        is ApplicationListState.FirstScan -> ApplicationListSkeleton()
+        // First start: the app bar only, until the first scan has the rows of the list
+        is ApplicationListState.FirstScan -> Unit
 
         is ApplicationListState.Error -> {
             Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -432,25 +411,61 @@ private fun HomeScreenContent(
         }
 
         is ApplicationListState.Success -> {
-            ProfessionalApplicationList(
-                applications = applicationState.applications,
-                viewModel = homeViewModel,
-                settingsViewModel = settingsViewModel,
-                onApplicationClicked = onApplicationClicked,
-                animationKey = animationKey
-            )
+            if (applicationState.applications.isEmpty() && searchQuery.isEmpty() && !applicationState.isRefreshing) {
+                // Never an empty area without a word: the filters hide every app
+                Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                    MaterialText(
+                        title = stringResource(id = R.string.home_apps_none_shown),
+                        center = true
+                    )
+                }
+            } else {
+                ProfessionalApplicationList(
+                    applications = applicationState.applications,
+                    isFirstFill = applicationState.isFirstFill,
+                    viewModel = homeViewModel,
+                    settingsViewModel = settingsViewModel,
+                    onApplicationClicked = onApplicationClicked
+                )
+            }
         }
     }
 }
+
+/** Whether a finger is on the list, and when the last one left it. Main thread only. */
+@Stable
+private class ListTouch {
+    var pressed by mutableStateOf(false)
+    var releasedAt = 0L
+}
+
+/** Records in [touch] when fingers go down on and leave this element, without consuming anything. */
+private fun Modifier.trackTouches(touch: ListTouch): Modifier = pointerInput(touch) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        touch.pressed = true
+        try {
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+            } while (event.changes.any { it.pressed })
+        } finally {
+            touch.pressed = false
+            touch.releasedAt = SystemClock.uptimeMillis()
+        }
+    }
+}
+
+private fun List<Application>.sameRowsAs(other: List<Application>): Boolean =
+    size == other.size && indices.all { this[it].packageID == other[it].packageID }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ProfessionalApplicationList(
     applications: List<Application>,
+    isFirstFill: Boolean,
     viewModel: HomeViewModel,
     settingsViewModel: SettingsViewModel,
-    onApplicationClicked: (String) -> Unit,
-    animationKey: Int = 0
+    onApplicationClicked: (String) -> Unit
 ) {
     val lazyListState = rememberLazyListState(
         initialFirstVisibleItemIndex = viewModel.savedScrollIndex.value,
@@ -466,123 +481,116 @@ private fun ProfessionalApplicationList(
         }
     }
 
-    // Track visible items for controlled animations
-    val visibleItems = remember(animationKey) { mutableStateMapOf<String, Boolean>() }
-    val applicationIds = remember(applications) { applications.map { it.packageID } }
-
-    // Control animations based on animation key
-    LaunchedEffect(animationKey) {
-        if (animationKey > 0) {
-            // Clear visibility and stagger for animation (only on search/initial load)
-            visibleItems.clear()
-            applicationIds.forEachIndexed { index, packageId ->
-                delay(25L) // Faster stagger to reduce scroll interference
-                visibleItems[packageId] = true
+    // The rows on screen. Changes to a row show at once; rows added, removed or moved wait until no finger is on the
+    // list and for LIST_TOUCH_QUIET_MS after, so a tap never lands on a row that moved in under it
+    val touch = remember { ListTouch() }
+    var shown by remember { mutableStateOf(applications) }
+    val rows = if (applications.sameRowsAs(shown)) applications else {
+        val latest = applications.associateBy { it.packageID }
+        shown.map { latest[it.packageID] ?: it }
+    }
+    val incoming by rememberUpdatedState(applications)
+    LaunchedEffect(lazyListState) {
+        snapshotFlow { incoming }.collectLatest { next ->
+            if (next.sameRowsAs(shown)) {
+                shown = next
+                return@collectLatest
             }
-        } else {
-            // No animation, make everything visible immediately
-            applicationIds.forEach { packageId ->
-                visibleItems[packageId] = true
+            while (true) {
+                snapshotFlow { touch.pressed || lazyListState.isScrollInProgress }.first { !it }
+                val quiet = LIST_TOUCH_QUIET_MS - (SystemClock.uptimeMillis() - touch.releasedAt)
+                if (quiet <= 0) break
+                delay(quiet)
             }
+            // At the top, rows added above the first row are shown instead of being kept above it
+            val atTop = lazyListState.firstVisibleItemIndex == 0 && lazyListState.firstVisibleItemScrollOffset == 0
+            shown = next
+            if (atTop) lazyListState.requestScrollToItem(0)
         }
     }
 
-    // Ensure new items become visible immediately during normal updates
-    LaunchedEffect(applicationIds) {
-        applicationIds.forEach { packageId ->
-            if (!visibleItems.containsKey(packageId)) {
-                visibleItems[packageId] = true
-            }
-        }
-    }
+    // While the first scan fills the list, rows only fade in: many rows sliding at once make every toggle a moving
+    // target. Also for the update that ends the fill
+    val fillEnded = remember { booleanArrayOf(isFirstFill) }
+    val calmPlacement = isFirstFill || fillEnded[0]
+    SideEffect { fillEnded[0] = isFirstFill }
 
     // Load icons for visible applications - debounced to prevent excessive calls. Keyed by the ids, not the size: a
     // merge can add one app and remove another, and an update or reinstall drops the app's icon
+    val applicationIds = remember(rows) { rows.map { it.packageID } }
     val primaryColor = MaterialTheme.colorScheme.primary
     val iconsMissing by remember(applicationIds) {
         derivedStateOf { applicationIds.any { it !in viewModel.iconMap.value } }
     }
     LaunchedEffect(applicationIds, iconsMissing) {
-        if (applications.isNotEmpty() && iconsMissing) {
+        if (rows.isNotEmpty() && iconsMissing) {
             // Small delay to debounce rapid size changes during pagination
             kotlinx.coroutines.delay(50)
             viewModel.loadIcons(
-                applications = applications,
+                applications = rows,
                 settingsViewModel = settingsViewModel,
                 color = primaryColor
             )
         }
     }
 
-    // Pagination removed - all applications are loaded at once
-    
     LazyColumn(
         state = lazyListState,
         modifier = Modifier
             .padding(horizontal = 12.dp)
-            .clip(RoundedCornerShape(18.dp, 18.dp, 0.dp, 0.dp)),
+            .clip(RoundedCornerShape(18.dp, 18.dp, 0.dp, 0.dp))
+            .trackTouches(touch),
         contentPadding = PaddingValues(bottom = 16.dp)
     ) {
         itemsIndexed(
-            items = applications,
+            items = rows,
             key = { _, application -> application.packageID },
             contentType = { _, _ -> "application_item" }
         ) { index, application ->
-            val icon = viewModel.iconMap.value[application.packageID]
+            // Only this row's icon: the row recomposes when its own icon arrives, not when any icon does
+            val iconState by remember(application.packageID) {
+                derivedStateOf { viewModel.iconMap.value.let { it[application.packageID] to (application.packageID in it) } }
+            }
+            val (icon, iconLoaded) = iconState
 
             val shape = when {
-                applications.size == 1 -> RoundedCornerShape(32.dp)
+                rows.size == 1 -> RoundedCornerShape(32.dp)
                 index == 0 -> RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
-                index == applications.lastIndex -> RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
+                index == rows.lastIndex -> RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
                 else -> RoundedCornerShape(0.dp)
             }
 
             // Drawn before its icon has loaded; a row whose icon cannot load (the app is not installed) is hidden
-            if (icon != null || application.packageID !in viewModel.iconMap.value) {
-                val description = application.packageID
-
-                val isVisible = visibleItems[application.packageID] == true
-
-                AnimatedVisibility(
-                    visible = isVisible,
-                    enter = if (animationKey > 0) {
-                        fadeIn(
-                            animationSpec = tween(300, easing = FastOutSlowInEasing)
-                        ) + slideInVertically(
-                            animationSpec = tween(300, easing = FastOutSlowInEasing),
-                            initialOffsetY = { it / 6 }
+            if (icon != null || !iconLoaded) {
+                Column(
+                    modifier = Modifier
+                        .animateItem(
+                            fadeInSpec = tween(LIST_FADE_IN_MS),
+                            fadeOutSpec = null,
+                            placementSpec = if (calmPlacement) null else spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
                         )
-                    } else {
-                        EnterTransition.None
-                    },
-                    exit = ExitTransition.None,
-                    modifier = Modifier.animateItem(
-                        fadeInSpec = null,
-                        fadeOutSpec = null,
-                        placementSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
-                    )
+                        .clip(shape)
                 ) {
-                    Column(
-                        modifier = Modifier.clip(shape)
-                    ) {
-                        ProfessionalApplicationItem(
-                            application = application,
-                            displayName = application.displayName.ifEmpty { application.packageID },
-                            description = description,
-                            icon = icon,
-                            settingsViewModel = settingsViewModel,
-                            viewModel = viewModel,
-                            onApplicationClicked = onApplicationClicked
-                        )
-                    }
+                    ProfessionalApplicationItem(
+                        application = application,
+                        displayName = application.displayName.ifEmpty { application.packageID },
+                        description = application.packageID,
+                        icon = icon,
+                        settingsViewModel = settingsViewModel,
+                        viewModel = viewModel,
+                        onApplicationClicked = onApplicationClicked
+                    )
                 }
             }
         }
     }
 }
+
+private const val LIST_TOUCH_QUIET_MS = 500L
+private const val LIST_FADE_IN_MS = 150
 
 
 @Composable

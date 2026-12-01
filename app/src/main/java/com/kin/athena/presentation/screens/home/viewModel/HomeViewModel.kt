@@ -51,6 +51,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -79,6 +80,13 @@ class HomeViewModel @Inject constructor(
     private var rescanRequested = false
     private var scanRunning = false
     private var lastScanFailed = false
+
+    // First start, while PackageScanner.fillingEmptyList: the list area stays empty until the scan has saved every row
+    // the list shows, so the whole sorted list appears at once. Only if that takes longer than FILL_FALLBACK_MS after
+    // initialize() and nothing covers the list are the rows saved so far shown, at most every FILL_STEP_MS.
+    private var initializedAt = 0L
+    private var listCovered = false
+    private var fillJob: Job? = null
 
     // Debug builds: whether the first rows and the list after the first scan have been logged, see logShownTimes()
     private var firstRowsLogged = false
@@ -234,6 +242,10 @@ class HomeViewModel @Inject constructor(
 
     private suspend fun showList(result: FilteredApplicationResult?, read: Long) {
         val current = _applicationState.value
+        if (result != null && holdsFirstFill(current)) {
+            if (current !is ApplicationListState.Success) _applicationState.value = ApplicationListState.FirstScan
+            return
+        }
         _applicationState.value = when {
             // A failed read never hides rows that are shown
             result == null && current is ApplicationListState.Success -> current.copy(isRefreshing = scanRunning)
@@ -244,7 +256,10 @@ class HomeViewModel @Inject constructor(
                 lastScanFailed -> ApplicationListState.Error(context.getString(R.string.home_apps_load_failed))
                 else -> ApplicationListState.Success(emptyList(), 0)
             }
-            else -> ApplicationListState.Success(withPendingRows(result.applications, read), result.totalCount, isRefreshing = scanRunning)
+            else -> ApplicationListState.Success(
+                withPendingRows(result.applications, read), result.totalCount,
+                isRefreshing = scanRunning, isFirstFill = packageScanner.fillingEmptyList
+            )
         }
         if (Logger.isDebug) logShownTimes()
     }
@@ -262,6 +277,21 @@ class HomeViewModel @Inject constructor(
             fullListLogged = true
             Logger.debug { "[Perf] Scanned app list shown rows=${state.applications.size} at $sinceStart ms after process start" }
         }
+    }
+
+    /** Whether a read during the first scan stays off screen, see [initializedAt]. */
+    private fun holdsFirstFill(current: ApplicationListState): Boolean {
+        if (!packageScanner.fillingEmptyList || !packageScanner.shownRowsPending) return false
+        // Under the first-start help nobody sees rows arrive, so they come all at once when it closes
+        if (listCovered) return true
+        return current !is ApplicationListState.Success && SystemClock.uptimeMillis() - initializedAt < FILL_FALLBACK_MS
+    }
+
+    /** Whether something covers the list, such as the first-start help. Rows of the first scan wait while it does. */
+    fun setListCovered(covered: Boolean) {
+        if (listCovered == covered) return
+        listCovered = covered
+        if (!covered && packageScanner.fillingEmptyList) refreshList()
     }
 
     /** Whether any row is stored, whatever the filters. False also when the database cannot be read. */
@@ -302,7 +332,7 @@ class HomeViewModel @Inject constructor(
                 val settings = currentSettings()
                 val startedAt = SystemClock.uptimeMillis()
                 // On a first start this usually joins the scan the app started before this screen
-                val result = packageScanner.scan(settings)
+                val result = packageScanner.scan(settings, fillsEmptyList = _applicationState.value is ApplicationListState.FirstScan)
                 lastScanFailed = result is Result.Failure
                 result.fold(
                     ifSuccess = { added -> Logger.debug { "[Pkg] App scan done in ${SystemClock.uptimeMillis() - startedAt} ms added=$added" } },
@@ -438,6 +468,24 @@ class HomeViewModel @Inject constructor(
             // Stored rows at once; rows for apps the new filters show that have none yet come with the scan
             refreshList()
             requestPackageScan()
+        }
+
+        if (fillJob == null) {
+            initializedAt = SystemClock.uptimeMillis()
+            fillJob = viewModelScope.launch {
+                // First start: each batch the scan saves is read, and showList() decides whether it is shown yet
+                packageScanner.rowsAdded.drop(1).collect {
+                    if (!packageScanner.fillingEmptyList) return@collect
+                    refreshList()
+                    listJob?.join()
+                    // A list still filling changes at most every FILL_STEP_MS; the batches meanwhile become one read
+                    if (_applicationState.value is ApplicationListState.Success && packageScanner.fillingEmptyList) delay(FILL_STEP_MS)
+                }
+            }
+            viewModelScope.launch {
+                delay(FILL_FALLBACK_MS)
+                if (packageScanner.fillingEmptyList) refreshList()
+            }
         }
 
         // The stored list first, then the scan; a recreated activity keeps the list it has
@@ -616,6 +664,10 @@ class HomeViewModel @Inject constructor(
     private companion object {
         const val SEARCH_DEBOUNCE_MS = 300L
         const val PACKAGE_EVENT_DEBOUNCE_MS = 250L
+
+        // About 600 ms after the splash screen, which waits up to 1 s for the first rows
+        const val FILL_FALLBACK_MS = 1600L
+        const val FILL_STEP_MS = 300L
 
         // The DAO's ORDER BY is_pinned DESC, display_name COLLATE NOCASE
         val LIST_ORDER = compareByDescending<Application> { it.isPinned }

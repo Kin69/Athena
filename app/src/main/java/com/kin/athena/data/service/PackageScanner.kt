@@ -28,6 +28,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -50,6 +53,21 @@ class PackageScanner(
     private val lock = Mutex()
     private var current: Scan? = null
 
+    private val _rowsAdded = MutableStateFlow(0)
+
+    /** How many rows the scans of this process have added so far. Grows after each batch a scan saves. */
+    val rowsAdded: StateFlow<Int> = _rowsAdded
+
+    /** True while the scan of [startIfEmpty] runs: every row it saves is new, and the list is still filling. */
+    @Volatile
+    var fillingEmptyList = false
+        private set
+
+    /** True while the running scan still has rows to add that the list shows with its filters. */
+    @Volatile
+    var shownRowsPending = false
+        private set
+
     /**
      * Starts the first scan when nothing is stored yet (first start, or data cleared), so it runs while the splash
      * screen and the first-start help are shown. Returns at once; later starts show the stored list and scan from it.
@@ -68,12 +86,15 @@ class PackageScanner(
                 }
             )
             Logger.debug { "[Pkg] Nothing stored, starting the first app scan" }
-            scan(settings)
+            scan(settings, fillsEmptyList = true)
         }
     }
 
-    /** Scans with the filters and access defaults of [settings], or waits for the running scan if it has the same. */
-    suspend fun scan(settings: Settings): Result<Int, Error> {
+    /**
+     * Scans with the filters and access defaults of [settings], or waits for the running scan if it has the same.
+     * [fillsEmptyList]: nothing is stored yet, see [fillingEmptyList].
+     */
+    suspend fun scan(settings: Settings, fillsEmptyList: Boolean = false): Result<Int, Error> {
         val filters = Filters(settings.showSystemPackages, settings.showOfflinePackages, settings.wiFiDefault, settings.cellularDefault)
         val scan = lock.withLock {
             current?.takeIf { it.filters == filters && it.result.isActive } ?: run {
@@ -81,7 +102,19 @@ class PackageScanner(
                 // Not the caller's scope: a scan the list stops waiting for still finishes its writes
                 Scan(filters, scope.async(Dispatchers.IO) {
                     previous?.join()
-                    PackageLoader(context.packageManager, applicationUseCases).loadPackages(settings)
+                    // Cleared before the result is delivered, so the list's read after the scan sees it cleared
+                    fillingEmptyList = fillsEmptyList
+                    shownRowsPending = true
+                    try {
+                        PackageLoader(context.packageManager, applicationUseCases).loadPackages(settings) { added, moreShown ->
+                            // Before the count, so a reader woken by it sees whether the list is complete
+                            shownRowsPending = moreShown
+                            _rowsAdded.update { it + added }
+                        }
+                    } finally {
+                        fillingEmptyList = false
+                        shownRowsPending = false
+                    }
                 }).also { current = it }
             }
         }

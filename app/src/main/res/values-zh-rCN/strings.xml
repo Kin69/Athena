@@ -77,5 +77,4 @@
     <string name="premium_activation_success">高级版已成功激活！</string>
     <string name="premium_feature_indicator">(高级版)</string>
     <string name="premium_unlock_feature">解锁%s</string>
-    <string name="home_apps_loading">正在加载应用</string>
 </resources>

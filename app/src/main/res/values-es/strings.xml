@@ -90,7 +90,6 @@
     <string name="home_setup_warning">La configuración del firewall puede tardar un momento. Espere…</string>
     <string name="home_executing_commands">Ejecutando comandos…</string>
     <string name="home_rules_applied">Las reglas del firewall se aplicaron correctamente</string>
-    <string name="home_apps_loading">Cargando aplicaciones</string>
     <string name="home_gms_warning">Los mensajes entrantes son recibidos por Servicios de Google Play y no pueden ser bloqueados bloqueando esta aplicación</string>
     <string name="permissions_request">Solicitud de permisos</string>
     <string name="permissions_request_desc">Otorgar los permisos necesarios</string>
