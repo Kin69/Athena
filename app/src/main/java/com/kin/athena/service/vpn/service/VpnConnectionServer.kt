@@ -384,7 +384,12 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
             }
             isForeground = true
             Logger.debug { "[Vpn] Server in the foreground" }
-            
+
+            // A server that stays bound (FirewallManager) is not destroyed by the client's stopService, so the engine of
+            // the previous start can still run here on the previous tun. End it and close that tun first, or every new
+            // start leaks the old engine's thread, native context, NAT sockets and tun.
+            if (::tunnelManager.isInitialized) endPreviousEngine()
+
             vpnInterface = ParcelFileDescriptor.adoptFd(vpnInterfaceFd)
             vpnInterface?.let {
                 initializeVpnComponents(it)
@@ -477,6 +482,15 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         }
     }
 
+
+    // Ends the engine of an earlier start of this instance (tunnelManager initialized) before a new one starts
+    private fun endPreviousEngine() {
+        Logger.debug { "[Vpn] Server startVpn: ending the previous engine (${if (netGuardJob?.isCompleted == false) "running" else "ended"}) and its tun first" }
+        tunnelManager.stop()
+        tunnelManager.release()
+        closeTunAfterEngine()
+        netGuardJob = null
+    }
 
     private fun closeResources() {
         // The job is already cancelled here (stopVpn cancels the scope), so isActive is false while the loop still runs
