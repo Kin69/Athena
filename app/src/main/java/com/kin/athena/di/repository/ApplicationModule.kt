@@ -18,6 +18,9 @@
 package com.kin.athena.di.repository
 
 import android.app.Application
+import android.content.Context
+import com.kin.athena.data.service.PackageScanner
+import com.kin.athena.di.firewall.RulesModule.ApplicationScope
 import com.kin.athena.data.local.provider.DatabaseProvider
 import com.kin.athena.data.repository.ApplicationRepositoryImpl
 import com.kin.athena.domain.repository.ApplicationRepository
@@ -38,10 +41,13 @@ import com.kin.athena.domain.usecase.application.UpdateApplication
 import com.kin.athena.domain.usecase.application.UpdateApplicationAccess
 import com.kin.athena.domain.usecase.application.UpdatePinnedStatus
 import com.kin.athena.domain.usecase.application.UpdateScannedInfo
+import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CoroutineScope
 import javax.inject.Singleton
 
 @Module
@@ -82,5 +88,16 @@ object ApplicationModule {
             setNetworkAccess = SetNetworkAccess(repository),
             updateScannedInfo = UpdateScannedInfo(repository)
         )
+    }
+
+    @Provides
+    @Singleton
+    fun providePackageScanner(
+        @ApplicationContext context: Context,
+        applicationUseCases: ApplicationUseCases,
+        preferencesUseCases: PreferencesUseCases,
+        @ApplicationScope scope: CoroutineScope
+    ): PackageScanner {
+        return PackageScanner(context, applicationUseCases, preferencesUseCases, scope)
     }
 }

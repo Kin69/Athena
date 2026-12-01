@@ -34,7 +34,7 @@ import com.kin.athena.core.utils.Shell
 import com.kin.athena.core.utils.extensions.currentApplication
 import com.kin.athena.core.utils.extensions.getApplicationIcon
 import com.kin.athena.core.utils.extensions.refreshUpdatedApplication
-import com.kin.athena.data.service.PackageLoader
+import com.kin.athena.data.service.PackageScanner
 import com.kin.athena.domain.model.Application
 import com.kin.athena.domain.model.PackageChange
 import com.kin.athena.domain.model.Settings
@@ -59,6 +59,7 @@ import javax.inject.Inject
 class HomeViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val applicationUseCases: ApplicationUseCases,
+    private val packageScanner: PackageScanner,
     val firewallManager: FirewallManager
 ) : ViewModel() {
     
@@ -72,7 +73,8 @@ class HomeViewModel @Inject constructor(
     // Every read of the list, see refreshList(); a newer read replaces an older one
     private var listJob: Job? = null
 
-    // The one package scan, which is also the initial load; requests while it runs become one more pass
+    // This screen's package scan (see PackageScanner), which is also the initial load; requests while it runs become
+    // one more pass
     private var scanJob: Job? = null
     private var rescanRequested = false
     private var scanRunning = false
@@ -299,9 +301,8 @@ class HomeViewModel @Inject constructor(
                 rescanRequested = false
                 val settings = currentSettings()
                 val startedAt = SystemClock.uptimeMillis()
-                val result = withContext(Dispatchers.IO) {
-                    PackageLoader(context.packageManager, applicationUseCases).loadPackages(settings)
-                }
+                // On a first start this usually joins the scan the app started before this screen
+                val result = packageScanner.scan(settings)
                 lastScanFailed = result is Result.Failure
                 result.fold(
                     ifSuccess = { added -> Logger.debug { "[Pkg] App scan done in ${SystemClock.uptimeMillis() - startedAt} ms added=$added" } },

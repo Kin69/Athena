@@ -27,6 +27,7 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.data.cache.DomainCacheService
+import com.kin.athena.data.service.PackageScanner
 import com.kin.athena.presentation.screens.settings.subSettings.dns.AutoUpdateManager
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
@@ -39,6 +40,9 @@ class App : Application(), Configuration.Provider {
     
     @Inject
     lateinit var domainCacheService: DomainCacheService
+
+    @Inject
+    lateinit var packageScanner: PackageScanner
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
@@ -55,6 +59,9 @@ class App : Application(), Configuration.Provider {
                 "SDK ${Build.VERSION.SDK_INT} process=$process"
         }
         
+        // In the background: on a first start the app list fills while the splash screen is shown
+        packageScanner.startIfEmpty()
+
         // Initialize auto-update on app startup
         initializeAutoUpdate()
         
