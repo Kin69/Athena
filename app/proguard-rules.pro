@@ -36,24 +36,10 @@
 -keep class com.kin.athena.data.remote.LicenseRepositoryImpl { *; }
 -keep class com.kin.athena.data.remote.VerifyLicenseUseCase { *; }
 
-# Room Database rules - prevent R8 from breaking database operations
--keep class androidx.room.** { *; }
--keep class androidx.sqlite.** { *; }
--keepclassmembers class * extends androidx.room.RoomDatabase {
-    *;
+# SettingsRepositoryImpl stores each Settings field under the field's name, read by reflection
+-keepclassmembers class com.kin.athena.domain.model.Settings {
+    <fields>;
 }
--keepclassmembers @androidx.room.Entity class * {
-    *;
-}
--keepclassmembers @androidx.room.Dao class * {
-    *;
-}
--keep class * extends androidx.room.migration.Migration {
-    *;
-}
--keep class com.kin.athena.data.database.** { *; }
--keep class com.kin.athena.data.local.database.** { *; }
--keep class com.kin.athena.domain.model.** { *; }
 
 # Shizuku rules - prevent R8 from breaking Shizuku services and AIDL interfaces
 -keep class moe.shizuku.** { *; }
