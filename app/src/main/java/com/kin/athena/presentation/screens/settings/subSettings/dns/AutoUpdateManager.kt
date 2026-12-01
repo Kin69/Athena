@@ -19,14 +19,21 @@ package com.kin.athena.presentation.screens.settings.subSettings.dns
 
 import android.content.Context
 import androidx.work.Data
+import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.RuleDatabaseUpdateWorker
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 object AutoUpdateManager {
+
+    private const val AUTO_UPDATE_TAG = "auto_update_blocklists"
+    private const val AUTO_UPDATE_WORK = "auto_update_blocklists"
 
     fun initializeAutoUpdate(context: Context, enabled: Boolean, intervalMs: Long) {
         Logger.debug { "[Blocklist] Auto-update init enabled=$enabled intervalMs=$intervalMs" }
@@ -38,7 +45,7 @@ object AutoUpdateManager {
         val workManager = WorkManager.getInstance(context)
 
         // Check if auto-update worker is already scheduled
-        val existingWork = workManager.getWorkInfosByTag("auto_update_blocklists")
+        val existingWork = workManager.getWorkInfosByTag(AUTO_UPDATE_TAG)
         try {
             if (existingWork.get().any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING }) {
                 Logger.debug { "[Blocklist] Auto-update already scheduled" }
@@ -52,24 +59,57 @@ object AutoUpdateManager {
         scheduleAutoUpdateWorker(context, intervalMs)
     }
 
+    /**
+     * Keeps the auto-update that is queued or running when it already has this interval. A new schedule runs at once,
+     * so opening the DNS screen with unchanged settings must not replace it.
+     */
+    suspend fun ensureAutoUpdateScheduled(context: Context, intervalMs: Long, enabled: Boolean) {
+        if (!enabled) {
+            cancelAutoUpdate(context)
+            return
+        }
+
+        val workManager = WorkManager.getInstance(context)
+        val intervalMillis = TimeUnit.MINUTES.toMillis(intervalMinutes(intervalMs))
+        val scheduled = try {
+            withContext(Dispatchers.IO) {
+                val unique = workManager.getWorkInfosForUniqueWork(AUTO_UPDATE_WORK).get().filter { !it.state.isFinished }
+                val tagged = workManager.getWorkInfosByTag(AUTO_UPDATE_TAG).get().filter { !it.state.isFinished }
+                // Work queued by an older version has the tag but no unique name, and is replaced
+                unique.size == 1 && tagged.map { it.id } == unique.map { it.id } &&
+                    unique[0].periodicityInfo?.repeatIntervalMillis == intervalMillis
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.debug(e) { "[Blocklist] Cannot check the scheduled auto-update, scheduling it again" }
+            false
+        }
+
+        if (scheduled) {
+            Logger.debug { "[Blocklist] Auto-update already scheduled every ${intervalMinutes(intervalMs)} min" }
+            return
+        }
+        scheduleAutoUpdateWorker(context, intervalMs)
+    }
+
     fun scheduleAutoUpdateWorker(context: Context, intervalMs: Long, enabled: Boolean = true) {
         val workManager = WorkManager.getInstance(context)
 
         // Cancel existing auto-update work
-        workManager.cancelAllWorkByTag("auto_update_blocklists")
+        workManager.cancelAllWorkByTag(AUTO_UPDATE_TAG)
 
         if (!enabled) {
             return
         }
 
-        // Convert milliseconds to minutes (minimum interval for PeriodicWorkRequest is 15 minutes)
-        val intervalMinutes = maxOf(15L, intervalMs / (60 * 1000L))
+        val intervalMinutes = intervalMinutes(intervalMs)
         Logger.debug { "[Blocklist] Auto-update scheduled every $intervalMinutes min" }
 
         val autoUpdateRequest = PeriodicWorkRequestBuilder<RuleDatabaseUpdateWorker>(
             intervalMinutes, TimeUnit.MINUTES
         )
-            .addTag("auto_update_blocklists")
+            .addTag(AUTO_UPDATE_TAG)
             .setInputData(
                 Data.Builder()
                     .putBoolean("auto_update", true)
@@ -77,12 +117,15 @@ object AutoUpdateManager {
             )
             .build()
 
-        workManager.enqueue(autoUpdateRequest)
+        workManager.enqueueUniquePeriodicWork(AUTO_UPDATE_WORK, ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE, autoUpdateRequest)
     }
 
     fun cancelAutoUpdate(context: Context) {
         Logger.debug { "[Blocklist] Auto-update cancelled" }
         val workManager = WorkManager.getInstance(context)
-        workManager.cancelAllWorkByTag("auto_update_blocklists")
+        workManager.cancelAllWorkByTag(AUTO_UPDATE_TAG)
     }
+
+    // Minimum interval for PeriodicWorkRequest is 15 minutes
+    private fun intervalMinutes(intervalMs: Long): Long = maxOf(15L, intervalMs / (60 * 1000L))
 }

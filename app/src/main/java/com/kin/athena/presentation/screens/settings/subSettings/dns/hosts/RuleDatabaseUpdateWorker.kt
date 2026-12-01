@@ -18,6 +18,10 @@ import android.content.Intent
 import android.net.Uri
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.Data
 import androidx.work.workDataOf
@@ -35,6 +39,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import java.util.UUID
 
 @HiltWorker
 class RuleDatabaseUpdateWorker @AssistedInject constructor(
@@ -52,6 +57,30 @@ class RuleDatabaseUpdateWorker @AssistedInject constructor(
         var doneNames = MutableStateFlow(mutableListOf<String>())
 
         private val _isRefreshing = MutableStateFlow(false)
+
+        // One queue for the refreshes and list updates, so their downloads and reloads never run side by side
+        private const val UPDATE_WORK = "blocklist_update"
+        private const val KEY_ALL_FAILED = "all_failed"
+
+        /** Downloads every list and reloads the rules. A refresh or list update that is already queued or running covers it. */
+        fun enqueueRefresh(context: Context) {
+            val request = OneTimeWorkRequestBuilder<RuleDatabaseUpdateWorker>().build()
+            Logger.debug { "[Blocklist] Refresh of all lists requested work=${request.id}" }
+            WorkManager.getInstance(context).enqueueUniqueWork(UPDATE_WORK, ExistingWorkPolicy.KEEP, request)
+        }
+
+        /** Downloads [lists] and reloads the rules after the updates queued before it, so the latest selection is loaded last. */
+        fun enqueueListUpdate(context: Context, lists: Array<String>): UUID {
+            val request = OneTimeWorkRequestBuilder<RuleDatabaseUpdateWorker>()
+                .setInputData(workDataOf("target_lists" to lists))
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(UPDATE_WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+            return request.id
+        }
+
+        /** The update finished and at least one of its lists was downloaded or already up to date. */
+        fun isSuccessful(workInfo: WorkInfo): Boolean =
+            workInfo.state == WorkInfo.State.SUCCEEDED && !workInfo.outputData.getBoolean(KEY_ALL_FAILED, false)
     }
 
     private val errors = ArrayList<String>()
@@ -144,9 +173,10 @@ class RuleDatabaseUpdateWorker @AssistedInject constructor(
         // 2. There were some errors but at least some succeeded (partial success is still success)
         // This handles both fresh downloads and cases where download fails but cached file was loaded
         if (errors.isNotEmpty() && successCount == 0) {
-            // Only fail if ALL operations failed with no successes
+            // Only fail if ALL operations failed with no successes. Reported in the output, because a failed work
+            // would also fail the list updates queued behind it.
             Logger.warn("All downloads failed with ${errorCount} errors")
-            Result.failure()
+            Result.success(workDataOf(KEY_ALL_FAILED to true))
         } else {
             // Set final progress to 100% on success
             setProgress(workDataOf("progress" to 100, "stage" to "complete"))

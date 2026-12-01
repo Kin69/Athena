@@ -70,9 +70,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
-import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
-import androidx.work.Data
 import androidx.lifecycle.Observer
 
 @Composable
@@ -133,21 +131,13 @@ fun CustomBlocklistManagementScreen(
                     config.save()
 
                     // Trigger actual download via WorkManager
-                    val inputData = Data.Builder()
-                        .putStringArray("target_lists", arrayOf(list))
-                        .build()
-
-                    val workRequest = OneTimeWorkRequestBuilder<RuleDatabaseUpdateWorker>()
-                        .setInputData(inputData)
-                        .build()
-
-                    Logger.info("Enqueueing work request: ${workRequest.id}")
-                    WorkManager.getInstance(context).enqueue(workRequest)
+                    val workId = RuleDatabaseUpdateWorker.enqueueListUpdate(context, arrayOf(list))
+                    Logger.info("Enqueueing work request: $workId")
 
                     // Monitor work completion and progress
-                    Logger.info("Setting up observer for work: ${workRequest.id}")
+                    Logger.info("Setting up observer for work: $workId")
                     val liveData = WorkManager.getInstance(context)
-                        .getWorkInfoByIdLiveData(workRequest.id)
+                        .getWorkInfoByIdLiveData(workId)
 
                     val observer = object : Observer<androidx.work.WorkInfo?> {
                         override fun onChanged(workInfo: androidx.work.WorkInfo?) {
@@ -163,7 +153,7 @@ fun CustomBlocklistManagementScreen(
                                 // Check if finished
                                 if (workInfo.state.isFinished) {
                                     Logger.info("Work finished with state: ${workInfo.state}, comparing with SUCCEEDED: ${workInfo.state == androidx.work.WorkInfo.State.SUCCEEDED}")
-                                    if (workInfo.state == androidx.work.WorkInfo.State.SUCCEEDED) {
+                                    if (RuleDatabaseUpdateWorker.isSuccessful(workInfo)) {
                                         Logger.info("Calling downloadSuccess()")
                                         blockListViewModel.downloadSuccess()
                                     } else {
@@ -182,9 +172,9 @@ fun CustomBlocklistManagementScreen(
 
                     // Post to main thread to ensure observer is set up properly
                     CoroutineScope(Dispatchers.Main).launch {
-                        Logger.info("About to call observeForever for work: ${workRequest.id}")
+                        Logger.info("About to call observeForever for work: $workId")
                         liveData.observeForever(observer)
-                        Logger.info("observeForever called successfully for work: ${workRequest.id}")
+                        Logger.info("observeForever called successfully for work: $workId")
                     }
                 } else {
                     config.removeURL(list)

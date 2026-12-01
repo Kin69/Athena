@@ -50,10 +50,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
-import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
-import androidx.work.WorkInfo
-import androidx.work.Data
 import com.kin.athena.R
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.constants.AppConstants
@@ -121,56 +118,11 @@ fun DnsScreen(
     
     // Update auto-update interval and enabled state when DNS screen loads (in case settings changed)
     LaunchedEffect(settings.settings.value.autoUpdateInterval, settings.settings.value.autoUpdateEnabled) {
-        AutoUpdateManager.scheduleAutoUpdateWorker(
+        AutoUpdateManager.ensureAutoUpdateScheduled(
             context,
             settings.settings.value.autoUpdateInterval,
             enabled = settings.settings.value.autoUpdateEnabled
         )
-    }
-
-    fun updateLists(onComplete: ((Boolean) -> Unit)? = null) {
-        val workRequest = OneTimeWorkRequestBuilder<RuleDatabaseUpdateWorker>().build()
-        Logger.debug { "[Blocklist] Update of all lists requested work=${workRequest.id}" }
-        WorkManager.getInstance(context).enqueue(workRequest)
-        
-        // Monitor work completion
-        WorkManager.getInstance(context).getWorkInfoByIdLiveData(workRequest.id)
-            .observeForever { workInfo ->
-                if (workInfo?.state?.isFinished == true) {
-                    onComplete?.invoke(workInfo.state == WorkInfo.State.SUCCEEDED)
-                }
-            }
-    }
-    
-    fun updateSpecificList(targetList: String, onComplete: ((Boolean) -> Unit)? = null) {
-        val inputData = Data.Builder()
-            .putStringArray("target_lists", arrayOf(targetList))
-            .build()
-            
-        val workRequest = OneTimeWorkRequestBuilder<RuleDatabaseUpdateWorker>()
-            .setInputData(inputData)
-            .build()
-            
-        Logger.debug { "[Blocklist] Update of $targetList requested work=${workRequest.id}" }
-        WorkManager.getInstance(context).enqueue(workRequest)
-        
-        onComplete?.let { callback ->
-            WorkManager.getInstance(context)
-                .getWorkInfoByIdLiveData(workRequest.id)
-                .observeForever { workInfo ->
-                    if (workInfo != null) {
-                        // Update progress
-                        val progress = workInfo.progress.getInt("progress", 0)
-                        val stage = workInfo.progress.getString("stage") ?: ""
-                        blockListViewModel.updateProgress(progress, stage)
-
-                        // Check if finished
-                        if (workInfo.state.isFinished) {
-                            callback(workInfo.state == WorkInfo.State.SUCCEEDED)
-                        }
-                    }
-                }
-        }
     }
 
     fun reloadDatabase() {
@@ -274,19 +226,11 @@ fun DnsScreen(
                     withContext(Dispatchers.Main) {
                         if (enabled) {
                             // Update all lists in the array
-                            val inputData = Data.Builder()
-                                .putStringArray("target_lists", lists.toTypedArray())
-                                .build()
-
-                            val workRequest = OneTimeWorkRequestBuilder<RuleDatabaseUpdateWorker>()
-                                .setInputData(inputData)
-                                .build()
-
-                            Logger.debug { "[Blocklist] List $listKey enabled, downloading ${lists.size} URLs work=${workRequest.id}" }
-                            WorkManager.getInstance(context).enqueue(workRequest)
+                            val workId = RuleDatabaseUpdateWorker.enqueueListUpdate(context, lists.toTypedArray())
+                            Logger.debug { "[Blocklist] List $listKey enabled, downloading ${lists.size} URLs work=$workId" }
 
                             WorkManager.getInstance(context)
-                                .getWorkInfoByIdLiveData(workRequest.id)
+                                .getWorkInfoByIdLiveData(workId)
                                 .observeForever { workInfo ->
                                     if (workInfo != null) {
                                         // Update progress
@@ -296,7 +240,7 @@ fun DnsScreen(
 
                                         // Check if finished
                                         if (workInfo.state.isFinished) {
-                                            if (workInfo.state == WorkInfo.State.SUCCEEDED) {
+                                            if (RuleDatabaseUpdateWorker.isSuccessful(workInfo)) {
                                                 // Only turn switch ON after successful download
                                                 localSwitchStates[listKey] = true
                                                 blockListViewModel.downloadSuccess()

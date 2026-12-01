@@ -33,8 +33,6 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.extensions.popUpToTop
 import com.kin.athena.data.service.billing.BillingProvider
@@ -43,8 +41,6 @@ import com.kin.athena.presentation.navigation.AppNavHost
 import com.kin.athena.presentation.navigation.routes.HomeRoutes
 import com.kin.athena.presentation.screens.home.viewModel.ApplicationListState
 import com.kin.athena.presentation.screens.home.viewModel.HomeViewModel
-import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.FileHelper
-import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.HostState
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.RuleDatabaseUpdateWorker
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.Configuration
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
@@ -52,7 +48,6 @@ import com.kin.athena.service.utils.manager.NetworkSpeedManager
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.IOException
 import javax.inject.Inject
 
 
@@ -77,7 +72,11 @@ class MainActivity : AppCompatActivity() {
             !viewModel.isReady.value && SystemClock.uptimeMillis() < splashDeadline
         }
         enableEdgeToEdge()
-        setupUI(savedInstanceState == null)
+        // Once per opening of the app, not on every re-creation such as a rotation
+        if (savedInstanceState == null) {
+            RuleDatabaseUpdateWorker.enqueueRefresh(this)
+        }
+        setupUI()
     }
 
     override fun onResume() {
@@ -92,19 +91,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun refresh() {
-        val workRequest = OneTimeWorkRequestBuilder<RuleDatabaseUpdateWorker>()
-            .build()
-        WorkManager.getInstance(this).enqueue(workRequest)
-    }
-
-    private fun setupUI(saved: Boolean) {
+    private fun setupUI() {
         setContent {
-            if (!areHostsFilesExistent() && saved) {
-                refresh()
-            }
-
-            refresh()
             navController = rememberNavController()
 
             settings = hiltViewModel<SettingsViewModel>().apply {
@@ -161,25 +149,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-    }
-
-    private fun areHostsFilesExistent(): Boolean {
-        if (!config.hosts.enabled) {
-            return true
-        }
-
-        for (item in config.hosts.items) {
-            if (item.state != HostState.IGNORE) {
-                try {
-                    val reader = FileHelper.openItemFile(item) ?: return false
-                    reader.close()
-                } catch (e: IOException) {
-                    Logger.error("areHostFilesExistent: Failed to open file {$item}", e)
-                    return false
-                }
-            }
-        }
-        return true
     }
 
     private companion object {
