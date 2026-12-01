@@ -49,6 +49,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material.icons.Icons
@@ -414,8 +415,11 @@ private fun HomeScreenContent(
     }
 
     when (applicationState) {
-        is ApplicationListState.Loading -> {
-            // The splash does not wait for the list, so show progress until it arrives
+        // Only until the stored list is read, behind the splash screen
+        is ApplicationListState.Loading -> Unit
+
+        // First start: nothing stored yet, the first scan is running
+        is ApplicationListState.FirstScan -> {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
@@ -495,11 +499,14 @@ private fun ProfessionalApplicationList(
         }
     }
 
-    // Load icons for visible applications - debounced to prevent excessive calls
+    // Load icons for visible applications - debounced to prevent excessive calls. Keyed by the ids, not the size: a
+    // merge can add one app and remove another, and an update or reinstall drops the app's icon
     val primaryColor = MaterialTheme.colorScheme.primary
-    LaunchedEffect(applications.size) {
-        Logger.info("HomeScreen: Applications list size changed to ${applications.size}")
-        if (applications.isNotEmpty()) {
+    val iconsMissing by remember(applicationIds) {
+        derivedStateOf { applicationIds.any { it !in viewModel.iconMap.value } }
+    }
+    LaunchedEffect(applicationIds, iconsMissing) {
+        if (applications.isNotEmpty() && iconsMissing) {
             // Small delay to debounce rapid size changes during pagination
             kotlinx.coroutines.delay(50)
             viewModel.loadIcons(
@@ -533,7 +540,8 @@ private fun ProfessionalApplicationList(
                 else -> RoundedCornerShape(0.dp)
             }
 
-            if (icon != null) {
+            // Drawn before its icon has loaded; a row whose icon cannot load (the app is not installed) is hidden
+            if (icon != null || application.packageID !in viewModel.iconMap.value) {
                 val description = application.packageID
 
                 val isVisible = visibleItems[application.packageID] == true
@@ -585,7 +593,7 @@ private fun ProfessionalApplicationItem(
     application: Application,
     displayName: String,
     description: String,
-    icon: Drawable,
+    icon: Drawable?,
     settingsViewModel: SettingsViewModel,
     viewModel: HomeViewModel,
     onApplicationClicked: (String) -> Unit
@@ -596,7 +604,7 @@ private fun ProfessionalApplicationItem(
         CustomSettingsBox(
             title = displayName,
             description = description,
-            icon = IconType.DrawableIcon(icon),
+            icon = icon?.let { IconType.DrawableIcon(it) },
             actionType = SettingType.CUSTOM,
             circleWrapperColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             circleWrapperSize = if (settingsViewModel.settings.value.useDynamicIcons) 6.dp else 0.dp,
@@ -946,7 +954,8 @@ private fun getProgressStageText(progress: Float): String {
 private fun CustomSettingsBox(
     title: String,
     description: String,
-    icon: IconType,
+    // Null while the icon loads: a placeholder of the same size
+    icon: IconType?,
     actionType: SettingType,
     circleWrapperColor: Color,
     circleWrapperSize: androidx.compose.ui.unit.Dp,
@@ -1016,6 +1025,13 @@ private fun CustomSettingsBox(
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
+                        }
+                        null -> {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+                            )
                         }
                     }
 

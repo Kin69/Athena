@@ -19,6 +19,7 @@ package com.kin.athena.presentation.screens.home.viewModel
 
 import android.content.Context
 import android.graphics.drawable.Drawable
+import android.os.SystemClock
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
@@ -26,7 +27,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kin.athena.core.utils.Result
-import com.kin.athena.core.utils.extensions.getApplicationName
+import com.kin.athena.R
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.Shell
 import com.kin.athena.core.utils.extensions.currentApplication
@@ -35,7 +36,9 @@ import com.kin.athena.core.utils.extensions.refreshUpdatedApplication
 import com.kin.athena.data.service.PackageLoader
 import com.kin.athena.domain.model.Application
 import com.kin.athena.domain.model.PackageChange
+import com.kin.athena.domain.model.Settings
 import com.kin.athena.domain.usecase.application.ApplicationUseCases
+import com.kin.athena.domain.usecase.application.FilteredApplicationResult
 import com.kin.athena.service.utils.receiver.AppChangeCallback
 import com.kin.athena.service.utils.receiver.AppChangeReceiver
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
@@ -49,7 +52,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
 import javax.inject.Inject
 
 @HiltViewModel
@@ -66,9 +68,21 @@ class HomeViewModel @Inject constructor(
     private val _searchQuery = mutableStateOf("")
     val searchQuery: State<String> = _searchQuery
 
-    // Debounce job for search
-    private var searchJob: Job? = null
-    
+    // Every read of the list, see refreshList(); a newer read replaces an older one
+    private var listJob: Job? = null
+
+    // The one package scan, which is also the initial load; requests while it runs become one more pass
+    private var scanJob: Job? = null
+    private var rescanRequested = false
+    private var scanRunning = false
+    private var lastScanFailed = false
+
+    // Rows changed from the list whose write may not be visible to a read yet, by package. Without them a read that
+    // started before the write puts the old access back on screen. Main thread only, like the fields above.
+    private class PendingRow(val row: Application, var settledAfterRead: Long = Long.MAX_VALUE)
+    private val pendingRows = mutableMapOf<String, PendingRow>()
+    private var readCount = 0L
+
     private var currentSettingsViewModel: SettingsViewModel? = null
     
     // Removed pagination - show all applications
@@ -83,9 +97,6 @@ class HomeViewModel @Inject constructor(
     // Icon cache
     val iconMap: MutableState<Map<String, Drawable?>> = mutableStateOf(emptyMap())
     
-    // Initial package and list load started by initialize()
-    private var initialLoadJob: Job? = null
-
     // Track icon loading to prevent duplicates
     private var iconLoadingJob: Job? = null
     private var lastIconLoadSize = 0
@@ -146,107 +157,26 @@ class HomeViewModel @Inject constructor(
     }
 
     fun refreshVisibleApplications() {
+        // Before initialize() the filters are unknown, and the first read is the scan's own
+        val state = _applicationState.value
+        if (currentSettingsViewModel == null || state is ApplicationListState.Loading) return
         val currentTime = System.currentTimeMillis()
         if (currentTime - lastRefreshTime < refreshThrottleMs) {
-            Logger.info("HomeViewModel: Refresh throttled - last refresh was ${currentTime - lastRefreshTime}ms ago")
             return // Throttle rapid refresh calls
         }
-        
-        val currentState = _applicationState.value
-        if (currentState is ApplicationListState.Success) {
-            lastRefreshTime = currentTime
-            viewModelScope.launch(Dispatchers.IO) {
-                // Refresh all applications
-                val packageIds = currentState.applications.map { it.packageID }
-                val freshApps = packageIds.mapNotNull { packageId ->
-                    applicationUseCases.getApplication.execute(packageId).fold(
-                        ifSuccess = { it },
-                        ifFailure = { null }
-                    )
-                }
-
-                // Update state with fresh data
-                val updatedApplications = currentState.applications.map { oldApp ->
-                    freshApps.find { it.packageID == oldApp.packageID } ?: oldApp
-                }
-                _applicationState.value = currentState.copy(applications = updatedApplications)
-                Logger.info("HomeViewModel: Refreshed ${freshApps.size} applications")
-            }
-        }
+        lastRefreshTime = currentTime
+        // Rows written meanwhile by the firewall services or the details screen
+        if (state is ApplicationListState.Error) requestPackageScan() else refreshList()
     }
 
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
-
-        // Cancel previous search job
-        searchJob?.cancel()
-
-        // Debounce search for professional performance
-        searchJob = viewModelScope.launch {
-            delay(300) // Professional debounce timing
-            
-            val showSystemPackages = currentSettingsViewModel?.settings?.value?.showSystemPackages ?: true
-            val showOfflinePackages = currentSettingsViewModel?.settings?.value?.showOfflinePackages ?: true
-            
-            Logger.info("HomeViewModel: Search with query='$query', showSystemPackages=$showSystemPackages, showOfflinePackages=$showOfflinePackages")
-            
-            val result = applicationUseCases.getFilteredApplications.execute(
-                showSystemPackages = showSystemPackages,
-                showOfflinePackages = showOfflinePackages,
-                searchQuery = query,
-                offset = 0
-            )
-            
-            when (result) {
-                is Result.Success -> {
-                    val data = result.data
-                    // Smoothly replace the current list without showing loading state
-                    _applicationState.value = ApplicationListState.Success(
-                        applications = data.applications,
-                        totalCount = data.totalCount
-                    )
-                }
-                is Result.Failure -> {
-                    _applicationState.value = ApplicationListState.Error(
-                        result.error.message ?: "Failed to search applications"
-                    )
-                }
-            }
-        }
+        refreshList(debounceMillis = SEARCH_DEBOUNCE_MS)
     }
 
     fun clearSearchQuery() {
         _searchQuery.value = ""
-        searchJob?.cancel()
-        
-        // When clearing search, smoothly reload the full list without jumping
-        viewModelScope.launch(Dispatchers.IO) {
-            val showSystemPackages = currentSettingsViewModel?.settings?.value?.showSystemPackages ?: true
-            val showOfflinePackages = currentSettingsViewModel?.settings?.value?.showOfflinePackages ?: true
-            
-            val result = applicationUseCases.getFilteredApplications.execute(
-                showSystemPackages = showSystemPackages,
-                showOfflinePackages = showOfflinePackages,
-                searchQuery = "",
-                offset = 0
-            )
-            
-            when (result) {
-                is Result.Success -> {
-                    val data = result.data
-                    // Smoothly replace the current list without showing loading state
-                    _applicationState.value = ApplicationListState.Success(
-                        applications = data.applications,
-                        totalCount = data.totalCount
-                    )
-                }
-                is Result.Failure -> {
-                    _applicationState.value = ApplicationListState.Error(
-                        result.error.message ?: "Failed to load applications"
-                    )
-                }
-            }
-        }
+        refreshList()
     }
 
     fun updateFirewallStatus(value: FirewallStatus, serviceType: FirewallMode) {
@@ -270,52 +200,100 @@ class HomeViewModel @Inject constructor(
         _vpnPermissionRequested.value = isRequested
     }
 
-    fun loadApplications(reset: Boolean = false, settingsViewModel: SettingsViewModel? = null) {
-        Logger.info("HomeViewModel: loadApplications called - loading all applications")
-        if (reset) {
-            _applicationState.value = ApplicationListState.Loading
-        }
-        
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                // Get filter settings - use defaults if settingsViewModel is null
-                val showSystemPackages = settingsViewModel?.settings?.value?.showSystemPackages ?: true
-                val showOfflinePackages = settingsViewModel?.settings?.value?.showOfflinePackages ?: true
-                
-                // Debug logging for search
-                Logger.info("HomeViewModel: Loading applications with search='${_searchQuery.value}', showSystemPackages=$showSystemPackages, showOfflinePackages=$showOfflinePackages")
-                
-                val result = applicationUseCases.getFilteredApplications.execute(
-                    showSystemPackages = showSystemPackages,
-                    showOfflinePackages = showOfflinePackages,
-                    searchQuery = _searchQuery.value,
-                    offset = 0
+    /** Reads the list again with the current filters and search. A read still running is replaced. */
+    private fun refreshList(debounceMillis: Long = 0) {
+        listJob?.cancel()
+        listJob = viewModelScope.launch {
+            if (debounceMillis > 0) delay(debounceMillis)
+            val read = ++readCount
+            val query = _searchQuery.value
+            val settings = currentSettings()
+            val result = withContext(Dispatchers.IO) {
+                applicationUseCases.getFilteredApplications.execute(
+                    showSystemPackages = settings.showSystemPackages,
+                    showOfflinePackages = settings.showOfflinePackages,
+                    searchQuery = query
                 )
-                
-                when (result) {
-                    is Result.Success -> {
-                        val data = result.data
-                        Logger.info("HomeViewModel: Loaded ${data.applications.size} apps, totalCount=${data.totalCount}")
-                        _applicationState.value = ApplicationListState.Success(
-                            applications = data.applications,
-                            totalCount = data.totalCount
-                        )
-                    }
-                    is Result.Failure -> {
-                        _applicationState.value = ApplicationListState.Error(
-                            result.error.message ?: "Failed to load applications"
-                        )
-                    }
+            }.fold(
+                ifSuccess = { it },
+                ifFailure = {
+                    Logger.error("Failed to read the app list: ${it.message}")
+                    null
                 }
-            } catch (e: Exception) {
-                Logger.debug(e) { "[UI] Loading applications failed" }
-                _applicationState.value = ApplicationListState.Error(
-                    e.message ?: "Unknown error occurred"
-                )
-            }
+            )
+            showList(result, read)
         }
     }
-    
+
+    private suspend fun showList(result: FilteredApplicationResult?, read: Long) {
+        val current = _applicationState.value
+        _applicationState.value = when {
+            // A failed read never hides rows that are shown
+            result == null && current is ApplicationListState.Success -> current.copy(isRefreshing = scanRunning)
+            result == null && scanRunning -> ApplicationListState.FirstScan
+            result == null -> ApplicationListState.Error(context.getString(R.string.home_apps_load_failed))
+            result.applications.isEmpty() && current !is ApplicationListState.Success && !hasStoredApplications() -> when {
+                scanRunning -> ApplicationListState.FirstScan
+                lastScanFailed -> ApplicationListState.Error(context.getString(R.string.home_apps_load_failed))
+                else -> ApplicationListState.Success(emptyList(), 0)
+            }
+            else -> ApplicationListState.Success(withPendingRows(result.applications, read), result.totalCount, isRefreshing = scanRunning)
+        }
+    }
+
+    /** Whether any row is stored, whatever the filters. False also when the database cannot be read. */
+    private suspend fun hasStoredApplications(): Boolean = withContext(Dispatchers.IO) {
+        applicationUseCases.getFilteredApplications.execute(
+            showSystemPackages = true, showOfflinePackages = true, searchQuery = "", limit = 1
+        ).fold(ifSuccess = { it.totalCount > 0 }, ifFailure = { false })
+    }
+
+    private fun withPendingRows(rows: List<Application>, read: Long): List<Application> {
+        // A read started after the write settled has the row from the database
+        pendingRows.values.removeAll { read > it.settledAfterRead }
+        if (pendingRows.isEmpty()) return rows
+        val merged = rows.map { pendingRows[it.packageID]?.row ?: it }
+        val pinMoved = merged.indices.any { merged[it].isPinned != rows[it].isPinned }
+        return if (pinMoved) merged.sortedWith(LIST_ORDER) else merged
+    }
+
+    /** Filters and access defaults as the shared SettingsViewModel has them. update() sets them before it calls back. */
+    private fun currentSettings(): Settings = currentSettingsViewModel?.settings?.value ?: Settings()
+
+    /** Starts the package scan, or one more pass of it when it is running. The list stays on screen meanwhile. */
+    private fun requestPackageScan() {
+        if (scanJob?.isActive == true) {
+            rescanRequested = true
+            return
+        }
+        scanJob = viewModelScope.launch {
+            scanRunning = true
+            if (_applicationState.value is ApplicationListState.Loading) {
+                val startedAt = SystemClock.uptimeMillis()
+                refreshList()
+                listJob?.join()
+                Logger.debug { "[UI] Stored app list shown state=${_applicationState.value.javaClass.simpleName} in ${SystemClock.uptimeMillis() - startedAt} ms" }
+            }
+            do {
+                rescanRequested = false
+                val settings = currentSettings()
+                val startedAt = SystemClock.uptimeMillis()
+                val result = withContext(Dispatchers.IO) {
+                    PackageLoader(context.packageManager, applicationUseCases).loadPackages(settings)
+                }
+                lastScanFailed = result is Result.Failure
+                result.fold(
+                    ifSuccess = { added -> Logger.debug { "[Pkg] App scan done in ${SystemClock.uptimeMillis() - startedAt} ms added=$added" } },
+                    ifFailure = { Logger.error("Failed to scan the installed apps: ${it.message}") }
+                )
+                if (!rescanRequested) scanRunning = false
+                // Merges the scan into the list shown: the same Success, so the list and its scroll position stay
+                refreshList()
+                listJob?.join()
+            } while (rescanRequested)
+        }
+    }
+
     // Removed pagination - no longer needed
     fun loadMoreApplications(settingsViewModel: SettingsViewModel) {
         // No-op - pagination removed
@@ -336,6 +314,7 @@ class HomeViewModel @Inject constructor(
 
             // Update UI state IMMEDIATELY before database update for instant feedback
             if (updateUI) {
+                pendingRows[packageEntity.packageID] = PendingRow(packageEntity)
                 val currentState = _applicationState.value
                 if (currentState is ApplicationListState.Success) {
                     val updatedApplications = currentState.applications.map { app ->
@@ -354,6 +333,8 @@ class HomeViewModel @Inject constructor(
                     ifFailure = { Logger.error("Failed to update application ${packageEntity.packageID}: ${it.message}") }
                 )
             }
+            // Reads from now on see the write
+            pendingRows[packageEntity.packageID]?.takeIf { it.row === packageEntity }?.settledAfterRead = readCount
             Logger.info("HomeViewModel: Database updated for ${packageEntity.packageID}")
 
             if (firewallManager.rulesLoaded.value == FirewallStatus.ONLINE) {
@@ -372,34 +353,36 @@ class HomeViewModel @Inject constructor(
             Logger.info("HomeViewModel: togglePinned called for ${packageEntity.packageID}, newPinnedStatus=$newPinnedStatus")
 
             // Update UI state IMMEDIATELY for instant feedback
+            val updatedApp = packageEntity.copy(isPinned = newPinnedStatus)
+            pendingRows[packageEntity.packageID] = PendingRow(updatedApp)
             val currentState = _applicationState.value
             if (currentState is ApplicationListState.Success) {
-                val updatedApp = packageEntity.copy(isPinned = newPinnedStatus)
                 // Update the app in the list
                 val updatedApplications = currentState.applications.map { app ->
                     if (app.packageID == packageEntity.packageID) updatedApp else app
                 }
                 // Sort: pinned apps first
-                val sortedApplications = updatedApplications.sortedWith(
-                    compareByDescending<Application> { it.isPinned }
-                        .thenBy { it.displayName.lowercase(Locale.getDefault()) }
-                )
+                val sortedApplications = updatedApplications.sortedWith(LIST_ORDER)
                 _applicationState.value = currentState.copy(applications = sortedApplications)
                 Logger.info("HomeViewModel: UI state updated immediately for ${packageEntity.packageID}")
             }
 
             // Update database on IO thread
             withContext(Dispatchers.IO) {
-                applicationUseCases.updatePinnedStatus.execute(packageEntity.packageID, newPinnedStatus)
+                applicationUseCases.updatePinnedStatus.execute(packageEntity.packageID, newPinnedStatus).fold(
+                    ifSuccess = {},
+                    ifFailure = { Logger.error("Failed to pin application ${packageEntity.packageID}: ${it.message}") }
+                )
             }
+            pendingRows[packageEntity.packageID]?.takeIf { it.row === updatedApp }?.settledAfterRead = readCount
             Logger.info("HomeViewModel: Database updated for ${packageEntity.packageID}")
         }
     }
 
-    fun addPackageByName(name: String, settingsViewModel: SettingsViewModel) {
+    fun addPackageByName(name: String) {
         Logger.debug { "[UI] Package added pkg=$name, adding to the app list" }
         viewModelScope.launch {
-            val settings = settingsViewModel.settings.value
+            val settings = currentSettings()
             // The same new row as the firewall's receiver saves, with the access a new app gets
             val current = withContext(Dispatchers.IO) {
                 context.packageManager.currentApplication(name, settings.wiFiDefault, settings.cellularDefault)
@@ -407,12 +390,14 @@ class HomeViewModel @Inject constructor(
                 Logger.error("Package $name not found.")
                 return@launch
             }
-            applicationUseCases.handlePackageChange.execute(PackageChange.Installed(current)).fold(
+            withContext(Dispatchers.IO) {
+                applicationUseCases.handlePackageChange.execute(PackageChange.Installed(current))
+            }.fold(
                 ifSuccess = {},
                 ifFailure = { Logger.error("Failed to add application $name: ${it.message}") }
             )
-            loadPackages(settingsViewModel)
-            loadApplications(reset = false, settingsViewModel = settingsViewModel)
+            // The row is written, no scan needed; a burst of installs becomes about one read
+            refreshList(debounceMillis = PACKAGE_EVENT_DEBOUNCE_MS)
         }
     }
 
@@ -420,39 +405,21 @@ class HomeViewModel @Inject constructor(
         // Store settings reference for search and filtering
         currentSettingsViewModel = settingsViewModel
 
-        // Only load if we don't have data already and no load is running
-        val currentState = _applicationState.value
-        val needsLoad = currentState !is ApplicationListState.Success || currentState.applications.isEmpty()
-        if (needsLoad && initialLoadJob?.isActive != true) {
-            initialLoadJob = viewModelScope.launch(Dispatchers.IO) {
-                // Load packages from database with initial settings
-                loadPackages(settingsViewModel)
-
-                // Load applications from database on IO thread to prevent UI blocking
-                withContext(Dispatchers.Main) {
-                    loadApplications(reset = true, settingsViewModel = settingsViewModel)
-                }
-            }
-        }
-
-        // Register app change receiver once - do this immediately to avoid delays
+        // Before the first read, so no install or uninstall falls between the read and the scan
         if (appChangeReceiver == null) {
-            appChangeReceiver = AppChangeReceiver(createAppChangeCallback(settingsViewModel))
+            appChangeReceiver = AppChangeReceiver(createAppChangeCallback())
             appChangeReceiver?.register(context)
         }
 
-        // Set up callback to reload when settings change
         settingsViewModel.onAppFilteringSettingsChanged = {
-            Logger.info("HomeViewModel: onAppFilteringSettingsChanged triggered, reloading packages and applications")
-            viewModelScope.launch(Dispatchers.IO) {
-                // Reload packages from system with new settings on IO thread
-                loadPackages(settingsViewModel)
-                // Then reload the application list view on main thread
-                withContext(Dispatchers.Main) {
-                    loadApplications(reset = true, settingsViewModel = settingsViewModel)
-                }
-            }
+            Logger.debug { "[UI] App filters changed, showing the stored rows, then scanning" }
+            // Stored rows at once; rows for apps the new filters show that have none yet come with the scan
+            refreshList()
+            requestPackageScan()
         }
+
+        // The stored list first, then the scan; a recreated activity keeps the list it has
+        if (_applicationState.value !is ApplicationListState.Success) requestPackageScan()
     }
 
     fun loadIcons(applications: List<Application>, settingsViewModel: SettingsViewModel, color: Color) {
@@ -530,22 +497,24 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private suspend fun loadPackages(settingsViewModel: SettingsViewModel) {
-        PackageLoader(context.packageManager, applicationUseCases).loadPackages(settingsViewModel.settings.value)
-    }
-
-    private fun createAppChangeCallback(settingsViewModel: SettingsViewModel) = object : AppChangeCallback {
+    private fun createAppChangeCallback() = object : AppChangeCallback {
         override fun onAppInstalled(packageName: String?) {
-            packageName?.let { addPackageByName(it, settingsViewModel) }
+            packageName?.let { addPackageByName(it) }
         }
 
         override fun onAppUninstalled(packageName: String?, dataRemoved: Boolean) {
-            packageName?.let {
-                Logger.debug { "[UI] Package removed pkg=$it dataRemoved=$dataRemoved" }
+            packageName?.let { pkg ->
+                Logger.debug { "[UI] Package removed pkg=$pkg dataRemoved=$dataRemoved" }
                 viewModelScope.launch {
-                    applicationUseCases.handlePackageChange.execute(PackageChange.Removed(it, dataRemoved)).fold(
-                        ifSuccess = { loadApplications(reset = false, settingsViewModel = settingsViewModel) },
-                        ifFailure = { error -> Logger.error("Failed to remove application $it: ${error.message}") }
+                    withContext(Dispatchers.IO) {
+                        applicationUseCases.handlePackageChange.execute(PackageChange.Removed(pkg, dataRemoved))
+                    }.fold(
+                        ifSuccess = {
+                            // A row kept by pm uninstall -k has no icon any more and is hidden; a reinstall loads a new one
+                            iconMap.value = iconMap.value - pkg
+                            refreshList(debounceMillis = PACKAGE_EVENT_DEBOUNCE_MS)
+                        },
+                        ifFailure = { error -> Logger.error("Failed to remove application $pkg: ${error.message}") }
                     )
                 }
             }
@@ -559,7 +528,7 @@ class HomeViewModel @Inject constructor(
                     }
                     // The update may bring a new icon
                     iconMap.value = iconMap.value - it
-                    loadApplications(reset = false, settingsViewModel = settingsViewModel)
+                    refreshList(debounceMillis = PACKAGE_EVENT_DEBOUNCE_MS)
                 }
             }
         }
@@ -617,9 +586,17 @@ class HomeViewModel @Inject constructor(
     
     override fun onCleared() {
         super.onCleared()
-        searchJob?.cancel()
         // Registered on the application context: without this it outlives the ViewModel and every new one adds another
         appChangeReceiver?.unregister(context)
         appChangeReceiver = null
+    }
+
+    private companion object {
+        const val SEARCH_DEBOUNCE_MS = 300L
+        const val PACKAGE_EVENT_DEBOUNCE_MS = 250L
+
+        // The DAO's ORDER BY is_pinned DESC, display_name COLLATE NOCASE
+        val LIST_ORDER = compareByDescending<Application> { it.isPinned }
+            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.displayName }
     }
 }

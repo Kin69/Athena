@@ -41,6 +41,7 @@ import com.kin.athena.data.service.billing.BillingProvider
 import com.kin.athena.presentation.theme.EasyWallTheme
 import com.kin.athena.presentation.navigation.AppNavHost
 import com.kin.athena.presentation.navigation.routes.HomeRoutes
+import com.kin.athena.presentation.screens.home.viewModel.ApplicationListState
 import com.kin.athena.presentation.screens.home.viewModel.HomeViewModel
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.FileHelper
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.HostState
@@ -139,9 +140,10 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     
-                    // Hide the splash screen once the app list has loaded or failed
+                    // Hide the splash screen once the stored list or the error can be drawn; a first start's scan waits for the cap
                     LaunchedEffect(homeViewModel.applicationState.value) {
-                        if (homeViewModel.applicationState.value !is com.kin.athena.presentation.screens.home.viewModel.ApplicationListState.Loading) {
+                        val state = homeViewModel.applicationState.value
+                        if (state is ApplicationListState.Success || state is ApplicationListState.Error) {
                             viewModel.showSlashScreen(true)
                         }
                     }

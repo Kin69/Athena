@@ -20,10 +20,19 @@ package com.kin.athena.presentation.screens.home.viewModel
 import com.kin.athena.domain.model.Application
 
 sealed class ApplicationListState {
+    /** Before the stored list has been read: one database read after start, behind the splash screen. */
     object Loading : ApplicationListState()
+
+    /** Nothing stored yet (first start, or data cleared) and the first package scan is running. */
+    object FirstScan : ApplicationListState()
+
     data class Success(
         val applications: List<Application>,
-        val totalCount: Int
+        val totalCount: Int,
+        /** A package scan is running and may still add, remove or rename rows. */
+        val isRefreshing: Boolean = false
     ) : ApplicationListState()
+
+    /** Nothing to show: the stored list cannot be read and the scan did not fix it. */
     data class Error(val message: String) : ApplicationListState()
 }
