@@ -116,6 +116,8 @@ import com.kin.athena.presentation.screens.home.viewModel.HomeViewModel
 import com.kin.athena.presentation.screens.home.viewModel.ApplicationListState
 import android.graphics.drawable.Drawable
 import android.os.SystemClock
+import android.view.ViewTreeObserver
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -394,6 +396,18 @@ private fun HomeScreenContent(
     val applicationState = homeViewModel.applicationState.value
     val searchQuery = homeViewModel.searchQuery.value
 
+    // The window's first frame has the app bar only and the list follows in the next one: a first frame with the whole
+    // list can take so long on a slow phone that Android shows the window empty (black) until it is drawn
+    val view = LocalView.current
+    if (!homeViewModel.windowDrawn.value) {
+        DisposableEffect(view) {
+            val observer = view.viewTreeObserver
+            val listener = ViewTreeObserver.OnDrawListener { view.post { homeViewModel.setWindowDrawn() } }
+            observer.addOnDrawListener(listener)
+            onDispose { if (observer.isAlive) observer.removeOnDrawListener(listener) }
+        }
+    }
+
     when (applicationState) {
         // Only until the stored list is read, behind the splash screen
         is ApplicationListState.Loading -> Unit
@@ -411,7 +425,9 @@ private fun HomeScreenContent(
         }
 
         is ApplicationListState.Success -> {
-            if (applicationState.applications.isEmpty() && searchQuery.isEmpty() && !applicationState.isRefreshing) {
+            if (!homeViewModel.windowDrawn.value) {
+                Unit
+            } else if (applicationState.applications.isEmpty() && searchQuery.isEmpty() && !applicationState.isRefreshing) {
                 // Never an empty area without a word: the filters hide every app
                 Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     MaterialText(

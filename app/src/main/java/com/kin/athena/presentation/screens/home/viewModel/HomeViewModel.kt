@@ -68,6 +68,10 @@ class HomeViewModel @Inject constructor(
     private val _applicationState = mutableStateOf<ApplicationListState>(ApplicationListState.Loading)
     val applicationState: State<ApplicationListState> = _applicationState
 
+    // Whether the window has drawn its first frame, see HomeScreenContent
+    private val _windowDrawn = mutableStateOf(false)
+    val windowDrawn: State<Boolean> = _windowDrawn
+
     private val _searchQuery = mutableStateOf("")
     val searchQuery: State<String> = _searchQuery
 
@@ -182,6 +186,10 @@ class HomeViewModel @Inject constructor(
         lastRefreshTime = currentTime
         // Rows written meanwhile by the firewall services or the details screen
         if (state is ApplicationListState.Error) requestPackageScan() else refreshList()
+    }
+
+    fun setWindowDrawn() {
+        _windowDrawn.value = true
     }
 
     fun updateSearchQuery(query: String) {
