@@ -2,4 +2,5 @@
 <resources>
     <string name="common_search">اللغة العربية</string>
     <string name="common_logs">ع ر ب ي ة</string>
+    <string name="home_apps_loading">جارٍ تحميل التطبيقات</string>
 </resources>

@@ -113,6 +113,7 @@ import com.kin.athena.presentation.screens.home.components.BottomMenu
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
 import com.kin.athena.presentation.screens.home.components.SearchBar
 import com.kin.athena.presentation.screens.home.viewModel.HomeViewModel
+import com.kin.athena.presentation.screens.home.components.ApplicationListSkeleton
 import com.kin.athena.presentation.screens.home.viewModel.ApplicationListState
 import android.graphics.drawable.Drawable
 import com.kin.athena.presentation.screens.settings.components.IconType
@@ -419,11 +420,7 @@ private fun HomeScreenContent(
         is ApplicationListState.Loading -> Unit
 
         // First start: nothing stored yet, the first scan is running
-        is ApplicationListState.FirstScan -> {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-        }
+        is ApplicationListState.FirstScan -> ApplicationListSkeleton()
 
         is ApplicationListState.Error -> {
             Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {

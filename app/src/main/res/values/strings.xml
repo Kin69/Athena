@@ -128,6 +128,7 @@
     <string name="home_preparing_commands">Preparing firewall commands…</string>
     <string name="home_executing_commands">Executing commands…</string>
     <string name="home_rules_applied">Firewall rules applied successfully</string>
+    <string name="home_apps_loading">Loading apps</string>
     <string name="home_apps_load_failed">Could not load the app list</string>
     <string name="home_gms_warning">Incoming messages are received by Google Play Services and cannot be blocked by blocking this app</string>
     <string name="permissions_request">Permissions Request</string>
