@@ -1,10 +1,7 @@
--dontwarn org.bouncycastle.jsse.**
--dontwarn org.conscrypt.**
--dontwarn org.openjsse.**
--dontwarn sun.net.spi.nameservice.**
--dontwarn org.slf4j.**
--dontwarn lombok.**
--dontwarn org.xbill.DNS.**
+# Optional dependencies of dnsjava and slf4j that are not on the classpath
+-dontwarn lombok.Generated
+-dontwarn org.slf4j.impl.StaticLoggerBinder
+
 # The native engine (cpp/athena.c) looks these up by name and signature with GetMethodID
 -keepclassmembers class com.kin.athena.service.vpn.service.TunnelManager {
     private int onTcpPacketReceived(byte[], int, java.lang.String);
@@ -14,18 +11,6 @@
     private void onResetBeforeDone(long, int, long);
     private boolean protectSocket(int);
 }
- -dontwarn java.nio.**
- -dontwarn java.nio.channels.**
- -dontwarn com.kin.athena.**
--dontwarn java.nio.**
-
-# Fix InetAddressResolverProvider service warning
--dontwarn java.net.spi.InetAddressResolverProvider
--dontwarn java.net.spi.**
--dontnote java.net.spi.**
-
-# Suppress kotlinx-serialization R8 warnings
--dontwarn kotlinx.serialization.**
 
 # Gson fills the license response by field name. Retrofit's own rules cover LicenseApi.
 -keep class com.kin.athena.data.remote.LicenseResponse { <fields>; <init>(...); }
