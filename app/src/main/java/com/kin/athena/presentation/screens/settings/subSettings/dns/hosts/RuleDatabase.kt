@@ -171,6 +171,9 @@ class RuleDatabase {
         val allowExact = HashList(previous.allowExact.size)
         val allowWithSubdomains = HashList(previous.allowWithSubdomains.size)
         val patterns = DomainPatterns.Builder()
+
+        // False when a list could not be read to the end or has no fingerprint, so the next load reads the lists again
+        var complete = true
     }
 
     // Replaced as a whole, so lookups on the tunnel thread never see a half-loaded rule set
@@ -178,6 +181,9 @@ class RuleDatabase {
     private var snapshot = Snapshot(NO_HASHES, NO_HASHES, NO_HASHES, NO_HASHES, DomainPatterns.EMPTY)
     private val requested = AtomicLong(0)
     private var completed = 0L // guarded by parseLock
+
+    // Guarded by parseLock: the inputs of the loaded rules, null when they must be read again on the next load
+    private var loadedInputs: Long? = null
 
     // Guarded by parseLock: the inputs of the last load that ran out of memory, and its SystemClock.elapsedRealtime()
     private var outOfMemoryInputs: Long? = null
@@ -225,8 +231,14 @@ class RuleDatabase {
                 completed = covers
                 return@withLock null
             }
+            // Also true when every download was answered "not modified"
+            if (inputs != null && inputs == loadedInputs) {
+                Logger.debug { "[Blocklist] Skipping rebuild, no list file or exception changed since the last load" }
+                completed = covers
+                return@withLock null
+            }
             val result = try {
-                rebuild(rootMode, progressCallback)
+                rebuild(rootMode, inputs, progressCallback)
             } catch (e: OutOfMemoryError) {
                 // The half-built rules are dropped and the loaded ones stay in use
                 Logger.error("Out of memory loading the domain rules, keeping the ${blockedCount.value} loaded ones", e)
@@ -246,8 +258,11 @@ class RuleDatabase {
         }
     }
 
-    /** A fingerprint of what a load reads: each list's location, state, file size and time, and the exceptions. */
-    private fun inputSignature(): Long {
+    /**
+     * A fingerprint of what a load reads: each list's location, state, file size and time, and the exceptions.
+     * Null when the lists changed while it was taken.
+     */
+    private fun inputSignature(): Long? {
         var signature = FNV_OFFSET
         fun add(value: String) {
             for (c in value) {
@@ -257,26 +272,31 @@ class RuleDatabase {
             signature = (signature xor 0x1fL) * FNV_PRIME
         }
 
-        for (item in config.hosts.items) {
-            if (item.state == HostState.IGNORE) continue
-            add(item.data)
-            add(item.state.name)
-            val file = FileHelper.getItemFile(item)
-            if (file != null) {
-                add(file.length().toString())
-                add(file.lastModified().toString())
+        try {
+            for (item in config.hosts.items) {
+                if (item.state == HostState.IGNORE) continue
+                add(item.data)
+                add(item.state.name)
+                val file = FileHelper.getItemFile(item)
+                if (file != null) {
+                    add(file.length().toString())
+                    add(file.lastModified().toString())
+                }
             }
-        }
-        add("exceptions")
-        for (exception in config.hosts.exceptions) {
-            add(exception.data)
-            add(exception.state.name)
+            add("exceptions")
+            for (exception in config.hosts.exceptions) {
+                add(exception.data)
+                add(exception.state.name)
+            }
+        } catch (e: ConcurrentModificationException) {
+            Logger.debug { "[Blocklist] Lists changed while taking their fingerprint" }
+            return null
         }
         return signature
     }
 
     @Throws(InterruptedException::class)
-    private suspend fun rebuild(rootMode: Boolean, progressCallback: (suspend (Int) -> Unit)?): List<String>? {
+    private suspend fun rebuild(rootMode: Boolean, inputs: Long?, progressCallback: (suspend (Int) -> Unit)?): List<String>? {
         val startedAt = System.currentTimeMillis()
 
         val sortedHostItems = config.hosts.items
@@ -344,6 +364,7 @@ class RuleDatabase {
             patterns = patterns,
         )
         snapshot = newSnapshot
+        loadedInputs = if (build.complete) inputs else null
         blockedCount.value = exact.size + withSubdomains.size
         val totalRules = exact.size + withSubdomains.size + patterns.templateCount + patterns.wildcardCount + patterns.regexCount
         val allowed = newSnapshot.allowExact.size + newSnapshot.allowWithSubdomains.size
@@ -363,6 +384,10 @@ class RuleDatabase {
     private fun loadItem(build: Build, item: HostFile, rootMode: Boolean): List<String>? {
         if (item.state == HostState.IGNORE) {
             return null
+        }
+        // A file picked in the system picker has no size or time in the fingerprint, so it is read on every load
+        if (item.data.startsWith("content://")) {
+            build.complete = false
         }
 
         val reader = try {
@@ -485,6 +510,7 @@ class RuleDatabase {
             return hosts
         } catch (e: IOException) {
             Logger.error("${item.title}: Failed to read after $count items", e)
+            build.complete = false
             return hosts
         }
     }
