@@ -29,7 +29,7 @@ android {
             useSupportLibrary = true
         }
         androidResources {
-            localeFilters += listOf("en","ca","de","es","fr","pl")
+            localeFilters += listOf("en", "de", "es", "fr", "pt-rBR", "zh-rCN")
         }
         externalNativeBuild {
             cmake {
