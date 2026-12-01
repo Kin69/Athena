@@ -5,7 +5,15 @@
 -dontwarn org.slf4j.**
 -dontwarn lombok.**
 -dontwarn org.xbill.DNS.**
- -keep class com.kin.athena.service.vpn.** { *; }
+# The native engine (cpp/athena.c) looks these up by name and signature with GetMethodID
+-keepclassmembers class com.kin.athena.service.vpn.service.TunnelManager {
+    private int onTcpPacketReceived(byte[], int, java.lang.String);
+    private boolean onUdpPacketReceived(byte[], int, java.lang.String);
+    private boolean onIcmpPacketReceived(byte[], int, java.lang.String);
+    private void onUpstreamDns(boolean, long);
+    private void onResetBeforeDone(long, int, long);
+    private boolean protectSocket(int);
+}
  -dontwarn java.nio.**
  -dontwarn java.nio.channels.**
  -dontwarn com.kin.athena.**
