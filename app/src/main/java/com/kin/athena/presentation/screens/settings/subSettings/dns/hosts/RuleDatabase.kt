@@ -12,6 +12,7 @@
 
 package com.kin.athena.presentation.screens.settings.subSettings.dns.hosts
 
+import android.os.SystemClock
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.Shell
 import com.kin.athena.presentation.config
@@ -43,6 +44,9 @@ class RuleDatabase {
         private const val FNV_PRIME = 0x100000001b3L
 
         private val NO_HASHES = LongArray(0)
+
+        // Lists that ran out of memory are loaded again only when they change or after this time
+        private const val OUT_OF_MEMORY_RETRY_MILLIS = 60 * 60 * 1000L
 
         private fun hash(name: String, start: Int): Long {
             var hash = FNV_OFFSET
@@ -175,6 +179,10 @@ class RuleDatabase {
     private val requested = AtomicLong(0)
     private var completed = 0L // guarded by parseLock
 
+    // Guarded by parseLock: the inputs of the last load that ran out of memory, and its SystemClock.elapsedRealtime()
+    private var outOfMemoryInputs: Long? = null
+    private var outOfMemoryAt = 0L
+
     /**
      * Hosts-file and plain-domain lines block only that name. ABP "||x^" and dnsmasq "address=/x/" lines
      * block the name and its subdomains. Allow rules (allowlists, "@@||x^", allow exceptions) win over blocks.
@@ -209,16 +217,62 @@ class RuleDatabase {
                 return@withLock null
             }
             val covers = requested.get()
+            val inputs = if (rootMode) null else inputSignature()
+            if (inputs != null && inputs == outOfMemoryInputs &&
+                SystemClock.elapsedRealtime() - outOfMemoryAt < OUT_OF_MEMORY_RETRY_MILLIS
+            ) {
+                Logger.debug { "[Blocklist] Skipping rebuild, the same lists ran out of memory ${(SystemClock.elapsedRealtime() - outOfMemoryAt) / 1000} s ago" }
+                completed = covers
+                return@withLock null
+            }
             val result = try {
                 rebuild(rootMode, progressCallback)
             } catch (e: OutOfMemoryError) {
                 // The half-built rules are dropped and the loaded ones stay in use
                 Logger.error("Out of memory loading the domain rules, keeping the ${blockedCount.value} loaded ones", e)
+                if (!rootMode) {
+                    // The requests waiting for this load would run out of memory the same way
+                    completed = covers
+                    outOfMemoryInputs = inputs
+                    outOfMemoryAt = SystemClock.elapsedRealtime()
+                }
                 return@withLock null
             }
-            if (!rootMode) completed = covers
+            if (!rootMode) {
+                completed = covers
+                outOfMemoryInputs = null
+            }
             result
         }
+    }
+
+    /** A fingerprint of what a load reads: each list's location, state, file size and time, and the exceptions. */
+    private fun inputSignature(): Long {
+        var signature = FNV_OFFSET
+        fun add(value: String) {
+            for (c in value) {
+                signature = (signature xor c.code.toLong()) * FNV_PRIME
+            }
+            // Separator, so "ab" + "c" differs from "a" + "bc"
+            signature = (signature xor 0x1fL) * FNV_PRIME
+        }
+
+        for (item in config.hosts.items) {
+            if (item.state == HostState.IGNORE) continue
+            add(item.data)
+            add(item.state.name)
+            val file = FileHelper.getItemFile(item)
+            if (file != null) {
+                add(file.length().toString())
+                add(file.lastModified().toString())
+            }
+        }
+        add("exceptions")
+        for (exception in config.hosts.exceptions) {
+            add(exception.data)
+            add(exception.state.name)
+        }
+        return signature
     }
 
     @Throws(InterruptedException::class)
