@@ -26,6 +26,7 @@ import java.net.HttpURLConnection
 import java.net.MalformedURLException
 import java.net.SocketTimeoutException
 import java.net.URL
+import java.security.MessageDigest
 import java.util.Date
 import javax.net.ssl.HttpsURLConnection
 
@@ -193,7 +194,9 @@ class RuleDatabaseItemUpdate(
         var outStream: FileOutputStream? = singleWriterMultipleReaderFile.startWrite()
         try {
             Logger.debug("${item.title}: Starting file download")
-            copyStream(inStream, outStream!!)
+            val previousHash = FileHelper.readItemHash(file)
+            val digest = MessageDigest.getInstance("SHA-256")
+            copyStream(inStream, outStream!!, digest)
 
             singleWriterMultipleReaderFile.finishWrite(outStream)
             outStream = null
@@ -201,6 +204,10 @@ class RuleDatabaseItemUpdate(
             if (connection.lastModified == 0L || !file.setLastModified(connection.lastModified)) {
                 Logger.debug("${item.title}: Could not set last modified timestamp")
             }
+            // The rules are loaded again only when the content changed, not when the same bytes were downloaded again
+            val hash = digest.digest().joinToString("") { "%02x".format(it) }
+            FileHelper.writeItemHash(file, hash)
+            Logger.debug { "[Blocklist] ${item.title}: content ${if (hash == previousHash) "unchanged" else "changed"}" }
         } finally {
             if (outStream != null) {
                 singleWriterMultipleReaderFile.failWrite(outStream)
@@ -209,11 +216,12 @@ class RuleDatabaseItemUpdate(
     }
 
     @Throws(IOException::class)
-    fun copyStream(inStream: InputStream, outStream: OutputStream) {
+    fun copyStream(inStream: InputStream, outStream: OutputStream, digest: MessageDigest) {
         val buffer = ByteArray(65536) // 64KB buffer for faster downloads
         var rc = inStream.read(buffer)
         while (rc != -1) {
             outStream.write(buffer, 0, rc)
+            digest.update(buffer, 0, rc)
             rc = inStream.read(buffer)
         }
     }

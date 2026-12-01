@@ -259,8 +259,9 @@ class RuleDatabase {
     }
 
     /**
-     * A fingerprint of what a load reads: each list's location, state, file size and time, and the exceptions.
-     * Null when the lists changed while it was taken.
+     * A fingerprint of what a load reads: each list's location, state and content, and the exceptions. The content is the
+     * SHA-256 recorded at the download, so the same bytes downloaded again count as unchanged; a file without a valid
+     * record counts by its size and time. Null when the lists changed while it was taken.
      */
     private fun inputSignature(): Long? {
         var signature = FNV_OFFSET
@@ -279,8 +280,13 @@ class RuleDatabase {
                 add(item.state.name)
                 val file = FileHelper.getItemFile(item)
                 if (file != null) {
-                    add(file.length().toString())
-                    add(file.lastModified().toString())
+                    val hash = FileHelper.readItemHash(file)
+                    if (hash != null) {
+                        add(hash)
+                    } else {
+                        add(file.length().toString())
+                        add(file.lastModified().toString())
+                    }
                 }
             }
             add("exceptions")

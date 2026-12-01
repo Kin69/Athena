@@ -63,6 +63,30 @@ object FileHelper{
             null
         }
 
+    // A downloaded list's SHA-256, with the size and time of the file it was taken from
+    private fun getItemHashFile(file: File): File = File(file.path + ".sha256")
+
+    fun writeItemHash(file: File, hash: String) {
+        try {
+            getItemHashFile(file).writeText("$hash ${file.length()} ${file.lastModified()}")
+        } catch (e: IOException) {
+            Logger.debug(e) { "[Blocklist] Cannot record the hash of ${file.name}" }
+        }
+    }
+
+    /** The recorded SHA-256 of [file], or null when none was recorded or the file changed since. */
+    fun readItemHash(file: File): String? {
+        val parts = try {
+            getItemHashFile(file).readText().split(' ')
+        } catch (e: IOException) {
+            return null
+        }
+        if (parts.size != 3 || parts[1] != file.length().toString() || parts[2] != file.lastModified().toString()) {
+            return null
+        }
+        return parts[0]
+    }
+
     fun openItemFile(host: HostFile): InputStreamReader? {
         return if (host.data.startsWith("content://")) {
             try {
