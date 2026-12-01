@@ -176,10 +176,6 @@ fun HomeScreen(
     // Track security icon position for onboarding
     var securityIconPosition by remember { mutableStateOf(Offset.Zero) }
 
-    LaunchedEffect(Unit) {
-        homeViewModel.initialize(settingsViewModel)
-    }
-
     // Refresh visible applications when returning to HomeScreen and close menu when navigating away
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose {
@@ -419,11 +415,19 @@ private fun HomeScreenContent(
 
     when (applicationState) {
         is ApplicationListState.Loading -> {
-            // Don't show loading indicator - let the list appear instantly
+            // The splash does not wait for the list, so show progress until it arrives
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
         }
 
         is ApplicationListState.Error -> {
-            // Don't show error - silently retry or show empty state
+            Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                MaterialText(
+                    title = stringResource(id = R.string.home_apps_load_failed),
+                    center = true
+                )
+            }
         }
 
         is ApplicationListState.Success -> {

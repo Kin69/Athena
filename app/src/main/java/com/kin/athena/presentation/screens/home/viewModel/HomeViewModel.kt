@@ -83,6 +83,9 @@ class HomeViewModel @Inject constructor(
     // Icon cache
     val iconMap: MutableState<Map<String, Drawable?>> = mutableStateOf(emptyMap())
     
+    // Initial package and list load started by initialize()
+    private var initialLoadJob: Job? = null
+
     // Track icon loading to prevent duplicates
     private var iconLoadingJob: Job? = null
     private var lastIconLoadSize = 0
@@ -417,10 +420,11 @@ class HomeViewModel @Inject constructor(
         // Store settings reference for search and filtering
         currentSettingsViewModel = settingsViewModel
 
-        // Only load if we don't have data already
+        // Only load if we don't have data already and no load is running
         val currentState = _applicationState.value
-        if (currentState !is ApplicationListState.Success || currentState.applications.isEmpty()) {
-            viewModelScope.launch(Dispatchers.IO) {
+        val needsLoad = currentState !is ApplicationListState.Success || currentState.applications.isEmpty()
+        if (needsLoad && initialLoadJob?.isActive != true) {
+            initialLoadJob = viewModelScope.launch(Dispatchers.IO) {
                 // Load packages from database with initial settings
                 loadPackages(settingsViewModel)
 

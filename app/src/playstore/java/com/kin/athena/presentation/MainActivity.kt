@@ -18,6 +18,7 @@
 package com.kin.athena.presentation
 
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -66,10 +67,13 @@ class MainActivity : AppCompatActivity() {
     lateinit var billingProvider: BillingProvider
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
         billingProvider.setActivity(this)
-        installSplashScreen().apply {
-            setKeepOnScreenCondition { !viewModel.isReady.value }
+        // The window gets no input focus until it draws, so never hold the first frame for long
+        val splashDeadline = SystemClock.uptimeMillis() + SPLASH_MAX_MILLIS
+        splashScreen.setKeepOnScreenCondition {
+            !viewModel.isReady.value && SystemClock.uptimeMillis() < splashDeadline
         }
         enableEdgeToEdge()
         setupUI(savedInstanceState == null)
@@ -135,9 +139,9 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     
-                    // Watch for when apps are loaded and hide splash screen
+                    // Hide the splash screen once the app list has loaded or failed
                     LaunchedEffect(homeViewModel.applicationState.value) {
-                        if (homeViewModel.applicationState.value is com.kin.athena.presentation.screens.home.viewModel.ApplicationListState.Success) {
+                        if (homeViewModel.applicationState.value !is com.kin.athena.presentation.screens.home.viewModel.ApplicationListState.Loading) {
                             viewModel.showSlashScreen(true)
                         }
                     }
@@ -174,5 +178,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
         return true
+    }
+
+    private companion object {
+        const val SPLASH_MAX_MILLIS = 1000L
     }
 }
