@@ -22,4 +22,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "Athena"
 include(":app")
+include(":baselineprofile")
  

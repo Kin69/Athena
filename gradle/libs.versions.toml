@@ -28,7 +28,10 @@ appcompat = "1.8.0"
 workRuntimeKtx = "2.12.0"
 hiltCommon = "1.4.0"
 m3color = "2026.1"
+benchmark = "1.5.0"
 profileinstaller = "1.4.1"
+uiautomator = "2.4.1"
+androidxJunit = "1.3.0"
 
 [libraries]
 # DataStore
@@ -72,6 +75,9 @@ androidx-hilt-common = { group = "androidx.hilt", name = "hilt-common", version.
 
 # Baseline profile
 androidx-profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }
+androidx-benchmark-macro-junit4 = { module = "androidx.benchmark:benchmark-macro-junit4", version.ref = "benchmark" }
+androidx-uiautomator = { module = "androidx.test.uiautomator:uiautomator", version.ref = "uiautomator" }
+androidx-junit = { module = "androidx.test.ext:junit", version.ref = "androidxJunit" }
 
 # AGP 9 bundles an older Kotlin Gradle plugin; this classpath entry raises it.
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
@@ -83,6 +89,8 @@ m3color = { module = "com.github.Kyant0:m3color", version.ref = "m3color" }
 hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 android-application = { id = "com.android.application", version.ref = "agp" }
+android-test = { id = "com.android.test", version.ref = "agp" }
+baselineprofile = { id = "androidx.baselineprofile", version.ref = "benchmark" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 kotlin-parcelize = { id = "org.jetbrains.kotlin.plugin.parcelize", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

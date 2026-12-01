@@ -6,6 +6,7 @@ plugins {
     alias(libs.plugins.hilt)
     alias(libs.plugins.kotlin.parcelize)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.baselineprofile)
 }
 
 val athenaNdkVersion = providers.gradleProperty("athena.ndkVersion").getOrElse("30.0.16248370")
@@ -175,6 +176,13 @@ android {
     }
 }
 
+baselineProfile {
+    // One profile for both flavors; generated on request (see :baselineprofile), not on every release build
+    mergeIntoMain = true
+    automaticGenerationDuringBuild = false
+    dexLayoutOptimization = true
+}
+
 dependencies {
     implementation(libs.m3color)
 
@@ -201,6 +209,7 @@ dependencies {
 
     // Installs the baseline profiles in the APK on every install source, not only Play
     implementation(libs.androidx.profileinstaller)
+    "baselineProfile"(project(":baselineprofile"))
 
     // AndroidX
     implementation(libs.androidx.appcompat)
