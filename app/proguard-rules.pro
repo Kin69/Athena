@@ -9,9 +9,6 @@
 -keep class org.xbill.DNS.** { *; }
 -dontwarn org.xbill.DNS.**
 -keepattributes Signature
--keepclassmembers class * {
-    @java.lang.Override *;
-}
 -keep class dagger.** { *; }
 -keep class **$$HiltComponents** { *; }
 -keep class **_Hilt { *; }
@@ -32,18 +29,12 @@
  -dontwarn java.nio.**
  -dontwarn java.nio.channels.**
  -dontwarn com.kin.athena.**
--keep class java.nio.** { *; }
 -dontwarn java.nio.**
 
 # Fix InetAddressResolverProvider service warning
 -dontwarn java.net.spi.InetAddressResolverProvider
 -dontwarn java.net.spi.**
 -dontnote java.net.spi.**
-
-# Keep service files and providers
--keepclassmembers class * {
-    *** loadService(***);
-}
 
 # Suppress kotlinx-serialization R8 warnings
 -dontwarn kotlinx.serialization.**
@@ -104,7 +95,6 @@
 -keepclassmembers class rikka.shizuku.Shizuku$UserServiceArgs {
     *;
 }
--keep class android.content.ServiceConnection { *; }
 -keepclassmembers class * implements android.content.ServiceConnection {
     *;
 }
