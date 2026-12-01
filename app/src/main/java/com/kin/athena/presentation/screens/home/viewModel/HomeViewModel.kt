@@ -19,6 +19,7 @@ package com.kin.athena.presentation.screens.home.viewModel
 
 import android.content.Context
 import android.graphics.drawable.Drawable
+import android.os.Process
 import android.os.SystemClock
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
@@ -76,6 +77,10 @@ class HomeViewModel @Inject constructor(
     private var rescanRequested = false
     private var scanRunning = false
     private var lastScanFailed = false
+
+    // Debug builds: whether the first rows and the list after the first scan have been logged, see logShownTimes()
+    private var firstRowsLogged = false
+    private var fullListLogged = false
 
     // Rows changed from the list whose write may not be visible to a read yet, by package. Without them a read that
     // started before the write puts the old access back on screen. Main thread only, like the fields above.
@@ -238,6 +243,22 @@ class HomeViewModel @Inject constructor(
                 else -> ApplicationListState.Success(emptyList(), 0)
             }
             else -> ApplicationListState.Success(withPendingRows(result.applications, read), result.totalCount, isRefreshing = scanRunning)
+        }
+        if (Logger.isDebug) logShownTimes()
+    }
+
+    /** Logs when the list first has rows and when it first has the scan's result, in ms since the process started. */
+    private fun logShownTimes() {
+        val state = _applicationState.value as? ApplicationListState.Success ?: return
+        if (state.applications.isEmpty()) return
+        val sinceStart = SystemClock.uptimeMillis() - Process.getStartUptimeMillis()
+        if (!firstRowsLogged) {
+            firstRowsLogged = true
+            Logger.debug { "[Perf] First app rows shown rows=${state.applications.size} at $sinceStart ms after process start" }
+        }
+        if (!fullListLogged && !state.isRefreshing) {
+            fullListLogged = true
+            Logger.debug { "[Perf] Scanned app list shown rows=${state.applications.size} at $sinceStart ms after process start" }
         }
     }
 
