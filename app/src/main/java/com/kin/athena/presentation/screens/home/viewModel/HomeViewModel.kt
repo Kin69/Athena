@@ -192,6 +192,16 @@ class HomeViewModel @Inject constructor(
         _windowDrawn.value = true
     }
 
+    // Whether the list (or the text that stands for it) has been drawn once; the splash screen covers the app until then
+    private val _listDrawn = mutableStateOf(false)
+    val listDrawn: State<Boolean> = _listDrawn
+
+    fun setListDrawn() {
+        if (_listDrawn.value) return
+        _listDrawn.value = true
+        Logger.debug { "[Perf] App list drawn at ${SystemClock.uptimeMillis() - Process.getStartUptimeMillis()} ms after process start" }
+    }
+
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
         refreshList(debounceMillis = SEARCH_DEBOUNCE_MS)

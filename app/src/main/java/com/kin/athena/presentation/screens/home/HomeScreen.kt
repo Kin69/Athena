@@ -118,6 +118,7 @@ import android.graphics.drawable.Drawable
 import android.os.SystemClock
 import android.view.ViewTreeObserver
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -416,7 +417,7 @@ private fun HomeScreenContent(
         is ApplicationListState.FirstScan -> Unit
 
         is ApplicationListState.Error -> {
-            Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.fillMaxSize().padding(24.dp).reportListDrawn(homeViewModel), contentAlignment = Alignment.Center) {
                 MaterialText(
                     title = stringResource(id = R.string.home_apps_load_failed),
                     center = true
@@ -429,7 +430,7 @@ private fun HomeScreenContent(
                 Unit
             } else if (applicationState.applications.isEmpty() && searchQuery.isEmpty() && !applicationState.isRefreshing) {
                 // Never an empty area without a word: the filters hide every app
-                Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.fillMaxSize().padding(24.dp).reportListDrawn(homeViewModel), contentAlignment = Alignment.Center) {
                     MaterialText(
                         title = stringResource(id = R.string.home_apps_none_shown),
                         center = true
@@ -444,6 +445,23 @@ private fun HomeScreenContent(
                     onApplicationClicked = onApplicationClicked
                 )
             }
+        }
+    }
+}
+
+/**
+ * Tells [homeViewModel] once this element has been drawn, after that frame: the splash screen then goes away over a
+ * list that is already on screen.
+ */
+@Composable
+private fun Modifier.reportListDrawn(homeViewModel: HomeViewModel): Modifier {
+    val view = LocalView.current
+    val reported = remember { booleanArrayOf(false) }
+    return drawWithContent {
+        drawContent()
+        if (!reported[0]) {
+            reported[0] = true
+            view.post { homeViewModel.setListDrawn() }
         }
     }
 }
@@ -555,7 +573,8 @@ private fun ProfessionalApplicationList(
         modifier = Modifier
             .padding(horizontal = 12.dp)
             .clip(RoundedCornerShape(18.dp, 18.dp, 0.dp, 0.dp))
-            .trackTouches(touch),
+            .trackTouches(touch)
+            .reportListDrawn(viewModel),
         contentPadding = PaddingValues(bottom = 16.dp)
     ) {
         itemsIndexed(

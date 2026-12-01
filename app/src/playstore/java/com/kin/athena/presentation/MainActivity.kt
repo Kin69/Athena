@@ -17,11 +17,14 @@
 
 package com.kin.athena.presentation
 
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.splashscreen.SplashScreenViewProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
@@ -56,12 +60,18 @@ var config = Configuration.load()
 
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
-    private val viewModel by viewModels<MainViewModel>()
     private var settings: SettingsViewModel? = null
     private lateinit var navController: NavHostController
     
     @Inject
     lateinit var billingProvider: BillingProvider
+
+    // The splash screen while it covers the app, and whether it is gone or may go; main thread only
+    private var splashView: SplashScreenViewProvider? = null
+    private var splashDone = false
+    private var listReady = false
+    private val splashHandler = Handler(Looper.getMainLooper())
+    private val removeSplashLate = Runnable { removeSplash(by = "cap") }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // A full backup runs the process with the base Application: Hilt would crash in super.onCreate()
@@ -69,10 +79,23 @@ class MainActivity : AppCompatActivity() {
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
         billingProvider.setActivity(this)
-        // The window gets no input focus until it draws, so never hold the first frame for long
-        val splashDeadline = SystemClock.uptimeMillis() + SPLASH_MAX_MILLIS
-        splashScreen.setKeepOnScreenCondition {
-            !viewModel.isReady.value && SystemClock.uptimeMillis() < splashDeadline
+        // Before Android 12 the splash screen is the activity's theme, held as before until the list's data is read
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            val holdUntil = SystemClock.uptimeMillis() + SPLASH_HOLD_MAX_MILLIS
+            splashScreen.setKeepOnScreenCondition { !listReady && SystemClock.uptimeMillis() < holdUntil }
+        }
+        // The window draws and takes input from its first frame; the splash screen stays over it as a view until the app
+        // list has been drawn underneath, see removeSplash()
+        splashScreen.setOnExitAnimationListener { provider ->
+            splashView = provider
+            // Taps meant for rows nobody can see yet do nothing
+            provider.view.isClickable = true
+            val listShown = settings?.defaultRoute.let { it == null || it == HomeRoutes.Home.route }
+            if (splashDone || !listShown) {
+                removeSplash(by = if (splashDone) "list" else "route")
+            } else {
+                splashHandler.postDelayed(removeSplashLate, SPLASH_OVERLAY_MAX_MILLIS)
+            }
         }
         enableEdgeToEdge()
         // Once per opening of the app, not on every re-creation such as a rotation
@@ -92,6 +115,27 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    /** Removes the splash screen with a short fade, once; [by] names the reason, for the log. */
+    private fun removeSplash(by: String) {
+        splashDone = true
+        splashHandler.removeCallbacks(removeSplashLate)
+        val provider = splashView ?: return
+        splashView = null
+        Logger.debug { "[Perf] Splash removed by=$by at ${SystemClock.uptimeMillis() - Process.getStartUptimeMillis()} ms after process start" }
+        provider.view.animate()
+            .alpha(0f)
+            .setDuration(SPLASH_FADE_MILLIS)
+            .withEndAction { provider.remove() }
+            .start()
+    }
+
+    override fun onDestroy() {
+        splashHandler.removeCallbacks(removeSplashLate)
+        splashView?.remove()
+        splashView = null
+        super.onDestroy()
     }
 
     private fun setupUI() {
@@ -131,12 +175,13 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     
-                    // Hide the splash screen once the stored list or the error can be drawn; a first start's scan waits for the cap
+                    // The splash screen goes once the list, or the text standing for it, has been drawn
+                    LaunchedEffect(homeViewModel.listDrawn.value) {
+                        if (homeViewModel.listDrawn.value) removeSplash(by = "list")
+                    }
                     LaunchedEffect(homeViewModel.applicationState.value) {
                         val state = homeViewModel.applicationState.value
-                        if (state is ApplicationListState.Success || state is ApplicationListState.Error) {
-                            viewModel.showSlashScreen(true)
-                        }
+                        if (state is ApplicationListState.Success || state is ApplicationListState.Error) listReady = true
                     }
                     Surface(
                         color = MaterialTheme.colorScheme.background,
@@ -155,6 +200,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private companion object {
-        const val SPLASH_MAX_MILLIS = 1000L
+        // From the window's first frame: the list follows in one or two frames, a first start's scan in about a second
+        // on a slow phone. Longer, and the splash screen goes anyway
+        const val SPLASH_OVERLAY_MAX_MILLIS = 2000L
+        const val SPLASH_FADE_MILLIS = 150L
+
+        // Before Android 12 only: the window gets no input focus until it draws, so never hold the first frame for long
+        const val SPLASH_HOLD_MAX_MILLIS = 1000L
     }
 }
