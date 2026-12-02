@@ -313,16 +313,4 @@
     <string name="backup_export_failed">Sicherungswiederherstellung fehlgeschlagen: %s</string>
     <string name="backup_import_success">Sicherung erfolgreich wiederhergestellt</string>
     <string name="backup_import_failed">Sicherungswiederherstellung fehlgeschlagen: %s</string>
-    <string name="dns_auto_update_enabled_desc"></string>
-    <string name="backup_option_applications"></string>
-    <string name="details_pinned_desc"></string>
-    <string name="backup_option_blocklists"></string>
-    <string name="backup_option_settings"></string>
-    <string name="backup_selection_description"></string>
-    <string name="details_unpin"></string>
-    <string name="dns_auto_update_enabled_title"></string>
-    <string name="details_pin_desc"></string>
-    <string name="details_pin"></string>
-    <string name="common_confirm"></string>
-    <string name="backup_option_domains"></string>
 </resources>
