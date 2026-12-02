@@ -23,6 +23,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.ViewTreeObserver
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -73,6 +75,9 @@ class MainActivity : AppCompatActivity() {
     private val splashHandler = Handler(Looper.getMainLooper())
     private val removeSplashLate = Runnable { removeSplash(by = "cap") }
 
+    // Main thread only: set by the first frame the window draws (see dispatchKeyEvent)
+    private var firstFrameDrawn = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // A full backup runs the process with the base Application: Hilt would crash in super.onCreate()
         if (exitIfRestrictedBackup()) return
@@ -97,12 +102,28 @@ class MainActivity : AppCompatActivity() {
                 splashHandler.postDelayed(removeSplashLate, SPLASH_OVERLAY_MAX_MILLIS)
             }
         }
+        window.decorView.viewTreeObserver.addOnDrawListener(object : ViewTreeObserver.OnDrawListener {
+            override fun onDraw() {
+                if (firstFrameDrawn) return
+                firstFrameDrawn = true
+                // A draw listener cannot remove itself while the window is drawing
+                window.decorView.post { window.decorView.viewTreeObserver.removeOnDrawListener(this) }
+            }
+        })
         enableEdgeToEdge()
         // Once per opening of the app, not on every re-creation such as a rotation
         if (savedInstanceState == null) {
             RuleDatabaseUpdateWorker.enqueueRefresh(this)
         }
         setupUI()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // While the splash screen holds the first frame, Compose recomposes but lays out only when it draws, so a
+        // text field would handle a key against the layout of its old text and throw. Older Android versions send keys
+        // to a window that has not drawn yet (newer ones wait for its first frame), so drop them; Back still works.
+        if (!firstFrameDrawn && event.keyCode != KeyEvent.KEYCODE_BACK) return true
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onResume() {
