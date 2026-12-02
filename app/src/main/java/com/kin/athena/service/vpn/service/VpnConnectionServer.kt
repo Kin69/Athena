@@ -30,6 +30,7 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
+import androidx.core.app.ServiceCompat
 import com.kin.athena.BuildConfig
 import com.kin.athena.service.vpn.network.util.NetworkConstants
 import com.kin.athena.core.logging.Logger
@@ -245,8 +246,7 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
             }
             NetworkConstants.ACTION_STOP_VPN -> stopVpn()
             NetworkConstants.ACTION_START_VPN -> {
-                startVpn(intent)
-                return START_STICKY
+                if (startVpn(intent, startId)) return START_STICKY
             }
             NetworkConstants.ACTION_CLEAR_SESSIONS -> {
                 // Nothing in the app sends this anymore: network changes come from ConnectionStateManager
@@ -370,14 +370,18 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
     }
 
 
-    private fun startVpn(intent: Intent) {
+    // False if the start was dropped
+    private fun startVpn(intent: Intent, startId: Int): Boolean {
         val vpnInterfaceFd = intent.getIntExtra("vpnInterfaceFd", -1)
         Logger.debug { "[Vpn] Server startVpn fd=$vpnInterfaceFd tunnelBefore=${::tunnelManager.isInitialized} engineBefore=${netGuardJob?.isActive == true}" }
-        if (vpnInterfaceFd == -1) Logger.debug { "[Vpn] START_VPN without an fd, nothing started" }
         if (vpnInterfaceFd != -1) {
             // Started by startForegroundService: foreground before the apps are read (5 s on Android 8), then the
             // notification with the app counts replaces it
             startForegroundForStart()
+            if (!VpnConnectionClient.takeServerStart(vpnInterfaceFd)) {
+                dropStart(vpnInterfaceFd, startId)
+                return false
+            }
             runBlocking {
                 loadApplications()
                 showStartNotification(installedApplications!!, preferencesUseCases)
@@ -399,7 +403,36 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
                 Logger.error("Invalid VPN interface file descriptor received. Service is stopping.")
                 stopSelf()
             }
+        } else {
+            Logger.debug { "[Vpn] START_VPN without an fd, nothing started" }
+            // Also started by startForegroundService
+            startForegroundForStart()
+            dropStart(vpnInterfaceFd, startId)
+            return false
         }
+        return true
+    }
+
+    /**
+     * Ends a START_VPN that must not run, after its startForeground: one without a tun, or one the client gave up
+     * before this server took it (the client stopped or was destroyed right after it sent the start). A given-up start
+     * is the client's stop: closes the tun and stops this server, unless a newer start is waiting.
+     */
+    private fun dropStart(vpnInterfaceFd: Int, startId: Int) {
+        Logger.debug { "[Vpn] Server dropping START_VPN fd=$vpnInterfaceFd startId=$startId engine=${netGuardJob != null}" }
+        if (vpnInterfaceFd != -1) {
+            try {
+                ParcelFileDescriptor.adoptFd(vpnInterfaceFd).close()
+            } catch (e: IOException) {
+                Logger.error("Error closing the tun of a dropped start: ${e.localizedMessage}", e)
+            }
+        }
+        // An engine of an earlier start keeps the foreground until the server stops
+        if (netGuardJob == null) {
+            isForeground = false
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        }
+        if (vpnInterfaceFd != -1 || netGuardJob == null) stopSelf(startId)
     }
 
     private fun initializeVpnComponents(vpnInterface: ParcelFileDescriptor) {

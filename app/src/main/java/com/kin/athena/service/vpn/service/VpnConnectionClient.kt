@@ -296,6 +296,7 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
         } else {
             startService(intent)
         }
+        serverStartSent(fd)
     }
 
     private fun stopVpn(shouldStopSelf: Boolean = true) {
@@ -335,6 +336,13 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
     }
 
     private fun stopVpnService(fd: Int) {
+        // Android crashes the app when a service started with startForegroundService is stopped before it called
+        // startForeground (ForegroundServiceDidNotStartInTimeException), as when Android destroys this client right
+        // after it started the server. The server then enters the foreground, closes the tun and stops itself.
+        if (abandonPendingServerStarts()) {
+            Logger.debug { "[Vpn] Not stopping the server: a start is still waiting for its startForeground, the server drops it and stops" }
+            return
+        }
         try {
             val intent = createServiceIntent(fd, NetworkConstants.ACTION_STOP_VPN)
             val stopped = stopService(intent)
@@ -375,6 +383,31 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
          * tunnel thread (TunnelManager.socketProtector). False while no VPN is established or if Android refused.
          */
         fun protectSocket(fd: Int): Boolean = protector?.protect(fd) ?: false
+
+        // The tun fds of server starts the server has not taken yet, true once the client gave the start up. Main
+        // thread, and onRevoke's binder thread.
+        private val pendingServerStarts = HashMap<Int, Boolean>()
+
+        @Synchronized
+        private fun serverStartSent(fd: Int) {
+            pendingServerStarts[fd] = false
+        }
+
+        // Gives up the server starts not taken yet. True if one was still waiting: the server must not be stopped then.
+        @Synchronized
+        private fun abandonPendingServerStarts(): Boolean {
+            val waiting = pendingServerStarts.filterValues { abandoned -> !abandoned }.keys
+            waiting.forEach { fd -> pendingServerStarts[fd] = true }
+            return waiting.isNotEmpty()
+        }
+
+        /**
+         * Called by the server on the main thread, after its startForeground for the start with the tun [fd]. False if
+         * the client gave that start up (it stopped or was destroyed before the server ran): the server must close
+         * the tun and stop instead of starting the engine.
+         */
+        @Synchronized
+        fun takeServerStart(fd: Int): Boolean = pendingServerStarts.remove(fd) != true
     }
 
     override fun onRevoke() {
