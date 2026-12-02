@@ -444,6 +444,7 @@ void unat_event(const struct arguments *args, const struct epoll_event *ev) {
         f->received += (uint64_t) r;
         if (f->dns) {
             f->dns_sent = 0;
+            args->ctx->dns_answered_at = get_ms();
             if (f->dns_query != NULL && r >= 2 && memcmp(t->buf, f->dns_query, 2) == 0)
                 unat_dns_forget(t, f);
             if (args->ctx->dns_unanswered > 0) {
@@ -468,9 +469,16 @@ int unat_check(const struct arguments *args, int sessions, int maxsessions) {
     while (f != NULL) {
         struct unat_flow *n = f->next;
         if (f->dns_sent > 0 && get_ms() - f->dns_sent >= DNS_ANSWER_TIMEOUT * 1000) {
-            args->ctx->dns_unanswered++;
-            log_android(ANDROID_LOG_INFO, "Forwarded DNS query got no answer in %lld ms, %d in a row", get_ms() - f->dns_sent, args->ctx->dns_unanswered);
-            report_upstream_dns(args, JNI_FALSE, f->dns_sent);
+            if (args->ctx->dns_answered_at > f->dns_sent) {
+                // An answer came after this query was sent: the query or its answer was lost, the network passes
+                // traffic. Queries lost together in a short gap would otherwise count as a stall seconds after it ended.
+                log_android(ANDROID_LOG_DEBUG, "Forwarded DNS query got no answer in %lld ms, the server answered %lld ms after it was sent",
+                            get_ms() - f->dns_sent, args->ctx->dns_answered_at - f->dns_sent);
+            } else {
+                args->ctx->dns_unanswered++;
+                log_android(ANDROID_LOG_INFO, "Forwarded DNS query got no answer in %lld ms, %d in a row", get_ms() - f->dns_sent, args->ctx->dns_unanswered);
+                report_upstream_dns(args, JNI_FALSE, f->dns_sent);
+            }
             f->dns_sent = 0;
             // The resolver has sent the query again itself by now
             unat_dns_forget(t, f);

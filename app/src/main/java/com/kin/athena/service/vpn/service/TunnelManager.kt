@@ -48,7 +48,8 @@ class TunnelManager(
 
     /**
      * Told on the tunnel thread when a DNS query that the engine forwarded at sentAt (SystemClock.uptimeMillis)
-     * got no answer (answered false), or when answers come again after that (answered true).
+     * got no answer and the DNS server has answered nothing since it was sent (answered false), or when answers come
+     * again after that (answered true).
      */
     @Volatile
     var upstreamDnsListener: ((answered: Boolean, sentAt: Long) -> Unit)? = null

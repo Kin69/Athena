@@ -385,8 +385,8 @@ jboolean filter_udp_packet(const struct arguments *args, const uint8_t *data, si
     return result;
 }
 
-// Tells TunnelManager.onUpstreamDns that a forwarded DNS query sent at sent (get_ms) got no answer, or that answers
-// come again after unanswered queries. Event thread only.
+// Tells TunnelManager.onUpstreamDns that a forwarded DNS query sent at sent (get_ms) got no answer and nothing was
+// answered since, or that answers come again after unanswered queries. Event thread only.
 void report_upstream_dns(const struct arguments *args, jboolean answered, long long sent) {
     if (args == NULL || args->env == NULL || args->instance == NULL) {
         return;
