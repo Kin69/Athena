@@ -20,6 +20,7 @@ package com.kin.athena.service.firewall.utils
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Process.INVALID_UID
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
@@ -82,7 +83,36 @@ class ConnectivityUtils @Inject constructor(
     private val procTables = HashMap<String, Map<String, Int>>()
     private val procReadAt = HashMap<String, Long>()
 
+    // API 29+: the owner found for a flow (protocol and both endpoints) and when, see getConnectionOwnerUid
+    private val flowOwners = object : LinkedHashMap<String, Pair<Int, Long>>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Int, Long>>?) = size > FLOW_OWNERS_MAX
+    }
+
+    /**
+     * The uid that owns the connection of [packet], or INVALID_UID. Called on the tunnel thread for a TCP SYN and for
+     * every UDP datagram.
+     *
+     * On API 29+ each lookup is a binder call into system_server, and Android 10's system_server also opens a netlink
+     * socket per call that it never closes (InetDiagMessage), so it crashes after ~32 k lookups. A found owner is
+     * therefore kept per flow for [FLOW_OWNER_MS]; an unknown one is asked again at the next packet, as the socket may
+     * not be in the kernel's table yet.
+     */
     fun getConnectionOwnerUid(packet: FireWallModel): Int {
+        // Only TCP and UDP connections have an owner to look up
+        if (packet.protocol != NetworkConstants.TCP_PROTOCOL && packet.protocol != NetworkConstants.UDP_PROTOCOL) return INVALID_UID
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return lookupConnectionOwnerUid(packet)
+
+        val key = "${packet.protocol}|${packet.sourceIP}:${packet.sourcePort}>${packet.destinationIP}:${packet.destinationPort}"
+        val now = SystemClock.elapsedRealtime()
+        synchronized(flowOwners) {
+            flowOwners[key]?.let { (uid, foundAt) -> if (now - foundAt < FLOW_OWNER_MS) return uid }
+        }
+        val uid = lookupConnectionOwnerUid(packet)
+        if (uid != INVALID_UID) synchronized(flowOwners) { flowOwners[key] = uid to now }
+        return uid
+    }
+
+    private fun lookupConnectionOwnerUid(packet: FireWallModel): Int {
         if (connectivityManager == null) {
             Logger.error("ConnectivityManager is not available")
             return INVALID_UID
@@ -189,5 +219,8 @@ class ConnectivityUtils @Inject constructor(
         const val PROC_TABLE_MIN_REREAD_MS = 5L
         // ::ffff:0:0/96 as /proc/net/tcp6 prints it (four little-endian 32-bit words)
         const val V4_MAPPED_PREFIX = "0000000000000000FFFF0000"
+        const val FLOW_OWNERS_MAX = 4096
+        // A port freed by one app can be taken by another, so an owner is asked again after this
+        const val FLOW_OWNER_MS = 30_000L
     }
 }
