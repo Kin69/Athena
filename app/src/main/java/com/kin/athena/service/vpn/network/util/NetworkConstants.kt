@@ -54,6 +54,8 @@ object NetworkConstants {
     const val VPN_ADDRESS: String = "10.0.10.1"
     const val VPN_DNS_ADDRESS: String = "198.18.0.1"  // Local DNS for IPv4
     const val ALL_TRAFFIC: String = "0.0.0.0"
+    // With ALL_TRAFFIC/1 it routes all of IPv4 without a default route, so Android 10-12L do not isolate the tun
+    const val UPPER_HALF_TRAFFIC: String = "128.0.0.0"
     // TEST-NET-1 (RFC 5737), never a real host: excluded from the VPN only so Android does not isolate the tun
     const val ISOLATION_OFF_ROUTE: String = "192.0.2.255"
     const val VPN6_ADDRESS: String = "fd00:1:fd00:1:fd00:1:fd00:1"

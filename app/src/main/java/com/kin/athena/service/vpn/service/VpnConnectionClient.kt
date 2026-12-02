@@ -237,13 +237,21 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
         addAddress(settings!!.ipv4, 32)
         // IPv6 disabled - filtering not implemented, would allow unfiltered traffic
         // addAddress(settings!!.ipv6, 128)
-        addRoute(NetworkConstants.ALL_TRAFFIC, 0)  // Route IPv4 traffic only
+        // Route IPv4 traffic only, without Android's ingress isolation of the tun. Athena is inside its own VPN, and
+        // with isolation an in-place update (an app update, or a split such as a language pack installed without
+        // killing the app) can leave its uid with an IIF_MATCH rule for the tun that drops all its traffic, also the
+        // engine's protected upstream sockets, until a reboot (PermissionMonitor.onPackageAdded, b/441491199).
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            // An excluded route turns off Android's ingress isolation of the tun (ConnectivityService
-            // getVpnIsolationInterface). Athena is inside its own VPN, and on Android 13-16 an in-place update can leave
-            // its uid with an IIF_MATCH rule for the old tun that drops all its traffic until a reboot
-            // (PermissionMonitor.updateVpnUid, b/441491199). Without isolation that rule matches any interface.
+            addRoute(NetworkConstants.ALL_TRAFFIC, 0)
+            // An excluded route turns isolation off (ConnectivityService.getVpnIsolationInterface)
             excludeRoute(IpPrefix(InetAddress.getByName(NetworkConstants.ISOLATION_OFF_ROUTE), 32))
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // Android 10-12L isolate a VPN only if it has an IPv4 default route (requiresVpnIsolation): two halves
+            // route the same traffic without one
+            addRoute(NetworkConstants.ALL_TRAFFIC, 1)
+            addRoute(NetworkConstants.UPPER_HALF_TRAFFIC, 1)
+        } else {
+            addRoute(NetworkConstants.ALL_TRAFFIC, 0)
         }
         // addRoute("::", 0)  // IPv6 routing disabled
         setMtu(NetworkConstants.MAX_PACKET_LEN)
@@ -282,7 +290,12 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
             setMetered(false)
         }
         Logger.debug {
-            "[Vpn] Builder: address=${settings?.ipv4}/32 dns=${NetworkConstants.VPN_DNS_ADDRESS} route=${NetworkConstants.ALL_TRAFFIC}/0 " +
+            val routes = if (Build.VERSION.SDK_INT in Build.VERSION_CODES.Q until Build.VERSION_CODES.TIRAMISU) {
+                "${NetworkConstants.ALL_TRAFFIC}/1+${NetworkConstants.UPPER_HALF_TRAFFIC}/1"
+            } else {
+                "${NetworkConstants.ALL_TRAFFIC}/0"
+            }
+            "[Vpn] Builder: address=${settings?.ipv4}/32 dns=${NetworkConstants.VPN_DNS_ADDRESS} route=$routes " +
                 "excluded=${if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) NetworkConstants.ISOLATION_OFF_ROUTE + "/32" else "none"} " +
                 "mtu=${NetworkConstants.MAX_PACKET_LEN} disallowed=${bypassApps + 1} ($bypassApps bypass apps)"
         }
