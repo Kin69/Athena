@@ -227,7 +227,7 @@ void *handle_events(void *a) {
                 int ntimeout = nat_check(args, epoll_fd);
                 if (ntimeout > 0 && ntimeout < timeout)
                     timeout = ntimeout;
-                ntimeout = unat_check(args);
+                ntimeout = unat_check(args, sessions, maxsessions);
                 if (ntimeout > 0 && ntimeout < timeout)
                     timeout = ntimeout;
 

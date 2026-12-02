@@ -27,7 +27,7 @@
 //   resolver's 5 s timeout;
 // - ICMP errors for the flow (IP_RECVERR) go back to the app as ICMP (RFC 1122 4.1.3.3, RFC 5508 REQ-4);
 // - a blocked new flow gets ICMP administratively prohibited (RFC 5508 REQ-8), DNS queries keep the blocked answer;
-// - the mapping lives UNAT_TIMEOUT seconds without traffic, whatever the load (RFC 4787 REQ-5, REQ-11);
+// - the mapping lives UNAT_TIMEOUT seconds without traffic (RFC 4787 REQ-5, REQ-11), less as the sessions fill up;
 // - the UDP length and a nonzero checksum are verified before anything is used (RFC 768, RFC 1122 4.1.3.4).
 // IPv4 fragments are reassembled before this (nat_reassemble), and replies larger than the tun MTU are fragmented.
 
@@ -458,7 +458,7 @@ void unat_event(const struct arguments *args, const struct epoll_event *ev) {
 }
 
 // Periodic check: idle mappings and unanswered DNS. Returns the seconds until the next timeout, 0 = none.
-int unat_check(const struct arguments *args) {
+int unat_check(const struct arguments *args, int sessions, int maxsessions) {
     struct nat_table *t = args->ctx->nat;
     if (t == NULL)
         return 0;
@@ -475,7 +475,18 @@ int unat_check(const struct arguments *args) {
             // The resolver has sent the query again itself by now
             unat_dns_forget(t, f);
         }
+        // The mappings count against maxsessions, and new TCP connections and UDP flows are dropped while it is reached.
+        // An app that opens a new UDP socket per query or per second fills it within minutes at a fixed 300 s, so the
+        // lifetime shrinks with the load, as in the NetGuard engine (get_udp_timeout), but never below 5 s.
         int timeout = (f->dns ? UNAT_DNS_TIMEOUT : UNAT_TIMEOUT);
+        if (maxsessions > 0 && sessions > 0) {
+            int scale = 100 - sessions * 100 / maxsessions;
+            if (scale < 0)
+                scale = 0;
+            timeout = timeout * scale / 100;
+            if (timeout < 5)
+                timeout = 5;
+        }
         if (f->time + timeout < now)
             unat_free(t, f);
         else {
