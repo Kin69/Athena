@@ -556,6 +556,13 @@ void unat_event(const struct arguments *args, const struct epoll_event *ev) {
             int clamped = dns_clamp_ttl(t->buf, (size_t) r, CAPTIVE_DNS_TTL);
             if (clamped > 0)
                 log_android(ANDROID_LOG_DEBUG, "UDP relay: captive DNS answer for :%u, %d TTLs lowered to %d s", ntohs(f->source), clamped, CAPTIVE_DNS_TTL);
+        } else if (f->dns && r >= 12 && ((t->buf[3] & 0x0F) == 3 || (t->buf[6] == 0 && t->buf[7] == 0))) {
+            // A negative answer (NXDOMAIN, or no records) stays in the VPN network's DNS cache across network changes,
+            // which an app cannot flush: one from the previous network (a sign-in page's name looked up on mobile data)
+            // must not hide the name on the next one for hours
+            int clamped = dns_clamp_ttl(t->buf, (size_t) r, NEGATIVE_DNS_TTL);
+            if (clamped > 0)
+                log_android(ANDROID_LOG_DEBUG, "UDP relay: negative DNS answer for :%u, %d TTLs lowered to %d s", ntohs(f->source), clamped, NEGATIVE_DNS_TTL);
         }
         write_udp4(args, f->dns ? htonl(VPN_DNS4) : from.sin_addr.s_addr, f->dns ? htons(53) : from.sin_port,
                    f->saddr, f->source, t->buf, (size_t) r);
