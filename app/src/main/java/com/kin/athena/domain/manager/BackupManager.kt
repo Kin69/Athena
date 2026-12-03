@@ -85,7 +85,8 @@ class BackupManager @Inject constructor(
                     adBlocker = settings.adBlocker,
                     trackerProtection = settings.trackerProtection,
                     autoUpdateInterval = settings.autoUpdateInterval,
-                    useNetworkDnsOnCaptivePortal = settings.useNetworkDnsOnCaptivePortal
+                    useNetworkDnsOnCaptivePortal = settings.useNetworkDnsOnCaptivePortal,
+                    useNetworkDns = settings.useNetworkDns
                 )
             } else {
                 SettingsBackup(
@@ -113,7 +114,8 @@ class BackupManager @Inject constructor(
                     adBlocker = false,
                     trackerProtection = false,
                     autoUpdateInterval = 24 * 60 * 60 * 1000L,
-                    useNetworkDnsOnCaptivePortal = true
+                    useNetworkDnsOnCaptivePortal = true,
+                    useNetworkDns = true
                 )
             }
 
@@ -242,7 +244,8 @@ class BackupManager @Inject constructor(
                     adBlocker = s.adBlocker,
                     trackerProtection = s.trackerProtection,
                     autoUpdateInterval = s.autoUpdateInterval,
-                    useNetworkDnsOnCaptivePortal = s.useNetworkDnsOnCaptivePortal
+                    useNetworkDnsOnCaptivePortal = s.useNetworkDnsOnCaptivePortal,
+                    useNetworkDns = s.useNetworkDns
                 )
                 onSettingsRestored(settings)
             }

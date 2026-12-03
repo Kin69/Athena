@@ -18,9 +18,11 @@
 package com.kin.athena.data.repository
 
 import android.content.Context
+import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
+import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.constants.AppConstants
 import kotlinx.coroutines.flow.first
 import com.kin.athena.domain.model.Settings
@@ -28,7 +30,31 @@ import com.kin.athena.domain.repository.SettingsRepository
 import kotlinx.coroutines.flow.map
 import java.lang.reflect.Modifier
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(AppConstants.DatabaseConstants.SETTINGS_DATABASE_NAME)
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+    AppConstants.DatabaseConstants.SETTINGS_DATABASE_NAME,
+    produceMigrations = { listOf(KeepFixedDnsMigration) }
+)
+
+/**
+ * The DNS server "Automatic (network DNS)" (Settings.useNetworkDns) is the default for new installs only. Settings saved
+ * before it existed have no useNetworkDns key, which would read as the new default: they get false, so those installs
+ * keep the fixed server they used (their dnsServer1, or its unchanged default when it was never saved). A new install
+ * has no settings at all and keeps the default.
+ */
+private object KeepFixedDnsMigration : DataMigration<Preferences> {
+    private val key = booleanPreferencesKey("useNetworkDns")
+
+    override suspend fun shouldMigrate(currentData: Preferences): Boolean {
+        return currentData.asMap().isNotEmpty() && !currentData.contains(key)
+    }
+
+    override suspend fun migrate(currentData: Preferences): Preferences {
+        Logger.debug { "[Settings] Settings from before automatic DNS: keeping the fixed DNS server ${currentData[stringPreferencesKey("dnsServer1")] ?: "(default)"}" }
+        return currentData.toMutablePreferences().apply { this[key] = false }
+    }
+
+    override suspend fun cleanUp() {}
+}
 
 // Skips the compiler's static final fields, such as Compose's $stable. Writing one
 // by reflection throws IllegalAccessException when targeting Android 17.

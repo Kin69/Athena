@@ -135,15 +135,15 @@ static uint32_t unat_hash(__be32 saddr, __be16 source, uint8_t dns) {
     return (h >> 16) % NAT_HASH_SIZE;
 }
 
-// The upstream address of the VPN's DNS address: the DNS server of a captive network (jni_set_network_dns), else the
-// user's DNS server
+// The upstream address of the VPN's DNS address: the underlying network's own DNS server (jni_set_network_dns), else the
+// fixed DNS server
 static void unat_dns_server(const struct arguments *args, struct sockaddr_in *to) {
     memset(to, 0, sizeof(*to));
     to->sin_family = AF_INET;
     to->sin_port = htons(53);
-    uint32_t captive = __atomic_load_n(&args->ctx->network_dns, __ATOMIC_ACQUIRE);
-    if (captive != 0) {
-        to->sin_addr.s_addr = captive;
+    uint32_t own = __atomic_load_n(&args->ctx->network_dns, __ATOMIC_ACQUIRE);
+    if (own != 0) {
+        to->sin_addr.s_addr = own;
         return;
     }
     struct in_addr server;
@@ -153,7 +153,7 @@ static void unat_dns_server(const struct arguments *args, struct sockaddr_in *to
         to->sin_addr.s_addr = htonl(0x09090909);
 }
 
-// The network new DNS sockets are bound to: the captive network while its DNS server is used, 0 = none
+// The network new DNS sockets are bound to: the underlying network while its own DNS server is used, 0 = none
 static uint64_t unat_dns_net(const struct arguments *args) {
     if (__atomic_load_n(&args->ctx->network_dns, __ATOMIC_ACQUIRE) == 0)
         return 0;
@@ -171,7 +171,7 @@ static int unat_socket(const struct arguments *args, uint64_t net) {
         close(sock);
         return -1;
     }
-    // Still protected when this fails: the query goes out on the default network, which is the captive one
+    // Still protected when this fails: the query goes out on the default network, which is that network
     if (net != 0 && android_setsocknetwork((net_handle_t) net, sock))
         log_android(ANDROID_LOG_WARN, "UDP relay: binding the DNS socket to network %llu error %d: %s",
                     (unsigned long long) net, errno, strerror(errno));
@@ -260,7 +260,7 @@ static void unat_dns_forget(struct nat_table *t, struct unat_flow *f) {
 // Sends the flow's kept DNS query again and schedules the next send. 0, or the errno of a failed send.
 static int unat_dns_resend(const struct arguments *args, struct nat_table *t, struct unat_flow *f, const char *why) {
     if (f->net != unat_dns_net(args)) {
-        // Made for the other DNS server (a captive network's or the user's): the resolver asks again on a new flow
+        // Made for the other DNS server (another network's, or the fixed one): the resolver asks again on a new flow
         unat_dns_forget(t, f);
         return 0;
     }
@@ -359,8 +359,8 @@ void unat_handle_udp(const struct arguments *args, uint8_t *pkt, size_t length, 
     while (f != NULL && !(f->saddr == ip->saddr && f->source == udp->source && f->dns == dns))
         f = f->hnext;
 
-    // A DNS flow made for the other DNS server (the network became or stopped being captive) gets a new socket, bound
-    // to the network whose DNS server it uses
+    // A DNS flow made for another DNS server (another network, or the network became or stopped being captive) gets a
+    // new socket, bound to the network whose DNS server it uses
     uint64_t net = (dns ? unat_dns_net(args) : 0);
     if (f != NULL && dns && f->net != net) {
         log_android(ANDROID_LOG_DEBUG, "UDP relay: DNS mapping for :%u made for network %llu, now %llu: new socket",
@@ -385,6 +385,7 @@ void unat_handle_udp(const struct arguments *args, uint8_t *pkt, size_t length, 
         f->source = udp->source;
         f->dns = dns;
         f->net = net;
+        f->clamp = (uint8_t) (dns ? __atomic_load_n(&args->ctx->network_dns_clamp, __ATOMIC_ACQUIRE) : 0);
         f->fd = sock;
         f->created = get_ms();
         struct epoll_event ev;
@@ -550,8 +551,8 @@ void unat_event(const struct arguments *args, const struct epoll_event *ev) {
                 report_upstream_dns(args, JNI_TRUE, 0);
             }
         }
-        // An answer of a captive network's DNS server (a flow bound to it) must not outlive the sign-in in the apps' caches
-        if (f->dns && f->net != 0) {
+        // An answer of a captive network's DNS server must not outlive the sign-in in the apps' caches
+        if (f->dns && f->clamp) {
             int clamped = dns_clamp_ttl(t->buf, (size_t) r, CAPTIVE_DNS_TTL);
             if (clamped > 0)
                 log_android(ANDROID_LOG_DEBUG, "UDP relay: captive DNS answer for :%u, %d TTLs lowered to %d s", ntohs(f->source), clamped, CAPTIVE_DNS_TTL);
@@ -648,12 +649,15 @@ void unat_dns_reroute(const struct arguments *args) {
         return;
     t->dns_gen = __atomic_load_n(&args->ctx->network_dns_gen, __ATOMIC_ACQUIRE);
     uint64_t net = unat_dns_net(args);
+    uint8_t clamp = (uint8_t) __atomic_load_n(&args->ctx->network_dns_clamp, __ATOMIC_ACQUIRE);
     struct sockaddr_in to;
     unat_dns_server(args, &to);
     int moved = 0, closed = 0;
     struct unat_flow *f = t->uall;
     while (f != NULL) {
         struct unat_flow *next = f->next;
+        if (f->dns)
+            f->clamp = clamp;
         if (f->dns && f->net != net) {
             int sock = (f->dns_query != NULL && f->dns_sent > 0 ? unat_socket(args, net) : -1);
             struct epoll_event ev;

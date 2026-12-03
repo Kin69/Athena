@@ -76,10 +76,11 @@ class ConnectionStateManager @Inject constructor(
         fun onUnderlyingNetworkSwitched(previous: Network?, network: Network, type: NetworkManager.ConnectionType, changedAt: Long): Boolean
 
         /**
-         * The VPN's DNS address is answered by [dnsV4], the own DNS server of the captive portal [network], or by the
-         * user's DNS server again when both are null. See [updateNetworkDns].
+         * The VPN's DNS address is answered by [dnsV4], the own DNS server of [network], or by the fixed DNS server the
+         * tunnel started with when both are null. [captive]: [network] is a captive portal that the user signs in to:
+         * the DNS blocklists and "Block port 80" are skipped meanwhile. See [updateNetworkDns].
          */
-        fun onNetworkDns(network: Network?, dnsV4: Inet4Address?)
+        fun onNetworkDns(network: Network?, dnsV4: Inet4Address?, captive: Boolean)
     }
 
     /** The VpnService that established the VPN. Called on the network thread on every change, see [deferUnderlyingNetwork]. */
@@ -117,20 +118,28 @@ class ConnectionStateManager @Inject constructor(
     private var firstUnansweredAt = 0L
     private val noConnectivityReports = HashMap<Network, Long>()
 
-    // The network whose own DNS server answers the VPN's DNS address and that server, null = the user's DNS server
+    // The network whose own DNS server answers the VPN's DNS address and that server, null = the fixed DNS server;
+    // networkDnsCaptive: it is a captive portal the user signs in to
     private var networkDnsNetwork: Network? = null
     private var networkDnsServer: Inet4Address? = null
-    // SystemClock.uptimeMillis() since the network's own DNS server answers, 0 = the user's
-    private var networkDnsSince = 0L
-    // The user's setting "Use network DNS on captive portals"
+    private var networkDnsCaptive = false
+    // SystemClock.uptimeMillis() since the sign-in on a captive portal began, 0 = none
+    private var captiveSince = 0L
+    // The user's settings: DNS server "Automatic (network DNS)", and "Use network DNS on captive portals"
+    private var automaticDns = false
     private var captivePortalDns = true
 
-    /** The user's setting "Use network DNS on captive portals" ([updateNetworkDns]), applied at once. Safe from any thread. */
-    fun setCaptivePortalDns(enabled: Boolean) = onHandler {
-        if (captivePortalDns == enabled) return@onHandler
-        captivePortalDns = enabled
-        Logger.debug { "[Conn] Network DNS on captive portals ${if (enabled) "on" else "off"}" }
-        updateNetworkDns("setting")
+    /**
+     * The user's DNS settings ([updateNetworkDns]): [automatic] for the DNS server "Automatic (network DNS)", which
+     * the VPN server passes at every tunnel start (the DNS server is chosen at the start), and [onCaptivePortal] for "Use
+     * network DNS on captive portals", which also applies at once. Safe from any thread.
+     */
+    fun setDnsSettings(automatic: Boolean, onCaptivePortal: Boolean) = onHandler {
+        if (automaticDns == automatic && captivePortalDns == onCaptivePortal) return@onHandler
+        automaticDns = automatic
+        captivePortalDns = onCaptivePortal
+        Logger.debug { "[Conn] DNS settings: automatic=$automatic, network DNS on captive portals=$onCaptivePortal" }
+        updateNetworkDns("settings")
     }
 
     fun getCurrentConnectionType(): NetworkManager.ConnectionType {
@@ -151,10 +160,11 @@ class ConnectionStateManager @Inject constructor(
             dnsUnanswered = 0
             Logger.debug { "[Conn] Tunnel started on default network $network ($type)" }
             if (networkCallback == null) watchDefaultNetwork()
-            // A new engine starts with the user's DNS server
+            // A new engine starts with the fixed DNS server
             networkDnsNetwork = null
             networkDnsServer = null
-            networkDnsSince = 0L
+            networkDnsCaptive = false
+            captiveSince = 0L
             handler.removeCallbacksAndMessages(NETWORK_DNS_TOKEN)
             updateNetworkDns("tunnel start")
             // Not the start network yet: until the callback confirms it, the VPN follows the default network
@@ -191,7 +201,8 @@ class ConnectionStateManager @Inject constructor(
         handler.removeCallbacksAndMessages(NETWORK_DNS_TOKEN)
         networkDnsNetwork = null
         networkDnsServer = null
-        networkDnsSince = 0L
+        networkDnsCaptive = false
+        captiveSince = 0L
         networkCallback?.let { callback ->
             try {
                 context.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback)
@@ -475,57 +486,62 @@ class ConnectionStateManager @Inject constructor(
     }
 
     /**
-     * Network thread only. Hotel, airport and train Wi-Fi often answer DNS only from their own server until the user
-     * signs in, so behind the VPN, which sends every query to the user's DNS server, a browser cannot even find the
-     * sign-in page. While Android sees the underlying network as a captive portal, the network's own DNS server
-     * answers the VPN's DNS address instead, on sockets bound to that network, and the DNS blocklists are skipped
-     * (the sign-in page may need a listed domain); the per-app rules and the user's own domain lists still apply.
-     * Android checks a captive network again only every 10 minutes, so after a sign-in in a browser it is asked to
-     * check every [NETWORK_DNS_RECHECK_MS]. Once it is validated, or no longer the underlying network, or the user turned
-     * the setting off, the user's DNS server answers again and the blocklists apply.
+     * Network thread only. Decides who answers the VPN's DNS address: the underlying network's own DNS server (the
+     * first IPv4 one of its LinkProperties, from DHCP), on sockets bound to that network, or the fixed DNS server the
+     * tunnel started with.
+     * - DNS server "Automatic (network DNS)": always the network's own server, following every network change. A
+     *   network without an IPv4 DNS server keeps the fixed fallback (VpnConnectionServer: Google's first server).
+     * - A fixed DNS server and "Use network DNS on captive portals": hotel, airport and train Wi-Fi often answer DNS
+     *   only from their own server until the user signs in, so with the fixed server a browser cannot even find the
+     *   sign-in page. While Android sees the underlying network as a captive portal, its own server answers instead.
+     * On a captive portal (with either setting) the DNS blocklists and "Block port 80" are skipped (the sign-in page may
+     * need a listed domain, portals redirect plain HTTP), the per-app rules and the user's own domain lists still apply,
+     * and the engine lowers the TTLs of the answers, so the portal's do not outlive the sign-in. Android checks a
+     * captive network again only every 10 minutes, so it is asked to check every [NETWORK_DNS_RECHECK_MS], to notice a
+     * sign-in in a browser. Once the network is validated, or no longer the underlying network, all this ends.
      */
     private fun updateNetworkDns(why: String) {
         val network = underlyingNetwork
         // Read now, not taken from the callback: a callback's copy can be older than what an earlier event already read
         // (onAvailable reads the current state, the onCapabilitiesChanged queued before it may still lack CAPTIVE_PORTAL)
         val caps = if (network == null) null else networkManager.getCapabilities(network)
-        val captive = caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) &&
+        val captivePortal = caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) &&
             !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-        val server = if (listener != null && network != null && captive && captivePortalDns) networkManager.getDnsServerV4(network) else null
+        val signIn = captivePortal && (automaticDns || captivePortalDns)
+        val server = if (listener != null && network != null && (automaticDns || signIn)) networkManager.getDnsServerV4(network) else null
         val target = if (server != null) network else null
-        if (target == networkDnsNetwork && server == networkDnsServer) return
-        val since = networkDnsSince
-        val previous = networkDnsNetwork
+        val captive = signIn && server != null
+        if (target == networkDnsNetwork && server == networkDnsServer && captive == networkDnsCaptive) return
+        val wasCaptive = networkDnsCaptive
         networkDnsNetwork = target
         networkDnsServer = server
-        if (target != previous) {
+        networkDnsCaptive = captive
+        val since = captiveSince
+        if (captive && !wasCaptive) {
+            captiveSince = SystemClock.uptimeMillis()
+            handler.postAtTime({ recheckCaptive(target!!) }, NETWORK_DNS_TOKEN, captiveSince + NETWORK_DNS_RECHECK_MS)
+        } else if (!captive && wasCaptive) {
+            captiveSince = 0L
             handler.removeCallbacksAndMessages(NETWORK_DNS_TOKEN)
-            if (target != null) {
-                val now = SystemClock.uptimeMillis()
-                networkDnsSince = now
-                handler.postAtTime({ recheckCaptive(target) }, NETWORK_DNS_TOKEN, now + NETWORK_DNS_RECHECK_MS)
-            } else {
-                networkDnsSince = 0L
-            }
         }
         Logger.debug {
-            if (server != null) {
-                "[Conn] DNS: the own server ${server.hostAddress} of captive portal $network ${networkManager.describe(caps)} answers instead of the user's, blocklists skipped, by $why"
-            } else {
-                "[Conn] DNS: the user's server answers again${if (since > 0) " after ${SystemClock.uptimeMillis() - since} ms" else ""} " +
-                    "(${network ?: "no network"} ${networkManager.describe(caps)}" +
-                    "${if (captive) if (!captivePortalDns) ", captive, setting off" else ", captive without an IPv4 DNS server of its own" else ""}) by $why"
+            val state = "${network ?: "no network"} ${networkManager.describe(caps)}"
+            when {
+                server != null -> "[Conn] DNS: the own server ${server.hostAddress} of $state answers" +
+                    (if (captive) " (captive portal, blocklists skipped)" else if (since > 0) " (signed in after ${SystemClock.uptimeMillis() - since} ms)" else " (automatic)") + " by $why"
+                network != null && (automaticDns || signIn) -> "[Conn] DNS: $state has no IPv4 DNS server, the fixed server answers by $why"
+                else -> "[Conn] DNS: the fixed server answers ($state${if (since > 0) ", signed in after ${SystemClock.uptimeMillis() - since} ms" else ""}${if (captivePortal) ", captive, setting off" else ""}) by $why"
             }
         }
-        listener?.onNetworkDns(target, server)
+        listener?.onNetworkDns(target, server, captive)
     }
 
     // Network thread only. Asks Android to check the captive [network] again: Android validates it once the user signed in.
     private fun recheckCaptive(network: Network) {
-        if (network != networkDnsNetwork) return
+        if (network != networkDnsNetwork || !networkDnsCaptive) return
         try {
             context.getSystemService(ConnectivityManager::class.java)?.reportNetworkConnectivity(network, true)
-            Logger.debug { "[Conn] Asking Android to check captive portal $network again (captive DNS for ${SystemClock.uptimeMillis() - networkDnsSince} ms)" }
+            Logger.debug { "[Conn] Asking Android to check captive portal $network again (sign-in for ${SystemClock.uptimeMillis() - captiveSince} ms)" }
         } catch (e: RuntimeException) {
             Logger.error("ConnectionStateManager: Cannot ask for a check of $network: ${e.message}", e)
         }

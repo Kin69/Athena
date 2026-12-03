@@ -149,8 +149,8 @@ void *handle_events(void *a) {
         int recheck = 0;
         int timeout = EPOLL_TIMEOUT;
 
-        // The DNS server changed (a captive network's came or went): the DNS flows move to it first, so the resends of a
-        // clear below go there too
+        // The DNS server changed (another network, or its own DNS server came or went): the DNS flows move to it first, so
+        // the resends of a clear below go there too
         if (args->ctx->nat != NULL && __atomic_load_n(&args->ctx->network_dns_gen, __ATOMIC_ACQUIRE) != args->ctx->nat->dns_gen) {
             if (pthread_mutex_lock(&args->ctx->lock))
                 log_android(ANDROID_LOG_ERROR, "Failed to lock mutex for moving the DNS flows");

@@ -58,6 +58,8 @@
     <string name="dns_status_disabled">DNS Blocking Disabled</string>
     <string name="dns_status_enabled">DNS Blocking Enabled</string>
     <string name="dns_custom">Custom DNS</string>
+    <string name="dns_automatic">Automatic (network DNS)</string>
+    <string name="dns_automatic_desc">Use the DNS servers of the Wi-Fi or mobile network you are on</string>
     <string name="dns_captive_portal">Use network DNS on captive portals</string>
     <string name="dns_captive_portal_desc">Use the Wi-Fi\'s own DNS until you sign in to the network (hotels, airports), so the sign-in page can load.</string>
     <string name="dns_set_custom">Set your own DNS server</string>

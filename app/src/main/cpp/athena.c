@@ -224,13 +224,15 @@ JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni
     }
 }
 
-// While the network is a captive portal, its own DNS server (dns, host notation) answers the VPN's DNS address instead
-// of the user's, on sockets bound to the network (net, Network.getNetworkHandle). dns 0 = the user's DNS server again.
-// Any thread: the event thread reads both for every forwarded query, the address first, and moves the open DNS flows
-// at the top of its loop (unat_dns_reroute).
-JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1set_1network_1dns(JNIEnv *env, jobject instance, jlong context, jint dns, jlong net) {
+// The underlying network's own DNS server (dns, host notation) answers the VPN's DNS address instead of dns_server_v4, on
+// sockets bound to the network (net, Network.getNetworkHandle): with Automatic DNS, or while the network is a captive
+// portal. clamp: a captive portal, whose answers must not outlive the sign-in (CAPTIVE_DNS_TTL). dns 0 = dns_server_v4
+// again. Any thread: the event thread reads them for every forwarded query, the address first, and moves the open DNS
+// flows at the top of its loop (unat_dns_reroute).
+JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1set_1network_1dns(JNIEnv *env, jobject instance, jlong context, jint dns, jlong net, jboolean clamp) {
     if (context == 0) return;
     struct context *ctx = (struct context *) context;
+    __atomic_store_n(&ctx->network_dns_clamp, (dns != 0 && clamp) ? 1 : 0, __ATOMIC_RELEASE);
     if (dns != 0) {
         __atomic_store_n(&ctx->network_dns_net, (uint64_t) net, __ATOMIC_RELEASE);
         __atomic_store_n(&ctx->network_dns, htonl((uint32_t) dns), __ATOMIC_RELEASE);
@@ -238,11 +240,11 @@ JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni
         addr.s_addr = htonl((uint32_t) dns);
         char text[INET_ADDRSTRLEN];
         inet_ntop(AF_INET, &addr, text, sizeof(text));
-        log_android(ANDROID_LOG_INFO, "DNS of the captive network: %s on network %lld, instead of %s", text, (long long) net, ctx->dns_server_v4);
+        log_android(ANDROID_LOG_INFO, "DNS of the network: %s on network %lld%s, instead of %s", text, (long long) net, clamp ? " (captive portal)" : "", ctx->dns_server_v4);
     } else {
         __atomic_store_n(&ctx->network_dns, 0, __ATOMIC_RELEASE);
         __atomic_store_n(&ctx->network_dns_net, 0, __ATOMIC_RELEASE);
-        log_android(ANDROID_LOG_INFO, "DNS of the user again: %s", ctx->dns_server_v4);
+        log_android(ANDROID_LOG_INFO, "DNS of the fixed server: %s", ctx->dns_server_v4);
     }
     __atomic_add_fetch(&ctx->network_dns_gen, 1, __ATOMIC_ACQ_REL);
     wake_event_thread(ctx, "Network DNS");

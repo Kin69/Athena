@@ -88,6 +88,9 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
     // Also read on the network thread (ConnectionStateManager.Listener)
     @Volatile
     private var isShuttingDown = false
+    // The DNS server "Automatic (network DNS)" of the running tunnel, read at its start
+    @Volatile
+    private var automaticDns = false
     // Debug logs only
     private var isForeground = false
     private var isBound = false
@@ -137,7 +140,8 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
     override fun updateCaptivePortalDns() {
         launch(Dispatchers.IO) {
             preferencesUseCases.loadSettings.execute().fold(
-                ifSuccess = { connectionStateManager.setCaptivePortalDns(it.useNetworkDnsOnCaptivePortal) },
+                // The DNS server itself (automatic or fixed) stays as the tunnel started
+                ifSuccess = { connectionStateManager.setDnsSettings(automaticDns, it.useNetworkDnsOnCaptivePortal) },
                 ifFailure = { Logger.error("Failed to load settings for the captive portal DNS: ${it.message}") }
             )
         }
@@ -380,10 +384,10 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
     }
 
     // ConnectionStateManager.Listener, network thread
-    override fun onNetworkDns(network: Network?, dnsV4: Inet4Address?) {
-        ruleManager.setCaptiveSignIn(dnsV4 != null)
+    override fun onNetworkDns(network: Network?, dnsV4: Inet4Address?, captive: Boolean) {
+        ruleManager.setCaptiveSignIn(captive)
         if (isShuttingDown || !::tunnelManager.isInitialized) return
-        tunnelManager.setNetworkDns(dnsV4, network?.networkHandle ?: 0L)
+        tunnelManager.setNetworkDns(dnsV4, network?.networkHandle ?: 0L, captive)
     }
 
 
@@ -454,26 +458,32 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
 
     private fun initializeVpnComponents(vpnInterface: ParcelFileDescriptor) {
         // Get DNS servers from settings
-        val (dnsServerV4, captivePortalDns) = runBlocking {
+        val settings = runBlocking {
             preferencesUseCases.loadSettings.execute().fold(
-                ifSuccess = { it.dnsServer1 to it.useNetworkDnsOnCaptivePortal },
+                ifSuccess = { it },
                 ifFailure = {
                     Logger.debug { "[Vpn] Settings not loaded (${it.message}), using the default DNS server" }
-                    "9.9.9.9" to true
+                    null
                 }
             )
         }
-        Logger.debug { "[Vpn] Upstream DNS v4=$dnsServerV4, network DNS on captive portals=$captivePortalDns" }
+        automaticDns = settings?.useNetworkDns ?: false
+        // Automatic: the network's own DNS server answers (ConnectionStateManager), this one only on a network without
+        // an IPv4 DNS server
+        val dnsServerV4 = if (automaticDns) NetworkConstants.DNS_SERVERS[0].ipv4Primary else settings?.dnsServer1 ?: "9.9.9.9"
+        val captivePortalDns = settings?.useNetworkDnsOnCaptivePortal ?: true
+        Logger.debug { "[Vpn] Upstream DNS v4=${if (automaticDns) "automatic (network DNS), fallback " else ""}$dnsServerV4, network DNS on captive portals=$captivePortalDns" }
         // Before the tunnel follows its network (startVpnCoroutines): set on the same thread, in order
-        connectionStateManager.setCaptivePortalDns(captivePortalDns)
+        connectionStateManager.setDnsSettings(automaticDns, captivePortalDns)
 
         // Initialize TunnelManager with the injected RuleHandler and user's DNS server (IPv6 is not routed into the VPN)
         tunnelManager = TunnelManager(ruleManager, dnsServerV4)
         // The DNS of a captive network is set again once ConnectionStateManager sees one
         ruleManager.setCaptiveSignIn(false)
-        // A DNS server on the LAN (the router, a Pi-hole) says nothing about the internet connection, so its silence
-        // must not make Android drop a working Wi-Fi
-        if (isLanAddress(dnsServerV4)) {
+        // A DNS server on the LAN the user chose (a Pi-hole) says nothing about the internet connection, so its silence
+        // must not make Android drop a working Wi-Fi. The network's own one (automatic) forwards to the internet, and
+        // Android's own data stall detection counts its timeouts too.
+        if (!automaticDns && isLanAddress(dnsServerV4)) {
             Logger.debug { "[Vpn] Not reporting unanswered DNS to Android: DNS server $dnsServerV4 is a LAN address" }
         } else {
             tunnelManager.upstreamDnsListener = connectionStateManager::onUpstreamDns

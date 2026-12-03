@@ -320,7 +320,9 @@ fun DnsScreen(
                 onSwitchEnabled = {
                     settings.update(settings.settings.value.copy(useNetworkDnsOnCaptivePortal = it))
                 },
-                isEnabled = settings.settings.value.useRootMode != true && settings.settings.value.useShizukuMode != true
+                // With the DNS server "Automatic" the network's own DNS answers anyway
+                isEnabled = settings.settings.value.useRootMode != true && settings.settings.value.useShizukuMode != true &&
+                    !settings.settings.value.useNetworkDns
             )
 
             // Auto-update interval setting
@@ -649,6 +651,18 @@ private fun OnDNSClicked(settings: SettingsViewModel, onExit: () -> Unit) {
         list = list,
         onExit = onExit,
         extractDisplayData = { it },
+        headerItem = {
+            SettingsBox(
+                size = 8.dp,
+                title = stringResource(R.string.dns_automatic),
+                description = stringResource(R.string.dns_automatic_desc),
+                actionType = SettingType.RADIOBUTTON,
+                variable = settings.settings.value.useNetworkDns,
+                onSwitchEnabled = {
+                    settings.update(settings.settings.value.copy(useNetworkDns = true))
+                }
+            )
+        },
         customItem = {
             SettingsBox(
                 size = 8.dp,
@@ -664,6 +678,7 @@ private fun OnDNSClicked(settings: SettingsViewModel, onExit: () -> Unit) {
                         dns2v6Key = if (useCustom) settings.settings.value.dnsServer2v6 else null,
                         onDone = { dns1v4, dns2v4, dns1v6, dns2v6 ->
                             settings.update(settings.settings.value.copy(
+                                useNetworkDns = false,
                                 dnsServer1 = dns1v4,
                                 dnsServer2 = dns2v4,
                                 dnsServer1v6 = dns1v6,
@@ -680,9 +695,10 @@ private fun OnDNSClicked(settings: SettingsViewModel, onExit: () -> Unit) {
                 title = displayData.name,
                 description = displayData.ipv4Primary,
                 actionType = SettingType.RADIOBUTTON,
-                variable = settings.settings.value.dnsServer1 == displayData.ipv4Primary,
+                variable = !settings.settings.value.useNetworkDns && settings.settings.value.dnsServer1 == displayData.ipv4Primary,
                 onSwitchEnabled = {
                     settings.update(settings.settings.value.copy(
+                        useNetworkDns = false,
                         dnsServer1 = displayData.ipv4Primary,
                         dnsServer2 = displayData.ipv4Secondary,
                         dnsServer1v6 = displayData.ipv6Primary,

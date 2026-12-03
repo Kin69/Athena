@@ -51,6 +51,7 @@ fun <T> ListDialog(
     text: String,
     list: List<T>,
     initialItem: T? = null,
+    headerItem: (@Composable () -> Unit)? = null,
     customItem: (@Composable () -> Unit)? = null,
     onExit: () -> Unit,
     extractDisplayData: (T) -> T,
@@ -84,6 +85,11 @@ fun <T> ListDialog(
                     .clip(RoundedCornerShape(32.dp))
                     .heightIn(max = 600.dp)
             ) {
+                headerItem?.let { header ->
+                    item {
+                        header()
+                    }
+                }
                 initialItem?.let { initial ->
                     item {
                         val displayData = extractDisplayData(initial)

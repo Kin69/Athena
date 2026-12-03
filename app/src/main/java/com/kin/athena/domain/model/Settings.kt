@@ -57,6 +57,9 @@ data class Settings(
     val blockWifiWhenScreenOff: Boolean = false,
     val blockCellularWhenScreenOff: Boolean = false,
     val permanentNotification: Boolean = false,
+    // DNS server "Automatic (network DNS)": the network's own DNS servers. Installs from before it keep their fixed
+    // server (SettingsRepositoryImpl's migration writes false for them).
+    val useNetworkDns: Boolean = true,
     val dnsServer1: String = NetworkConstants.DNS_SERVERS[0].ipv4Primary,
     val dnsServer2: String = NetworkConstants.DNS_SERVERS[0].ipv4Secondary,
     val dnsServer1v6: String = NetworkConstants.DNS_SERVERS[0].ipv6Primary,
