@@ -120,7 +120,7 @@
     <string name="home_firewall_terminated">防火墙已终止</string>
     <string name="firewall_terminated_description">防火墙服务已意外终止。请清除数据并重启以继续使用保护功能。</string>
     <string name="home_firewall_disable">禁用防火墙</string>
-    <string name="home_firewall_permission_desc">是否确定要禁用防火墙？</string>
+    <string name="home_firewall_permission_desc">确定要禁用防火墙吗？</string>
     <string name="home_applying_rules">正在应用防火墙规则…</string>
     <string name="home_warning_title">重要警告</string>
     <string name="home_setup_warning">防火墙设置可能需要一些时间，请稍候…</string>
@@ -227,7 +227,7 @@
     <string name="blocklist_custom_desc">添加自定义屏蔽列表</string>
     <string name="blocklist_no_lists">没有自定义屏蔽列表</string>
     <string name="blocklist_delete_title">删除屏蔽列表</string>
-    <string name="blocklist_delete_confirm">是否确定要删除此屏蔽列表？</string>
+    <string name="blocklist_delete_confirm">确定要删除此屏蔽列表吗？</string>
     <string name="blocklist_add">添加自定义屏蔽列表</string>
     <string name="blocklist_edit">编辑屏蔽列表</string>
     <string name="blocklist_import_file">从文件导入</string>
@@ -326,4 +326,18 @@
     <string name="backup_option_domains">自定义域名</string>
     <string name="backup_option_blocklists">屏蔽列表</string>
     <string name="backup_option_applications">应用规则</string>
+    <string name="blocklist_error_web_page">此地址是网页，而非屏蔽列表</string>
+    <string name="blocklist_error_no_domains">此列表中未找到任何域名</string>
+    <string name="home_apps_load_failed">无法加载应用列表</string>
+    <string name="home_apps_none_shown">没有要显示的应用。系统应用和没有网络权限的应用处于隐藏状态，除非应用列表设置显示它们</string>
+    <string name="dns_domain_error_empty">请输入域名</string>
+    <string name="dns_domain_error_no_dot">请输入完整的域名，例如 example.com</string>
+    <string name="dns_domain_error_too_long">域名过长（最多 253 个字符）</string>
+    <string name="dns_domain_error_invalid">这不是一个有效的域名</string>
+    <string name="dns_domain_error_regex">无效的正则表达式模式</string>
+    <string name="dns_domain_error_in_allowlist">此域名已经在允许列表中</string>
+    <string name="dns_domain_error_in_blocklist">此域名已经在屏蔽列表中</string>
+    <string name="vpn_local_network_note">在 VPN 模式下，Android 还会询问附近的设备。Athena 仅使用此权限，以便应用可以像路由器一样访问您的本地网络。</string>
+    <string name="vpn_only_description">Athena 需要权限才能使用 VPN 过滤您的网络流量。</string>
+    <string name="vpn_only_description_local_network">Athena 需要权限才能使用 VPN 过滤您的网络流量，并需要访问附近的设备，以便应用仍然可以像路由器一样访问您的本地网络。</string>
 </resources>
