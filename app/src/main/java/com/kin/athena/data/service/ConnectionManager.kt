@@ -122,8 +122,6 @@ class ConnectionStateManager @Inject constructor(
     private var networkDnsServer: Inet4Address? = null
     // SystemClock.uptimeMillis() since the network's own DNS server answers, 0 = the user's
     private var networkDnsSince = 0L
-    // The captive network that used its own DNS server for NETWORK_DNS_MAX_MS: the user's DNS server answers there again
-    private var networkDnsExpired: Network? = null
 
     fun getCurrentConnectionType(): NetworkManager.ConnectionType {
         return currentConnectionType
@@ -474,15 +472,14 @@ class ConnectionStateManager @Inject constructor(
      * (the sign-in page may need a listed domain); the per-app rules and the user's own domain lists still apply.
      * Android checks a captive network again only every 10 minutes, so after a sign-in in a browser it is asked to
      * check every [NETWORK_DNS_RECHECK_MS]. Once it is validated, or no longer the underlying network, the user's DNS
-     * server answers again and the blocklists apply; also after [NETWORK_DNS_MAX_MS] on the same network, so a network
-     * that stays captive cannot keep the user's DNS server and blocklists away.
+     * server answers again and the blocklists apply.
      */
     private fun updateNetworkDns(capabilities: NetworkCapabilities?, why: String) {
         val network = underlyingNetwork
         val caps = if (network == null) null else capabilities ?: networkManager.getCapabilities(network)
         val captive = caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) &&
             !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-        val server = if (listener != null && network != null && captive && network != networkDnsExpired) networkManager.getDnsServerV4(network) else null
+        val server = if (listener != null && network != null && captive) networkManager.getDnsServerV4(network) else null
         val target = if (server != null) network else null
         if (target == networkDnsNetwork && server == networkDnsServer) return
         val since = networkDnsSince
@@ -495,10 +492,6 @@ class ConnectionStateManager @Inject constructor(
                 val now = SystemClock.uptimeMillis()
                 networkDnsSince = now
                 handler.postAtTime({ recheckCaptive(target) }, NETWORK_DNS_TOKEN, now + NETWORK_DNS_RECHECK_MS)
-                handler.postAtTime({
-                    networkDnsExpired = target
-                    updateNetworkDns(null, "${NETWORK_DNS_MAX_MS / 60_000} min limit")
-                }, NETWORK_DNS_TOKEN, now + NETWORK_DNS_MAX_MS)
             } else {
                 networkDnsSince = 0L
             }
@@ -509,7 +502,7 @@ class ConnectionStateManager @Inject constructor(
             } else {
                 "[Conn] DNS: the user's server answers again${if (since > 0) " after ${SystemClock.uptimeMillis() - since} ms" else ""} " +
                     "(${network ?: "no network"} ${networkManager.describe(caps)}" +
-                    "${if (captive) if (network == networkDnsExpired) ", still captive after the limit" else ", captive without an IPv4 DNS server of its own" else ""}) by $why"
+                    "${if (captive) ", captive without an IPv4 DNS server of its own" else ""}) by $why"
             }
         }
         listener?.onNetworkDns(target, server)
@@ -650,8 +643,6 @@ class ConnectionStateManager @Inject constructor(
         val UNDERLYING_TOKEN = Any()
         // While the network's own DNS server answers, Android is asked to check the captive network again this often
         const val NETWORK_DNS_RECHECK_MS = 30_000L
-        // A network uses its own DNS server for at most this long, however long it stays captive
-        const val NETWORK_DNS_MAX_MS = 10 * 60_000L
         val NETWORK_DNS_TOKEN = Any()
     }
 }
