@@ -255,6 +255,10 @@ class SettingsViewModel @Inject constructor(
                             Logger.debug { "[Settings] blockPort80 changed, updating the HTTP rule" }
                             firewallManager.updateHttpSettings()
                         }
+                        if (oldSettings.useNetworkDnsOnCaptivePortal != newSettings.useNetworkDnsOnCaptivePortal) {
+                            Logger.debug { "[Settings] useNetworkDnsOnCaptivePortal changed, updating the captive portal DNS" }
+                            firewallManager.updateCaptivePortalDns()
+                        }
 
                         onSuccess?.invoke()
                     },

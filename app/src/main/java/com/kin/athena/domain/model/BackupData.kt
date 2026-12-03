@@ -54,7 +54,8 @@ data class SettingsBackup(
     val malwareProtection: Boolean,
     val adBlocker: Boolean,
     val trackerProtection: Boolean,
-    val autoUpdateInterval: Long
+    val autoUpdateInterval: Long,
+    val useNetworkDnsOnCaptivePortal: Boolean = true
 )
 
 @Serializable

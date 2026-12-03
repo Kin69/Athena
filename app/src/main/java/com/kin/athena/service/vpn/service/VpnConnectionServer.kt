@@ -134,6 +134,15 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         ruleManager.updateHttpSettings()
     }
     
+    override fun updateCaptivePortalDns() {
+        launch(Dispatchers.IO) {
+            preferencesUseCases.loadSettings.execute().fold(
+                ifSuccess = { connectionStateManager.setCaptivePortalDns(it.useNetworkDnsOnCaptivePortal) },
+                ifFailure = { Logger.error("Failed to load settings for the captive portal DNS: ${it.message}") }
+            )
+        }
+    }
+
     override fun setDnsBlocking(enabled: Boolean) {
         ruleManager.setDnsBlocking(enabled)
     }
@@ -445,16 +454,18 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
 
     private fun initializeVpnComponents(vpnInterface: ParcelFileDescriptor) {
         // Get DNS servers from settings
-        val dnsServerV4 = runBlocking {
+        val (dnsServerV4, captivePortalDns) = runBlocking {
             preferencesUseCases.loadSettings.execute().fold(
-                ifSuccess = { it.dnsServer1 },
+                ifSuccess = { it.dnsServer1 to it.useNetworkDnsOnCaptivePortal },
                 ifFailure = {
                     Logger.debug { "[Vpn] Settings not loaded (${it.message}), using the default DNS server" }
-                    "9.9.9.9"
+                    "9.9.9.9" to true
                 }
             )
         }
-        Logger.debug { "[Vpn] Upstream DNS v4=$dnsServerV4" }
+        Logger.debug { "[Vpn] Upstream DNS v4=$dnsServerV4, network DNS on captive portals=$captivePortalDns" }
+        // Before the tunnel follows its network (startVpnCoroutines): set on the same thread, in order
+        connectionStateManager.setCaptivePortalDns(captivePortalDns)
 
         // Initialize TunnelManager with the injected RuleHandler and user's DNS server (IPv6 is not routed into the VPN)
         tunnelManager = TunnelManager(ruleManager, dnsServerV4)

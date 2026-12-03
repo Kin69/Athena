@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Numbers
 import androidx.compose.material.icons.rounded.RemoveRedEye
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -309,6 +310,17 @@ fun DnsScreen(
                 customAction = { onExit ->
                     OnDNSClicked(settings, onExit)
                 }
+            )
+            SettingsBox(
+                title = stringResource(R.string.dns_captive_portal),
+                description = stringResource(R.string.dns_captive_portal_desc),
+                icon = IconType.VectorIcon(Icons.Rounded.Wifi),
+                actionType = SettingType.SWITCH,
+                variable = settings.settings.value.useNetworkDnsOnCaptivePortal,
+                onSwitchEnabled = {
+                    settings.update(settings.settings.value.copy(useNetworkDnsOnCaptivePortal = it))
+                },
+                isEnabled = settings.settings.value.useRootMode != true && settings.settings.value.useShizukuMode != true
             )
 
             // Auto-update interval setting

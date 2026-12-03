@@ -147,6 +147,10 @@ class RootFirewall(
 
     override fun updateHttpSettings() = request("settings", 0)
 
+    override fun updateCaptivePortalDns() {
+        Logger.debug { "[Root] updateCaptivePortalDns: root mode leaves DNS to the network" }
+    }
+
     override fun setDnsBlocking(enabled: Boolean) = ruleHandler.setDnsBlocking(enabled)
 
     override fun isDnsBlockingEnabled(): Boolean = ruleHandler.isDnsBlockingEnabled()

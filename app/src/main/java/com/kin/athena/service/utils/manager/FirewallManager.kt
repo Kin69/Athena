@@ -83,6 +83,7 @@ interface FirewallService {
     fun updateScreen(value: Boolean)
     suspend fun updateDomains(progressCallback: (suspend (Int) -> Unit)? = null)
     fun updateHttpSettings()
+    fun updateCaptivePortalDns()
     fun setDnsBlocking(enabled: Boolean)
     fun isDnsBlockingEnabled(): Boolean
 }
@@ -201,6 +202,11 @@ class FirewallManager @Inject constructor(
     fun updateHttpSettings() {
         Logger.debug { "[Fw] updateHttpSettings service=${currentService.value?.javaClass?.simpleName}" }
         currentService.value?.updateHttpSettings()
+    }
+
+    fun updateCaptivePortalDns() {
+        Logger.debug { "[Fw] updateCaptivePortalDns service=${currentService.value?.javaClass?.simpleName}" }
+        currentService.value?.updateCaptivePortalDns()
     }
 
     fun update(state: FirewallStatus) {
