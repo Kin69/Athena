@@ -19,6 +19,7 @@ package com.kin.athena.service.vpn.service
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.IpPrefix
 import android.net.Network
 import android.net.VpnService
@@ -260,6 +261,16 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
         // Athena stays inside its own VPN: the kernel's replies to the engine's NATed TCP connections are Athena's
         // packets and must be routed into the tun. The engine protects its upstream sockets instead.
         addDisallowedApplication("com.google.android.projection.gearhead")
+        // Android's Wi-Fi sign-in app talks to the captive network directly, never through a VPN
+        var signInApps = 0
+        for (packageName in CAPTIVE_PORTAL_LOGIN_PACKAGES) {
+            try {
+                addDisallowedApplication(packageName)
+                signInApps++
+            } catch (e: PackageManager.NameNotFoundException) {
+                // Not on this device
+            }
+        }
         // Debug logs only
         var bypassApps = 0
 
@@ -297,7 +308,7 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
             }
             "[Vpn] Builder: address=${settings?.ipv4}/32 dns=${NetworkConstants.VPN_DNS_ADDRESS} route=$routes " +
                 "excluded=${if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) NetworkConstants.ISOLATION_OFF_ROUTE + "/32" else "none"} " +
-                "mtu=${NetworkConstants.MAX_PACKET_LEN} disallowed=${bypassApps + 1} ($bypassApps bypass apps)"
+                "mtu=${NetworkConstants.MAX_PACKET_LEN} disallowed=${bypassApps + signInApps + 1} ($bypassApps bypass apps, $signInApps sign-in apps)"
         }
     }
 
@@ -379,6 +390,9 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
     }
 
     companion object {
+        // Android's captive portal sign-in app (AOSP and the Google mainline module)
+        private val CAPTIVE_PORTAL_LOGIN_PACKAGES = listOf("com.android.captiveportallogin", "com.google.android.captiveportallogin")
+
         /**
          * Who started the VPN that runs in this process, null when none runs. The boot start skips when Always-on
          * was first: Android does not let apps read the Always-on setting from 12 on.
