@@ -130,7 +130,7 @@ class ConnectionStateManager @Inject constructor(
         if (captivePortalDns == enabled) return@onHandler
         captivePortalDns = enabled
         Logger.debug { "[Conn] Network DNS on captive portals ${if (enabled) "on" else "off"}" }
-        updateNetworkDns(null, "setting")
+        updateNetworkDns("setting")
     }
 
     fun getCurrentConnectionType(): NetworkManager.ConnectionType {
@@ -156,7 +156,7 @@ class ConnectionStateManager @Inject constructor(
             networkDnsServer = null
             networkDnsSince = 0L
             handler.removeCallbacksAndMessages(NETWORK_DNS_TOKEN)
-            updateNetworkDns(null, "tunnel start")
+            updateNetworkDns("tunnel start")
             // Not the start network yet: until the callback confirms it, the VPN follows the default network
             setUnderlyingNetwork(null, "tunnel start, until the first callback event")
         }
@@ -366,7 +366,7 @@ class ConnectionStateManager @Inject constructor(
                 Logger.debug { "[Conn] Underlying default network $network ${networkManager.describe(caps)} (same) by $event" }
             }
             if (!underlyingDeclared) setUnderlyingNetwork(network, "first callback event")
-            updateNetworkDns(caps, event)
+            updateNetworkDns(event)
             return
         }
 
@@ -375,7 +375,7 @@ class ConnectionStateManager @Inject constructor(
         underlyingNetwork = network
         changedAt = maxOf(eventAt, changedAt)
         dnsUnanswered = 0
-        updateNetworkDns(caps, event)
+        updateNetworkDns(event)
         val late = if (event.startsWith("recheck")) ", counted from the event ${SystemClock.uptimeMillis() - changedAt} ms ago" else ""
 
         val listener = listener
@@ -469,7 +469,7 @@ class ConnectionStateManager @Inject constructor(
         changedAt = maxOf(eventAt, changedAt)
         dnsUnanswered = 0
         Logger.debug { "[Conn] Underlying default network none (lost: $network is gone, $previousType->NONE)" }
-        updateNetworkDns(null, "lost")
+        updateNetworkDns("lost")
         listener?.onUnderlyingNetworkLost(network)
         setUnderlyingNetwork(null, "no network")
     }
@@ -484,9 +484,11 @@ class ConnectionStateManager @Inject constructor(
      * check every [NETWORK_DNS_RECHECK_MS]. Once it is validated, or no longer the underlying network, or the user turned
      * the setting off, the user's DNS server answers again and the blocklists apply.
      */
-    private fun updateNetworkDns(capabilities: NetworkCapabilities?, why: String) {
+    private fun updateNetworkDns(why: String) {
         val network = underlyingNetwork
-        val caps = if (network == null) null else capabilities ?: networkManager.getCapabilities(network)
+        // Read now, not taken from the callback: a callback's copy can be older than what an earlier event already read
+        // (onAvailable reads the current state, the onCapabilitiesChanged queued before it may still lack CAPTIVE_PORTAL)
+        val caps = if (network == null) null else networkManager.getCapabilities(network)
         val captive = caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) &&
             !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         val server = if (listener != null && network != null && captive && captivePortalDns) networkManager.getDnsServerV4(network) else null
@@ -565,7 +567,7 @@ class ConnectionStateManager @Inject constructor(
 
         override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
             // Its DNS servers, from DHCP
-            if (networkCallback === this && network == underlyingNetwork) updateNetworkDns(null, "onLinkPropertiesChanged")
+            if (networkCallback === this && network == underlyingNetwork) updateNetworkDns("onLinkPropertiesChanged")
         }
     }
 
@@ -609,7 +611,7 @@ class ConnectionStateManager @Inject constructor(
 
         override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
             // Its DNS servers, from DHCP
-            onHandlerIfCurrent { if (network == underlyingNetwork) updateNetworkDns(networks[network], "onLinkPropertiesChanged") }
+            onHandlerIfCurrent { if (network == underlyingNetwork) updateNetworkDns("onLinkPropertiesChanged") }
         }
 
         // [eventAt] is null for a re-check, which counts a change from the event that scheduled it
