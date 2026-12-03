@@ -19,6 +19,7 @@ package com.kin.athena.data.service
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -30,6 +31,7 @@ import android.os.SystemClock
 import androidx.annotation.RequiresApi
 import com.kin.athena.core.logging.Logger
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.net.Inet4Address
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -72,6 +74,12 @@ class ConnectionStateManager @Inject constructor(
          * then reports the written RSTs to [onResetBeforeDone].
          */
         fun onUnderlyingNetworkSwitched(previous: Network?, network: Network, type: NetworkManager.ConnectionType, changedAt: Long): Boolean
+
+        /**
+         * The VPN's DNS address is answered by [dnsV4], the own DNS server of the captive portal [network], or by the
+         * user's DNS server again when both are null. See [updateNetworkDns].
+         */
+        fun onNetworkDns(network: Network?, dnsV4: Inet4Address?)
     }
 
     /** The VpnService that established the VPN. Called on the network thread on every change, see [deferUnderlyingNetwork]. */
@@ -109,6 +117,14 @@ class ConnectionStateManager @Inject constructor(
     private var firstUnansweredAt = 0L
     private val noConnectivityReports = HashMap<Network, Long>()
 
+    // The network whose own DNS server answers the VPN's DNS address and that server, null = the user's DNS server
+    private var networkDnsNetwork: Network? = null
+    private var networkDnsServer: Inet4Address? = null
+    // SystemClock.uptimeMillis() since the network's own DNS server answers, 0 = the user's
+    private var networkDnsSince = 0L
+    // The captive network that used its own DNS server for NETWORK_DNS_MAX_MS: the user's DNS server answers there again
+    private var networkDnsExpired: Network? = null
+
     fun getCurrentConnectionType(): NetworkManager.ConnectionType {
         return currentConnectionType
     }
@@ -127,6 +143,12 @@ class ConnectionStateManager @Inject constructor(
             dnsUnanswered = 0
             Logger.debug { "[Conn] Tunnel started on default network $network ($type)" }
             if (networkCallback == null) watchDefaultNetwork()
+            // A new engine starts with the user's DNS server
+            networkDnsNetwork = null
+            networkDnsServer = null
+            networkDnsSince = 0L
+            handler.removeCallbacksAndMessages(NETWORK_DNS_TOKEN)
+            updateNetworkDns(null, "tunnel start")
             // Not the start network yet: until the callback confirms it, the VPN follows the default network
             setUnderlyingNetwork(null, "tunnel start, until the first callback event")
         }
@@ -158,6 +180,10 @@ class ConnectionStateManager @Inject constructor(
         underlyingNetwork = null
         underlyingDeclared = false
         handler.removeCallbacksAndMessages(RECHECK_TOKEN)
+        handler.removeCallbacksAndMessages(NETWORK_DNS_TOKEN)
+        networkDnsNetwork = null
+        networkDnsServer = null
+        networkDnsSince = 0L
         networkCallback?.let { callback ->
             try {
                 context.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback)
@@ -332,6 +358,7 @@ class ConnectionStateManager @Inject constructor(
                 Logger.debug { "[Conn] Underlying default network $network ${networkManager.describe(caps)} (same) by $event" }
             }
             if (!underlyingDeclared) setUnderlyingNetwork(network, "first callback event")
+            updateNetworkDns(caps, event)
             return
         }
 
@@ -340,6 +367,7 @@ class ConnectionStateManager @Inject constructor(
         underlyingNetwork = network
         changedAt = maxOf(eventAt, changedAt)
         dnsUnanswered = 0
+        updateNetworkDns(caps, event)
         val late = if (event.startsWith("recheck")) ", counted from the event ${SystemClock.uptimeMillis() - changedAt} ms ago" else ""
 
         val listener = listener
@@ -433,8 +461,70 @@ class ConnectionStateManager @Inject constructor(
         changedAt = maxOf(eventAt, changedAt)
         dnsUnanswered = 0
         Logger.debug { "[Conn] Underlying default network none (lost: $network is gone, $previousType->NONE)" }
+        updateNetworkDns(null, "lost")
         listener?.onUnderlyingNetworkLost(network)
         setUnderlyingNetwork(null, "no network")
+    }
+
+    /**
+     * Network thread only. Hotel, airport and train Wi-Fi often answer DNS only from their own server until the user
+     * signs in, so behind the VPN, which sends every query to the user's DNS server, a browser cannot even find the
+     * sign-in page. While Android sees the underlying network as a captive portal, the network's own DNS server
+     * answers the VPN's DNS address instead, on sockets bound to that network, and the DNS blocklists are skipped
+     * (the sign-in page may need a listed domain); the per-app rules and the user's own domain lists still apply.
+     * Android checks a captive network again only every 10 minutes, so after a sign-in in a browser it is asked to
+     * check every [NETWORK_DNS_RECHECK_MS]. Once it is validated, or no longer the underlying network, the user's DNS
+     * server answers again and the blocklists apply; also after [NETWORK_DNS_MAX_MS] on the same network, so a network
+     * that stays captive cannot keep the user's DNS server and blocklists away.
+     */
+    private fun updateNetworkDns(capabilities: NetworkCapabilities?, why: String) {
+        val network = underlyingNetwork
+        val caps = if (network == null) null else capabilities ?: networkManager.getCapabilities(network)
+        val captive = caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) &&
+            !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        val server = if (listener != null && network != null && captive && network != networkDnsExpired) networkManager.getDnsServerV4(network) else null
+        val target = if (server != null) network else null
+        if (target == networkDnsNetwork && server == networkDnsServer) return
+        val since = networkDnsSince
+        val previous = networkDnsNetwork
+        networkDnsNetwork = target
+        networkDnsServer = server
+        if (target != previous) {
+            handler.removeCallbacksAndMessages(NETWORK_DNS_TOKEN)
+            if (target != null) {
+                val now = SystemClock.uptimeMillis()
+                networkDnsSince = now
+                handler.postAtTime({ recheckCaptive(target) }, NETWORK_DNS_TOKEN, now + NETWORK_DNS_RECHECK_MS)
+                handler.postAtTime({
+                    networkDnsExpired = target
+                    updateNetworkDns(null, "${NETWORK_DNS_MAX_MS / 60_000} min limit")
+                }, NETWORK_DNS_TOKEN, now + NETWORK_DNS_MAX_MS)
+            } else {
+                networkDnsSince = 0L
+            }
+        }
+        Logger.debug {
+            if (server != null) {
+                "[Conn] DNS: the own server ${server.hostAddress} of captive portal $network ${networkManager.describe(caps)} answers instead of the user's, blocklists skipped, by $why"
+            } else {
+                "[Conn] DNS: the user's server answers again${if (since > 0) " after ${SystemClock.uptimeMillis() - since} ms" else ""} " +
+                    "(${network ?: "no network"} ${networkManager.describe(caps)}" +
+                    "${if (captive) if (network == networkDnsExpired) ", still captive after the limit" else ", captive without an IPv4 DNS server of its own" else ""}) by $why"
+            }
+        }
+        listener?.onNetworkDns(target, server)
+    }
+
+    // Network thread only. Asks Android to check the captive [network] again: Android validates it once the user signed in.
+    private fun recheckCaptive(network: Network) {
+        if (network != networkDnsNetwork) return
+        try {
+            context.getSystemService(ConnectivityManager::class.java)?.reportNetworkConnectivity(network, true)
+            Logger.debug { "[Conn] Asking Android to check captive portal $network again (captive DNS for ${SystemClock.uptimeMillis() - networkDnsSince} ms)" }
+        } catch (e: RuntimeException) {
+            Logger.error("ConnectionStateManager: Cannot ask for a check of $network: ${e.message}", e)
+        }
+        handler.postAtTime({ recheckCaptive(network) }, NETWORK_DNS_TOKEN, SystemClock.uptimeMillis() + NETWORK_DNS_RECHECK_MS)
     }
 
     // Network thread only
@@ -468,6 +558,11 @@ class ConnectionStateManager @Inject constructor(
         override fun onLost(network: Network) {
             // Only when no network matches anymore. Another network taking over comes as onAvailable.
             if (networkCallback === this) onDefaultNetworkLost(network)
+        }
+
+        override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+            // Its DNS servers, from DHCP
+            if (networkCallback === this && network == underlyingNetwork) updateNetworkDns(null, "onLinkPropertiesChanged")
         }
     }
 
@@ -509,6 +604,11 @@ class ConnectionStateManager @Inject constructor(
             }
         }
 
+        override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+            // Its DNS servers, from DHCP
+            onHandlerIfCurrent { if (network == underlyingNetwork) updateNetworkDns(networks[network], "onLinkPropertiesChanged") }
+        }
+
         // [eventAt] is null for a re-check, which counts a change from the event that scheduled it
         private fun update(event: String, gone: Network?, eventAt: Long?) {
             if (eventAt != null) lastEventAt = eventAt
@@ -548,6 +648,11 @@ class ConnectionStateManager @Inject constructor(
         const val UNDERLYING_AFTER_RESET_MS = 200L
         const val UNDERLYING_MAX_WAIT_MS = 500L
         val UNDERLYING_TOKEN = Any()
+        // While the network's own DNS server answers, Android is asked to check the captive network again this often
+        const val NETWORK_DNS_RECHECK_MS = 30_000L
+        // A network uses its own DNS server for at most this long, however long it stays captive
+        const val NETWORK_DNS_MAX_MS = 10 * 60_000L
+        val NETWORK_DNS_TOKEN = Any()
     }
 }
 
@@ -627,6 +732,15 @@ class NetworkManager @Inject constructor(
     fun getCurrentConnectionType(): ConnectionType {
         val network = getDefaultNetwork() ?: return ConnectionType.NONE
         return getConnectionType(getCapabilities(network))
+    }
+
+    /** The first IPv4 DNS server of [network] (from DHCP), null if it has none or is gone. */
+    fun getDnsServerV4(network: Network): Inet4Address? {
+        return try {
+            connectivityManager?.getLinkProperties(network)?.dnsServers?.firstOrNull { it is Inet4Address } as Inet4Address?
+        } catch (e: RuntimeException) {
+            null
+        }
     }
 
     fun getCapabilities(network: Network): NetworkCapabilities? {

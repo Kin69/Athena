@@ -58,6 +58,9 @@ class RuleHandler @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
     var allowLocal = false
+    // Set on the network thread, read on the tunnel thread, see setCaptiveSignIn
+    @Volatile
+    private var captiveSignIn = false
     // Debug builds only: one decision log per flow and result, see logDecision
     private val decisionLog = Logger.Throttle()
     private val customDomainRule = rules.filterIsInstance<CustomDomainRule>().firstOrNull()
@@ -123,6 +126,17 @@ class RuleHandler @Inject constructor(
         }
     }
     
+    /**
+     * While the underlying network is a captive portal that answers DNS itself ([active]), the DNS blocklists and
+     * "Block port 80" are skipped: the sign-in page may need a listed domain, and portals redirect plain HTTP to it.
+     * The per-app rules, the IP rules and the user's own domain lists still apply.
+     */
+    fun setCaptiveSignIn(active: Boolean) {
+        if (captiveSignIn == active) return
+        captiveSignIn = active
+        Logger.debug { "[Rules] Wi-Fi sign-in: DNS blocklists and port 80 blocking ${if (active) "skipped" else "apply again"}" }
+    }
+
     fun isCustomDomainRulesEnabled(): Boolean {
         return rules.filterIsInstance<CustomDomainRule>().firstOrNull()?.isCustomDomainRulesEnabled() ?: false
     }
@@ -176,11 +190,13 @@ class RuleHandler @Inject constructor(
 
         // A custom allowlist entry overrides the DNS blocklists, as it overrides the custom blocklist
         val allowlisted = dnsModel != null && customDomainRule?.isAllowlisted(dnsModel.domainName) == true
+        val signIn = captiveSignIn
         var result = FirewallResult.ACCEPT
         var decidedBy: FirewallRule? = null
         packet.apply {
             for (rule in rules.dropLast(1)) {
-                if (allowlisted && rule is DNSRule) continue
+                if ((allowlisted || signIn) && rule is DNSRule) continue
+                if (signIn && rule is HTTPRule) continue
                 val ruleResult = rule.check(packet, dnsModel, logUseCases, result)
                 if (result == FirewallResult.ACCEPT && ruleResult != FirewallResult.ACCEPT) {
                     result = ruleResult

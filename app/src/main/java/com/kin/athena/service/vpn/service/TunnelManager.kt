@@ -34,6 +34,7 @@ import com.kin.athena.service.vpn.network.transport.ipv4.toIPv4Header
 import com.kin.athena.service.vpn.network.transport.dns.DNSModel
 import com.kin.athena.service.vpn.network.transport.dns.toDNSModel
 import com.kin.athena.service.vpn.network.transport.udp.soarResponse
+import java.net.Inet4Address
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -186,6 +187,28 @@ class TunnelManager(
                 Logger.error("Native library unavailable for resetSessionsBefore: ${e.message}")
             } catch (e: Exception) {
                 Logger.error("Error in resetSessionsBefore: ${e.message}", e)
+            }
+        }
+    }
+
+    /**
+     * Sends the queries to the VPN's DNS address to [dnsV4] (an IPv4 address) on sockets bound to the network with
+     * [networkHandle] (Network.getNetworkHandle) instead of to the user's DNS server, or to the user's DNS server again
+     * when [dnsV4] is null. Takes effect with the next query. Any thread.
+     */
+    fun setNetworkDns(dnsV4: Inet4Address?, networkHandle: Long) {
+        synchronized(lock) {
+            try {
+                if (isReleased) return
+                val contextPtrSnapshot = contextPtr
+                if (contextPtrSnapshot != 0L) {
+                    val address = dnsV4?.let { ByteBuffer.wrap(it.address).order(ByteOrder.BIG_ENDIAN).int } ?: 0
+                    jni_set_network_dns(contextPtrSnapshot, address, if (dnsV4 != null) networkHandle else 0L)
+                }
+            } catch (e: UnsatisfiedLinkError) {
+                Logger.error("Native library unavailable for setNetworkDns: ${e.message}")
+            } catch (e: Exception) {
+                Logger.error("Error in setNetworkDns: ${e.message}", e)
             }
         }
     }
@@ -397,6 +420,7 @@ class TunnelManager(
     private external fun jni_reset_sessions(context: Long, uids: IntArray)
     private external fun jni_reset_sessions_before(context: Long, before: Long)
     private external fun jni_set_dns_servers(context: Long, dnsV4: String)
+    private external fun jni_set_network_dns(context: Long, dnsV4: Int, networkHandle: Long)
     private external fun jni_send_complete_packet(context: Long, packetData: ByteArray)
 
     companion object {

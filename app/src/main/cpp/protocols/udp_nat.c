@@ -34,6 +34,7 @@
 #include "../athena.h"
 
 #include <linux/errqueue.h>
+#include <android/multinetwork.h>
 
 #define VPN_DNS4 0xC6120001 // 198.18.0.1, host notation
 
@@ -134,16 +135,103 @@ static uint32_t unat_hash(__be32 saddr, __be16 source, uint8_t dns) {
     return (h >> 16) % NAT_HASH_SIZE;
 }
 
-// The upstream address of the VPN's DNS address: the user's DNS server
+// The upstream address of the VPN's DNS address: the DNS server of a captive network (jni_set_network_dns), else the
+// user's DNS server
 static void unat_dns_server(const struct arguments *args, struct sockaddr_in *to) {
     memset(to, 0, sizeof(*to));
     to->sin_family = AF_INET;
     to->sin_port = htons(53);
+    uint32_t captive = __atomic_load_n(&args->ctx->network_dns, __ATOMIC_ACQUIRE);
+    if (captive != 0) {
+        to->sin_addr.s_addr = captive;
+        return;
+    }
     struct in_addr server;
     if (inet_pton(AF_INET, args->ctx->dns_server_v4, &server) == 1)
         to->sin_addr = server;
     else
         to->sin_addr.s_addr = htonl(0x09090909);
+}
+
+// The network new DNS sockets are bound to: the captive network while its DNS server is used, 0 = none
+static uint64_t unat_dns_net(const struct arguments *args) {
+    if (__atomic_load_n(&args->ctx->network_dns, __ATOMIC_ACQUIRE) == 0)
+        return 0;
+    return __atomic_load_n(&args->ctx->network_dns_net, __ATOMIC_ACQUIRE);
+}
+
+// A new upstream socket, protected from the VPN and, with net, bound to that network. -1 on failure.
+static int unat_socket(const struct arguments *args, uint64_t net) {
+    int sock = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, IPPROTO_UDP);
+    if (sock < 0) {
+        log_android(ANDROID_LOG_ERROR, "UDP relay: socket error %d: %s", errno, strerror(errno));
+        return -1;
+    }
+    if (protect_socket(args, sock)) {
+        close(sock);
+        return -1;
+    }
+    // Still protected when this fails: the query goes out on the default network, which is the captive one
+    if (net != 0 && android_setsocknetwork((net_handle_t) net, sock))
+        log_android(ANDROID_LOG_WARN, "UDP relay: binding the DNS socket to network %llu error %d: %s",
+                    (unsigned long long) net, errno, strerror(errno));
+    int on = 1;
+    setsockopt(sock, SOL_IP, IP_RECVERR, &on, sizeof(on));
+    return sock;
+}
+
+// Skips the DNS name at *off (labels, or a compression pointer). -1 if it runs past the message.
+static int dns_skip_name(const uint8_t *msg, size_t len, size_t *off) {
+    while (*off < len) {
+        uint8_t l = msg[*off];
+        if (l == 0) {
+            (*off)++;
+            return 0;
+        }
+        if ((l & 0xC0) == 0xC0) {
+            if (*off + 2 > len)
+                return -1;
+            *off += 2;
+            return 0;
+        }
+        if (l & 0xC0)
+            return -1;
+        *off += 1 + (size_t) l;
+    }
+    return -1;
+}
+
+// Lowers the TTL of every record of the DNS message to at most max seconds, except OPT (type 41), whose TTL field holds
+// flags. Negative answers are cached for at most the TTL of their SOA record (RFC 2308), so they are covered too. Stops
+// at the first part that runs past the message. Returns the records changed.
+static int dns_clamp_ttl(uint8_t *msg, size_t len, uint32_t max) {
+    if (len < 12)
+        return 0;
+    int qd = (msg[4] << 8) | msg[5];
+    int rr = ((msg[6] << 8) | msg[7]) + ((msg[8] << 8) | msg[9]) + ((msg[10] << 8) | msg[11]);
+    size_t off = 12;
+    int n = 0;
+    for (int i = 0; i < qd; i++) {
+        if (dns_skip_name(msg, len, &off) || off + 4 > len)
+            return n;
+        off += 4;
+    }
+    for (int i = 0; i < rr; i++) {
+        if (dns_skip_name(msg, len, &off) || off + 10 > len)
+            return n;
+        uint16_t type = (uint16_t) ((msg[off] << 8) | msg[off + 1]);
+        uint32_t ttl = ((uint32_t) msg[off + 4] << 24) | ((uint32_t) msg[off + 5] << 16) | ((uint32_t) msg[off + 6] << 8) | msg[off + 7];
+        uint16_t rdlen = (uint16_t) ((msg[off + 8] << 8) | msg[off + 9]);
+        if (type != 41 && ttl > max) {
+            msg[off + 4] = (uint8_t) (max >> 24);
+            msg[off + 5] = (uint8_t) (max >> 16);
+            msg[off + 6] = (uint8_t) (max >> 8);
+            msg[off + 7] = (uint8_t) max;
+            n++;
+        }
+        off += 10 + (size_t) rdlen;
+    }
+    return n;
 }
 
 // Sendto errors that mean there is no network for the socket right now: a switch is under way
@@ -171,6 +259,11 @@ static void unat_dns_forget(struct nat_table *t, struct unat_flow *f) {
 
 // Sends the flow's kept DNS query again and schedules the next send. 0, or the errno of a failed send.
 static int unat_dns_resend(const struct arguments *args, struct nat_table *t, struct unat_flow *f, const char *why) {
+    if (f->net != unat_dns_net(args)) {
+        // Made for the other DNS server (a captive network's or the user's): the resolver asks again on a new flow
+        unat_dns_forget(t, f);
+        return 0;
+    }
     struct sockaddr_in to;
     unat_dns_server(args, &to);
     long long now = get_ms();
@@ -266,20 +359,23 @@ void unat_handle_udp(const struct arguments *args, uint8_t *pkt, size_t length, 
     while (f != NULL && !(f->saddr == ip->saddr && f->source == udp->source && f->dns == dns))
         f = f->hnext;
 
+    // A DNS flow made for the other DNS server (the network became or stopped being captive) gets a new socket, bound
+    // to the network whose DNS server it uses
+    uint64_t net = (dns ? unat_dns_net(args) : 0);
+    if (f != NULL && dns && f->net != net) {
+        log_android(ANDROID_LOG_DEBUG, "UDP relay: DNS mapping for :%u made for network %llu, now %llu: new socket",
+                    ntohs(f->source), (unsigned long long) f->net, (unsigned long long) net);
+        unat_free(t, f);
+        f = NULL;
+    }
+
     if (f == NULL) {
         if (full)
             return;
-        int sock = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, IPPROTO_UDP);
-        if (sock < 0) {
-            log_android(ANDROID_LOG_ERROR, "UDP relay: socket error %d: %s", errno, strerror(errno));
+        int sock = unat_socket(args, net);
+        if (sock < 0)
             return;
-        }
-        if (protect_socket(args, sock)) {
-            close(sock);
-            return;
-        }
         int on = 1;
-        setsockopt(sock, SOL_IP, IP_RECVERR, &on, sizeof(on));
         if (ip->daddr == INADDR_BROADCAST)
             setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &on, sizeof(on));
 
@@ -288,6 +384,7 @@ void unat_handle_udp(const struct arguments *args, uint8_t *pkt, size_t length, 
         f->saddr = ip->saddr;
         f->source = udp->source;
         f->dns = dns;
+        f->net = net;
         f->fd = sock;
         f->created = get_ms();
         struct epoll_event ev;
@@ -453,6 +550,12 @@ void unat_event(const struct arguments *args, const struct epoll_event *ev) {
                 report_upstream_dns(args, JNI_TRUE, 0);
             }
         }
+        // An answer of a captive network's DNS server (a flow bound to it) must not outlive the sign-in in the apps' caches
+        if (f->dns && f->net != 0) {
+            int clamped = dns_clamp_ttl(t->buf, (size_t) r, CAPTIVE_DNS_TTL);
+            if (clamped > 0)
+                log_android(ANDROID_LOG_DEBUG, "UDP relay: captive DNS answer for :%u, %d TTLs lowered to %d s", ntohs(f->source), clamped, CAPTIVE_DNS_TTL);
+        }
         write_udp4(args, f->dns ? htonl(VPN_DNS4) : from.sin_addr.s_addr, f->dns ? htons(53) : from.sin_port,
                    f->saddr, f->source, t->buf, (size_t) r);
     }
@@ -534,6 +637,56 @@ int unat_clear(const struct arguments *args, int keep_dns) {
     if (resent > 0)
         log_android(ANDROID_LOG_INFO, "UDP relay: %d unanswered DNS queries sent again after the clear", resent);
     return n;
+}
+
+// Event thread only: the DNS server changed (jni_set_network_dns). A DNS flow made for the other server whose query is not
+// answered yet gets a socket for the current one and sends the query there at once, instead of the resolver waiting 5 s
+// to ask again; the other DNS flows made for the other server are closed. The unanswered count starts again.
+void unat_dns_reroute(const struct arguments *args) {
+    struct nat_table *t = args->ctx->nat;
+    if (t == NULL)
+        return;
+    t->dns_gen = __atomic_load_n(&args->ctx->network_dns_gen, __ATOMIC_ACQUIRE);
+    uint64_t net = unat_dns_net(args);
+    struct sockaddr_in to;
+    unat_dns_server(args, &to);
+    int moved = 0, closed = 0;
+    struct unat_flow *f = t->uall;
+    while (f != NULL) {
+        struct unat_flow *next = f->next;
+        if (f->dns && f->net != net) {
+            int sock = (f->dns_query != NULL && f->dns_sent > 0 ? unat_socket(args, net) : -1);
+            struct epoll_event ev;
+            memset(&ev, 0, sizeof(ev));
+            ev.events = EPOLLIN | EPOLLERR;
+            ev.data.ptr = f;
+            if (sock >= 0 && epoll_ctl(t->epoll_fd, EPOLL_CTL_ADD, sock, &ev)) {
+                log_android(ANDROID_LOG_ERROR, "UDP relay: epoll add error %d: %s", errno, strerror(errno));
+                close(sock);
+                sock = -1;
+            }
+            if (sock < 0) {
+                unat_free(t, f);
+                closed++;
+            } else {
+                epoll_ctl(t->epoll_fd, EPOLL_CTL_DEL, f->fd, NULL);
+                close(f->fd);
+                f->fd = sock;
+                f->net = net;
+                f->npeers = 1;
+                f->peers[0].addr = to.sin_addr.s_addr;
+                f->peers[0].port = to.sin_port;
+                f->peers[0].dst = htonl(VPN_DNS4);
+                f->peers[0].time = time(NULL);
+                f->dns_resends = 0;
+                unat_dns_resend(args, t, f, "DNS server changed");
+                moved++;
+            }
+        }
+        f = next;
+    }
+    args->ctx->dns_unanswered = 0;
+    log_android(ANDROID_LOG_INFO, "UDP relay: DNS server changed, %d unanswered queries sent again to it, %d DNS flows closed", moved, closed);
 }
 
 // Event thread only: sends the kept DNS queries that are due (unat_handle_udp). Returns the ms until the next one

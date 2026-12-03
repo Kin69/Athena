@@ -149,6 +149,17 @@ void *handle_events(void *a) {
         int recheck = 0;
         int timeout = EPOLL_TIMEOUT;
 
+        // The DNS server changed (a captive network's came or went): the DNS flows move to it first, so the resends of a
+        // clear below go there too
+        if (args->ctx->nat != NULL && __atomic_load_n(&args->ctx->network_dns_gen, __ATOMIC_ACQUIRE) != args->ctx->nat->dns_gen) {
+            if (pthread_mutex_lock(&args->ctx->lock))
+                log_android(ANDROID_LOG_ERROR, "Failed to lock mutex for moving the DNS flows");
+            else {
+                unat_dns_reroute(args);
+                pthread_mutex_unlock(&args->ctx->lock);
+            }
+        }
+
         // Clears and resets requested by other threads run here, before any session pointer is taken: none from
         // the previous epoll_wait is used anymore, so no session is freed while it is in use.
         if (__atomic_exchange_n(&args->ctx->clear_pending, 0, __ATOMIC_ACQ_REL))

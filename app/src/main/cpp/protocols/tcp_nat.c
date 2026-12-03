@@ -31,6 +31,7 @@
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <linux/if_tun.h>
+#include <android/multinetwork.h>
 
 #define NAT_PENDING 1 // the app's SYN is held while the upstream socket connects
 #define NAT_FORWARDED 2 // the SYN went to the kernel, the listener has not accepted it yet
@@ -354,22 +355,32 @@ static void nat_pool_fill(const struct arguments *args) {
 }
 
 // The upstream socket to the app's destination, protected from the VPN. DNS to the VPN's DNS address goes to the
-// DNS server, as for UDP.
+// DNS server, as for UDP: a captive network's own one, on a socket bound to that network, while it is set.
 static int nat_open_upstream(const struct arguments *args, const struct nat_entry *e) {
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = e->daddr;
     addr.sin_port = e->dest;
+    uint32_t captive = 0;
     if (e->daddr == htonl(0xC6120001) && ntohs(e->dest) == 53) {
+        captive = __atomic_load_n(&args->ctx->network_dns, __ATOMIC_ACQUIRE);
         struct in_addr dns;
-        if (inet_pton(AF_INET, args->ctx->dns_server_v4, &dns) == 1)
+        if (captive != 0)
+            addr.sin_addr.s_addr = captive;
+        else if (inet_pton(AF_INET, args->ctx->dns_server_v4, &dns) == 1)
             addr.sin_addr = dns;
     }
 
     int sock = nat_pool_take(args);
     if (sock < 0)
         return -1;
+    if (captive != 0) {
+        uint64_t net = __atomic_load_n(&args->ctx->network_dns_net, __ATOMIC_ACQUIRE);
+        if (net != 0 && android_setsocknetwork((net_handle_t) net, sock))
+            log_android(ANDROID_LOG_WARN, "Kernel TCP: binding the DNS socket to network %llu error %d: %s",
+                        (unsigned long long) net, errno, strerror(errno));
+    }
     int err;
     if (connect(sock, (struct sockaddr *) &addr, sizeof(addr)) < 0 && errno != EINPROGRESS) {
         err = errno;

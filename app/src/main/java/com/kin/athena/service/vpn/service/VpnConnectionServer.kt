@@ -58,6 +58,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.*
 import java.io.IOException
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
@@ -369,6 +370,13 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         return previous != null
     }
 
+    // ConnectionStateManager.Listener, network thread
+    override fun onNetworkDns(network: Network?, dnsV4: Inet4Address?) {
+        ruleManager.setCaptiveSignIn(dnsV4 != null)
+        if (isShuttingDown || !::tunnelManager.isInitialized) return
+        tunnelManager.setNetworkDns(dnsV4, network?.networkHandle ?: 0L)
+    }
+
 
     // False if the start was dropped
     private fun startVpn(intent: Intent, startId: Int): Boolean {
@@ -450,6 +458,8 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
 
         // Initialize TunnelManager with the injected RuleHandler and user's DNS server (IPv6 is not routed into the VPN)
         tunnelManager = TunnelManager(ruleManager, dnsServerV4)
+        // The DNS of a captive network is set again once ConnectionStateManager sees one
+        ruleManager.setCaptiveSignIn(false)
         // A DNS server on the LAN (the router, a Pi-hole) says nothing about the internet connection, so its silence
         // must not make Android drop a working Wi-Fi
         if (isLanAddress(dnsServerV4)) {
@@ -530,6 +540,8 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         Logger.debug { "[Vpn] Closing resources: engine=${if (netGuardJob?.isCompleted == false) "running" else "ended"} tunnel=${::tunnelManager.isInitialized}" }
         isShuttingDown = true
         connectionStateManager.stop(this)
+        // The next tunnel starts with the blocklists until its network is found captive
+        ruleManager.setCaptiveSignIn(false)
         netGuardJob?.cancel()
         if (::tunnelManager.isInitialized) {
             tunnelManager.stop()
