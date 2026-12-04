@@ -44,9 +44,13 @@ class ShizukuClient(private val context: Context) : ShizukuLink {
     @Volatile
     private var pending: CompletableDeferred<UserServiceBackend>? = null
 
-    // Set while Athena unbinds, so the disconnect it causes is not taken for a crash
+    // Set when Athena unbinds, so the disconnect it causes is not taken for a crash
     @Volatile
-    private var unbinding = false
+    private var expectDisconnect = false
+
+    // Whether the user service of versions before the tag was asked to stop, once per process
+    @Volatile
+    private var legacyRemoved = false
 
     private val args by lazy {
         Shizuku.UserServiceArgs(ComponentName(context.packageName, ShizukuFirewallUserService::class.java.name))
@@ -71,8 +75,8 @@ class ShizukuClient(private val context: Context) : ShizukuLink {
 
         override fun onServiceDisconnected(name: ComponentName) {
             backend = null
-            Logger.debug { "[Shizuku] user service disconnected unbinding=$unbinding" }
-            if (!unbinding) listener?.onServiceDisconnected()
+            Logger.debug { "[Shizuku] user service disconnected expected=$expectDisconnect" }
+            if (expectDisconnect) expectDisconnect = false else listener?.onServiceDisconnected()
         }
     }
 
@@ -104,6 +108,8 @@ class ShizukuClient(private val context: Context) : ShizukuLink {
 
     override suspend fun connect(timeoutMs: Long): FirewallBackend? {
         backend?.let { return it }
+        removeLegacyService()
+        expectDisconnect = false
         val waiting = CompletableDeferred<UserServiceBackend>()
         pending = waiting
         try {
@@ -126,13 +132,26 @@ class ShizukuClient(private val context: Context) : ShizukuLink {
 
     override fun disconnect() {
         backend = null
-        unbinding = true
+        expectDisconnect = true
         try {
             Shizuku.unbindUserService(args, connection, true)
         } catch (e: Exception) {
             Logger.debug { "[Shizuku] unbindUserService: ${e.message}" }
-        } finally {
-            unbinding = false
+        }
+    }
+
+    /**
+     * Earlier versions bound the user service without a tag and never changed its version: Shizuku keeps that one
+     * running, with their code, debuggable, until it restarts. Removing its record stops it; nothing starts.
+     */
+    private fun removeLegacyService() {
+        if (legacyRemoved) return
+        legacyRemoved = true
+        try {
+            val legacy = Shizuku.UserServiceArgs(ComponentName(context.packageName, ShizukuFirewallUserService::class.java.name))
+            Shizuku.unbindUserService(legacy, null, true)
+        } catch (e: Exception) {
+            Logger.debug { "[Shizuku] legacy user service not removed: ${e.message}" }
         }
     }
 
