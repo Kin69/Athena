@@ -101,6 +101,7 @@
     <string name="behavior_block_wifi_default_desc">New apps blocked on Wi-Fi by default</string>
     <string name="behavior_block_cellular_default">Block Cellular by default</string>
     <string name="behavior_block_cellular_default_desc">New apps blocked on cellular by default</string>
+    <string name="behavior_shizuku_networks">Shizuku mode can\'t separate Wi-Fi and mobile data: an app blocked on either is blocked on both</string>
     <string name="behavior_start_on_boot">Start on Boot</string>
     <string name="behavior_start_on_boot_desc">Start firewall when device boots</string>
     <string name="behavior_permanent_notification">Permanent Notification</string>

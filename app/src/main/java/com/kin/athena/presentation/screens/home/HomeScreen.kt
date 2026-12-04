@@ -708,17 +708,19 @@ private fun AccessControlButtons(
                 .size(24.dp)
         )
     } else if (isShizukuMode) {
-        // Show WiFi icon for Shizuku mode (can't control cellular and wifi separately)
+        // One icon for Shizuku mode, which can't block Wi-Fi and mobile data apart: allowed only if both are
+        val allowed = wifiAccess && cellularAccess
         Icon(
             imageVector = Icons.Rounded.Wifi,
             contentDescription = null,
-            tint = getAccessControlTint(wifiAccess),
+            tint = getAccessControlTint(allowed),
             modifier = Modifier
                 .padding(horizontal = 12.dp)
                 .size(24.dp)
                 .clickable {
-                    wifiAccess = !wifiAccess
-                    viewModel.updatePackage(packageEntity.copy(internetAccess = wifiAccess, cellularAccess = wifiAccess), updateUI = true)
+                    wifiAccess = !allowed
+                    cellularAccess = !allowed
+                    viewModel.updatePackage(packageEntity.copy(internetAccess = !allowed, cellularAccess = !allowed), updateUI = true)
                 }
         )
     } else {
