@@ -20,7 +20,6 @@ package com.kin.athena.core.utils
 import android.content.Context
 import android.content.pm.PackageManager
 import com.kin.athena.core.logging.Logger
-import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
 
@@ -103,17 +102,3 @@ fun isDeviceRooted(context: Context): Boolean {
 suspend fun grantRootAccess(): Boolean = RootShell.check() == RootAccess.GRANTED
 
 suspend fun isRootGranted(): Boolean = RootShell.check() == RootAccess.GRANTED
-
-fun runRootCommand(commands: String){
-    try {
-        val process = Runtime.getRuntime().exec("su")
-        val outputStream = DataOutputStream(process.outputStream)
-
-        outputStream.writeBytes(commands)
-        outputStream.writeBytes("exit\n")
-        outputStream.flush()
-
-    } catch (e: Exception) {
-        Logger.error("Failed to run root command", e)
-    }
-}

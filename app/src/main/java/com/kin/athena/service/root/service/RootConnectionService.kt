@@ -27,12 +27,12 @@ import android.os.Build
 import android.os.IBinder
 import androidx.annotation.RequiresApi
 import com.kin.athena.core.logging.Logger
-import com.kin.athena.core.utils.Shell
+import com.kin.athena.core.utils.RootAccess
+import com.kin.athena.core.utils.RootShell
 import com.kin.athena.core.utils.constants.AppConstants
 import com.kin.athena.core.utils.extensions.reconcileApplications
 import com.kin.athena.core.utils.extensions.refreshUpdatedApplication
 import com.kin.athena.core.utils.extensions.requiresNetworkPermissions
-import com.kin.athena.core.utils.registerShell
 import com.kin.athena.domain.model.Application
 import com.kin.athena.domain.model.Ip
 import com.kin.athena.domain.model.PackageChange
@@ -83,7 +83,6 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
 
 
     private val appChangeReceiver: AppChangeReceiver = AppChangeReceiver(this)
-    private val shellExecutor: Shell by lazy { Shell.SU }
 
     private var installedApplications: List<Application>? = null
     private var ipAddresses: List<Ip>? = null
@@ -126,7 +125,7 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
         }
     }
 
-    private fun updateFirewallRules(application: Application) {
+    private suspend fun updateFirewallRules(application: Application) {
         // The uid the app has now and the stored rows: the caller's copy can be stale, and its uid can be an old one
         val uid = try {
             appContext.packageManager.getApplicationInfo(application.packageID, 0).uid
@@ -134,7 +133,7 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
             Logger.debug { "[Root] Rules for ${application.packageID}: not installed, nothing to apply" }
             return
         }
-        val rows = runBlocking { packageManager.getApplications.execute() }.fold(
+        val rows = packageManager.getApplications.execute().fold(
             ifSuccess = { it },
             ifFailure = {
                 Logger.error("Failed to load applications: ${it.message}")
@@ -147,14 +146,13 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
         val wifiRule = if (owners.all { it.internetAccess }) "ACCEPT" else "REJECT"
         val cellularRule = if (owners.all { it.cellularAccess }) "ACCEPT" else "REJECT"
 
-        val shell = Shell.registerShell("su")
         Logger.debug { "[Root] Rules for ${application.packageID} uid=$uid owners=${owners.size}: wifi=$wifiRule cell=$cellularRule" }
 
-        shell.run("iptables -I EasyApps-wifi -m owner --uid-owner $uid -j $wifiRule -w")
-        shell.run("iptables -I EasyApps-data -m owner --uid-owner $uid -j $cellularRule -w")
+        RootShell.run("iptables -I EasyApps-wifi -m owner --uid-owner $uid -j $wifiRule -w")
+        RootShell.run("iptables -I EasyApps-data -m owner --uid-owner $uid -j $cellularRule -w")
 
         installedApplications = rows
-        runBlocking { showStartNotification(rows, preferencesUseCases, context = appContext) }
+        showStartNotification(rows, preferencesUseCases, context = appContext)
     }
 
     override fun startService(context: Context) {
@@ -343,16 +341,18 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
 
     private fun onStopIntent() {
         Logger.debug { "[Root] onStopIntent domains=${domains?.size} by ${Logger.caller()}" }
-        val hostsManager = domains?.let { HostsManager(appContext, it) }
-
-        if (!domains.isNullOrEmpty()) {
-            hostsManager?.revertToDefault()
-        }
         appChangeReceiver.unregister(this)
         firewallManager.update(FirewallStatus.OFFLINE)
         launch {
             flushAppRules()
             networkLogger.stop()
+            domains?.takeIf { it.isNotEmpty() }?.let {
+                try {
+                    HostsManager(appContext, it).revertToDefault()
+                } catch (e: Exception) {
+                    Logger.error("Failed to revert hosts file: ${e.message}", e)
+                }
+            }
         }
         stopForeground(true)
     }
@@ -374,10 +374,10 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
         networkLogger.start(allPackages)
     }
 
-    suspend fun flushAppRules() = withContext(Dispatchers.IO) {
-        executeShellCommand("iptables -F -w && ip6tables -F -w")
-        executeShellCommand("iptables -t nat -F OUTPUT")
-    }
+    suspend fun flushAppRules() = listOf(
+        RootShell.run("iptables -F -w && ip6tables -F -w"),
+        RootShell.run("iptables -t nat -F OUTPUT")
+    )
 
     suspend fun setupEasyAppsChain(applications: List<Application>, ips: List<Ip>) = withContext(Dispatchers.IO) {
         val hostsManager = domains?.let { HostsManager(appContext, it) }
@@ -518,60 +518,29 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
         commands.add("$iptables -A OUTPUT -j EasyApps -w")
     }
 
-    private fun updateLoading(completedSteps: Int, totalSteps: Int) {
-        if (::firewallManager.isInitialized) {
-            val progress = completedSteps.toFloat() / totalSteps.toFloat()
-            firewallManager.update(FirewallStatus.LOADING(progress))
-
-            if (progress == 1f) {
-                firewallManager.update(FirewallStatus.ONLINE)
-            }
-        }
-    }
-
-    fun isNumber(input: String): Boolean {
-        return input.toDoubleOrNull() != null
-    }
-
-    private fun executeCommandsWithProgress(commands: List<String>) {
+    private suspend fun executeCommandsWithProgress(commands: List<String>) {
         val totalCommands = commands.size
         commands.forEachIndexed { index, command ->
-            try {
-                Logger.info("RootConnectionService: Executing command ${index + 1}/$totalCommands: $command")
-                shellExecutor.run(command)
-                
-                // Update progress based purely on command execution
-                val progress = (index + 1).toFloat() / totalCommands.toFloat()
-                firewallManager.update(FirewallStatus.LOADING(progress))
-                
-                // Small delay to make progress visible
-                Thread.sleep(10)
-                
-            } catch (e: Exception) {
-                Logger.error("RootConnectionService: Failed to execute command: $command", e)
+            Logger.info("RootConnectionService: Executing command ${index + 1}/$totalCommands: $command")
+            RootShell.run(command)
+            // Root lost in the middle: stop here instead of showing ON
+            if (RootShell.access.value != RootAccess.GRANTED) {
+                Logger.warn("RootConnectionService: root ${RootShell.access.value} at command ${index + 1}/$totalCommands")
+                firewallManager.update(FirewallStatus.OFFLINE)
+                return
             }
+
+            // Update progress based purely on command execution
+            val progress = (index + 1).toFloat() / totalCommands.toFloat()
+            firewallManager.update(FirewallStatus.LOADING(progress))
+
+            // Small delay to make progress visible
+            Thread.sleep(10)
         }
         
         // Mark as complete
         firewallManager.update(FirewallStatus.ONLINE)
         Logger.info("RootConnectionService: All firewall rules applied successfully")
-    }
-
-    private fun executeShellCommand(command: String, totalCmd: Int? = null) {
-        shellExecutor.addOnStdoutLineListener(object : Shell.OnLineListener {
-                override fun onLine(line: String) {
-                    if (line.isNotBlank()) {
-                        totalCmd?.let {
-                            if (isNumber(line)) {
-                                updateLoading(line.toInt(), it)
-                            }
-                        }
-                    }
-                }
-            }
-        )
-
-        shellExecutor.run(command)
     }
 
     @RequiresApi(Build.VERSION_CODES.M)

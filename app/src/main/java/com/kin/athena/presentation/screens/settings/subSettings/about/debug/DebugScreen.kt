@@ -23,9 +23,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import com.kin.athena.R
 import com.kin.athena.core.logging.Logger
-import com.kin.athena.core.utils.runRootCommand
 import com.kin.athena.presentation.components.PermissionModal
 import com.kin.athena.presentation.screens.settings.components.SettingType
 import com.kin.athena.presentation.screens.settings.components.SettingsBox
@@ -33,6 +35,7 @@ import com.kin.athena.presentation.screens.settings.components.SettingsScaffold
 import com.kin.athena.presentation.screens.settings.components.settingsContainer
 import com.kin.athena.presentation.screens.settings.subSettings.dns.root.HostsManager
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
+import com.kin.athena.service.root.service.RootConnectionService
 
 @Composable
 fun DebugScreen(
@@ -69,6 +72,7 @@ fun DebugScreen(
 @Composable
 fun ClearChainSheet(onExit: () -> Unit) {
     val disableState = rememberModalBottomSheetState()
+    val context = LocalContext.current
 
 
     PermissionModal(
@@ -79,7 +83,8 @@ fun ClearChainSheet(onExit: () -> Unit) {
             onExit()
         },
         onPermissionRequest = {
-            runRootCommand(commands = "iptables -F\n")
+            // Same clean-up as a stop, in the service
+            RootConnectionService.stop(context)
             onExit()
         },
         sheetState = disableState,
@@ -103,12 +108,14 @@ fun ClearHostsSheet(context: android.content.Context, onExit: () -> Unit) {
             onExit()
         },
         onPermissionRequest = {
-            try {
-                val hostsManager = HostsManager(context, emptyList())
-                hostsManager.revertToDefault()
-                Logger.info("Debug: Successfully cleared hosts file")
-            } catch (e: Exception) {
-                Logger.error("Debug: Failed to clear hosts file: ${e.message}", e)
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val hostsManager = HostsManager(context, emptyList())
+                    hostsManager.revertToDefault()
+                    Logger.info("Debug: Successfully cleared hosts file")
+                } catch (e: Exception) {
+                    Logger.error("Debug: Failed to clear hosts file: ${e.message}", e)
+                }
             }
             onExit()
         },

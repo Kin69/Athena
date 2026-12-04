@@ -763,9 +763,6 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(
         /** The Bourne shell (sh) */
         val SH: Shell get() = this["sh"]
 
-        /** Switch to root, and run it as a shell */
-        val SU: Shell get() = this["su"]
-
         /**
          * Execute a command with the provided environment.
          *
@@ -825,11 +822,4 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(
 
     }
 
-}
-
-@Throws(Shell.NotFoundException::class)
-fun Shell.Companion.registerShell(path: String, environment: EnvironmentMap = emptyMap()): Shell {
-    return Shell(path, environment).also { shell ->
-        instances[path] = shell
-    }
 }

@@ -43,6 +43,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.platform.LocalContext
@@ -89,6 +90,7 @@ fun DnsScreen(
     val doneNames = RuleDatabaseUpdateWorker.doneNames.collectAsState(initial = emptyList())
     val blockList = blockListViewModel.ruleDatabase.blockedCount.collectAsState()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val showMagiskDialog by blockListViewModel.showMagiskDialog.collectAsState()
     val isDomainsLoading by blockListViewModel.isLoading.collectAsState()
     val isDomainsInitialized by blockListViewModel.isInitialized.collectAsState()
@@ -130,7 +132,7 @@ fun DnsScreen(
         blockListViewModel.refreshDomains()
     }
 
-    fun updateList(enabled: Boolean, lists: List<String>, listKey: String) {
+    fun changeList(enabled: Boolean, lists: List<String>, listKey: String, canUpdateHosts: Boolean) {
         if (lists.isEmpty()) {
             Logger.error("updateList: Lists parameter is empty")
             return
@@ -149,25 +151,7 @@ fun DnsScreen(
             else -> null
         }
 
-        val useRootMode = settings.settings.value.useRootMode == true
-        var canUpdateHosts = true
-
-        if (useRootMode) {
-            val hostManager = HostsManager(context, emptyList())
-            val (isWritable, isMagiskSystemless) = hostManager.isHostsWritable()
-            Logger.info("Hosts writable: $isWritable, Magisk systemless: $isMagiskSystemless")
-            canUpdateHosts = isWritable
-
-            if (!isWritable) {
-                Logger.error("Cannot update hosts file: Not writable even after remount attempt")
-                if (!isMagiskSystemless && enabled) {
-                    blockListViewModel.showMagiskDialog()
-                    return // Don't proceed with operations when systemless hosts are needed but not available
-                }
-            }
-        }
-
-        if (!useRootMode || canUpdateHosts || !enabled) {
+        if (canUpdateHosts) {
             // Show download dialog for enabling rules
             if (enabled) {
                 val ruleName = when {
@@ -313,6 +297,26 @@ fun DnsScreen(
         } else {
             Logger.warn("Skipping list update: Root mode enabled but hosts not writable")
             // Don't update switch state - leave it in original position
+        }
+    }
+
+    // The hosts check runs su: off the main thread
+    fun updateList(enabled: Boolean, lists: List<String>, listKey: String) {
+        if (settings.settings.value.useRootMode != true || !enabled) {
+            changeList(enabled, lists, listKey, true)
+            return
+        }
+        scope.launch {
+            val (isWritable, isMagiskSystemless) = HostsManager(context, emptyList()).isHostsWritable()
+            Logger.info("Hosts writable: $isWritable, Magisk systemless: $isMagiskSystemless")
+            if (!isWritable) {
+                Logger.error("Cannot update hosts file: Not writable even after remount attempt")
+                if (!isMagiskSystemless) {
+                    blockListViewModel.showMagiskDialog()
+                    return@launch // Don't proceed with operations when systemless hosts are needed but not available
+                }
+            }
+            changeList(enabled, lists, listKey, isWritable)
         }
     }
 

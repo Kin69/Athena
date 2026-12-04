@@ -19,7 +19,7 @@ package com.kin.athena.presentation.screens.settings.subSettings.dns.root
 
 import android.content.Context
 import com.kin.athena.core.logging.Logger
-import com.kin.athena.core.utils.Shell
+import com.kin.athena.core.utils.RootShell
 import java.io.File
 
 class HostsManager(private val context: Context, private val domains: List<String>) {
@@ -32,12 +32,12 @@ class HostsManager(private val context: Context, private val domains: List<Strin
         private const val LOCALHOST_IPV6 = "::1"
         private const val LOCALHOST_HOSTNAME = "localhost"
         private const val BLOCK_IP = "0.0.0.0" // IP to redirect blocked domains to
+        // A large blocklist takes a while to copy
+        private const val DD_TIMEOUT_S = 120L
     }
 
-    private val shell: Shell = Shell.SU
-
     @Throws(HostsException::class)
-    fun apply() {
+    suspend fun apply() {
         Logger.info("HostsManager: apply() called with ${domains.size} domains")
         val (isWritable, isMagiskSystemless) = isHostsWritable()
         Logger.info("HostsManager: Hosts writable: $isWritable, Magisk systemless: $isMagiskSystemless")
@@ -67,7 +67,7 @@ class HostsManager(private val context: Context, private val domains: List<Strin
     }
 
     @Throws(HostsException::class)
-    fun revertToDefault() {
+    suspend fun revertToDefault() {
         if (isHostsWritable().first) {
             try {
                 val backupFile = File(context.filesDir, BACKUP_HOSTS_FILENAME)
@@ -91,20 +91,20 @@ class HostsManager(private val context: Context, private val domains: List<Strin
         }
     }
 
-    fun isHostsWritable(): Pair<Boolean, Boolean> {
-        val initialWritableResult = shell.run("test -w $HOSTS_PATH && echo 'yes' || echo 'no'")
+    suspend fun isHostsWritable(): Pair<Boolean, Boolean> {
+        val initialWritableResult = RootShell.run("test -w $HOSTS_PATH && echo 'yes' || echo 'no'")
         var isWritable = initialWritableResult.stdout() == "yes"
 
         if (!isWritable) {
-            shell.run("mount -o rw,remount $HOSTS_PATH")
-            val afterRemountResult = shell.run("test -w $HOSTS_PATH && echo 'yes' || echo 'no'")
+            RootShell.run("mount -o rw,remount $HOSTS_PATH")
+            val afterRemountResult = RootShell.run("test -w $HOSTS_PATH && echo 'yes' || echo 'no'")
             isWritable = afterRemountResult.stdout() == "yes"
             if (isWritable) {
-                shell.run("mount -o ro,remount $HOSTS_PATH")
+                RootShell.run("mount -o ro,remount $HOSTS_PATH")
             }
         }
 
-        val mountResult = shell.run("mount | grep $HOSTS_PATH")
+        val mountResult = RootShell.run("mount | grep $HOSTS_PATH")
         val mounts = mountResult.stdout()
         val isMagiskSystemless = mounts.isNotEmpty() && mounts.contains("magisk") && mounts.contains("bind")
 
@@ -151,10 +151,10 @@ class HostsManager(private val context: Context, private val domains: List<Strin
         return tempFile.absolutePath
     }
 
-    private fun backupHostsFile() {
+    private suspend fun backupHostsFile() {
         val backupFile = File(context.filesDir, BACKUP_HOSTS_FILENAME)
         val backupCommand = "dd if=$HOSTS_PATH of=${backupFile.absolutePath}"
-        val result = shell.run(backupCommand)
+        val result = RootShell.run(backupCommand, DD_TIMEOUT_S)
         if (!result.isSuccess) {
             Logger.warn("Failed to backup hosts file: ${result.stderr()}")
         } else {
@@ -162,18 +162,18 @@ class HostsManager(private val context: Context, private val domains: List<Strin
         }
     }
 
-    private fun remountPartitionReadWrite() {
-        shell.run("test -w $HOSTS_PATH && echo 'yes' || echo 'no'")
-        shell.run("mount -o rw,remount $HOSTS_PATH")
+    private suspend fun remountPartitionReadWrite() {
+        RootShell.run("test -w $HOSTS_PATH && echo 'yes' || echo 'no'")
+        RootShell.run("mount -o rw,remount $HOSTS_PATH")
 
-        val writableResult = shell.run("test -w $HOSTS_PATH && echo 'yes' || echo 'no'")
+        val writableResult = RootShell.run("test -w $HOSTS_PATH && echo 'yes' || echo 'no'")
         if (writableResult.stdout() != "yes") {
             Logger.error(writableResult.stdout())
             throw HostsException("Failed to remount partition as read-write")
         }
     }
 
-    private fun copyAndSetPermissions(tempHostsPath: String) {
+    private suspend fun copyAndSetPermissions(tempHostsPath: String) {
         val commands = arrayOf(
             "dd if=$tempHostsPath of=$HOSTS_PATH",
             "chown 0:0 $HOSTS_PATH",
@@ -181,7 +181,7 @@ class HostsManager(private val context: Context, private val domains: List<Strin
         )
 
         commands.forEach { cmd ->
-            val result = shell.run(cmd)
+            val result = RootShell.run(cmd, DD_TIMEOUT_S)
             if (!result.isSuccess) {
                 throw HostsException("Failed to execute '$cmd': ${result.stderr()}")
             }
@@ -190,12 +190,12 @@ class HostsManager(private val context: Context, private val domains: List<Strin
         File(tempHostsPath).delete()
     }
 
-    private fun remountPartitionReadOnly() {
-        shell.run("mount -o ro,remount $HOSTS_PATH")
+    private suspend fun remountPartitionReadOnly() {
+        RootShell.run("mount -o ro,remount $HOSTS_PATH")
     }
 
-    private fun verifyUpdate() {
-        val result = shell.run("cat $HOSTS_PATH")
+    private suspend fun verifyUpdate() {
+        val result = RootShell.run("cat $HOSTS_PATH")
         if (!result.isSuccess) {
             throw HostsException("Failed to read $HOSTS_PATH: ${result.stderr()}")
         }
@@ -206,8 +206,8 @@ class HostsManager(private val context: Context, private val domains: List<Strin
         }
     }
 
-    private fun verifyRevert() {
-        val result = shell.run("cat $HOSTS_PATH")
+    private suspend fun verifyRevert() {
+        val result = RootShell.run("cat $HOSTS_PATH")
         if (!result.isSuccess) {
             throw HostsException("Failed to read $HOSTS_PATH after revert: ${result.stderr()}")
         }
