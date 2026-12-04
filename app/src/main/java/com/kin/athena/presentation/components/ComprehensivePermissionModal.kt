@@ -204,7 +204,8 @@ private fun VpnMethodSelection(
     onShizukuSelected: () -> Unit
 ) {
     val isRooted = isDeviceRooted(context)
-    val isShizukuAvailable = ShizukuUtils.isShizukuAvailable()
+    // Shizuku mode blocks apps through binder calls that Android has from 13 on
+    val isShizukuAvailable = ShizukuUtils.isShizukuAvailable() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     
     Column(
         modifier = Modifier

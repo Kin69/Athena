@@ -17,6 +17,7 @@
 
 package com.kin.athena.presentation.screens.settings.subSettings.behavior
 
+import android.os.Build
 import android.annotation.SuppressLint
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Code
@@ -128,13 +129,16 @@ fun BehaviorScreen(
                 }
             )
             
+            // Shizuku mode blocks apps through binder calls that Android has from 13 on
+            val shizukuSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
             SettingsBox(
                 title = stringResource(id = R.string.behavior_use_shizuku),
-                description = stringResource(id = R.string.behavior_use_shizuku_desc),
+                description = if (shizukuSupported) stringResource(id = R.string.behavior_use_shizuku_desc)
+                    else stringResource(id = R.string.behavior_shizuku_needs_android13),
                 icon = IconType.VectorIcon(Icons.Rounded.Android),
                 actionType = SettingType.SWITCH,
                 isEnabled = true, // Always show, but darkened when firewall is online
-                isUsable = !isFirewallOnline && ShizukuUtils.isShizukuAvailable(),
+                isUsable = !isFirewallOnline && shizukuSupported && ShizukuUtils.isShizukuAvailable(),
                 onNotUsableClicked = {
                     if (isFirewallOnline) {
                         behaviorViewModel.showFirewallDisableMessage()
