@@ -1,0 +1,185 @@
+/*
+ * Copyright (C) 2025-2026 Vexzure
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package com.kin.athena.service.root
+
+import com.kin.athena.core.utils.constants.AppConstants
+
+enum class Column { WIFI, DATA, BOTH, EXEMPT }
+
+class RootInput(
+    val wifi: List<Int>,
+    val data: List<Int>,
+    val users: List<Int>,
+    val ownUid: Int,
+    val ips: List<String>,
+    val blockPort80: Boolean,
+    val logs: Boolean,
+    val interfaces: Map<String, Column>
+)
+
+// One table of iptables-save
+class Table(text: String) {
+    val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    val valid = lines.any { it.startsWith("*") }
+    val chains = lines.filter { it.startsWith(":") }.map { it.substring(1).substringBefore(' ') }.toSet()
+    val output = lines.filter { it.startsWith("-A OUTPUT ") }
+
+    fun rules(chain: String) = lines.filter { it.startsWith("-A $chain ") }
+}
+
+object RootRules {
+    const val MAIN = "EasyApps"
+    const val IPS = "EasyApps-ips"
+    const val WIFI = "EasyApps-wifi"
+    const val DATA = "EasyApps-data"
+    const val BOTH = "EasyApps-both"
+    const val REJECT = "EasyApps-reject"
+    val CHAINS = listOf(MAIN, IPS, WIFI, DATA, BOTH, REJECT)
+
+    private const val HOOK = "-A OUTPUT -j $MAIN"
+    private const val NFLOG = "-j NFLOG --nflog-group ${AppConstants.NetworkConstants.NFLOG_GROUP_ID}"
+    // Left in OUTPUT by older versions
+    private const val LEGACY_NFLOG = "-A OUTPUT $NFLOG"
+    private val LEGACY_DNAT = Regex("^-A OUTPUT -p (udp|tcp) -m (udp|tcp) --dport 53 -j DNAT --to-destination \\S+:53$")
+
+    private val NAME = Regex("^[A-Za-z0-9_.:-]{1,15}$")
+    private val IP = Regex("^[0-9A-Fa-f.:]+(/[0-9]{1,3})?$")
+
+    // For interfaces without a network callback; anything else counts as both
+    private val PREFIXES = listOf(
+        "wlan+" to Column.WIFI, "v4-wlan+" to Column.WIFI, "swlan+" to Column.WIFI,
+        "eth+" to Column.WIFI, "v4-eth+" to Column.WIFI,
+        "rmnet+" to Column.DATA, "v4-rmnet+" to Column.DATA, "r_rmnet+" to Column.DATA,
+        "ccmni+" to Column.DATA, "v4-ccmni+" to Column.DATA, "cc2mni+" to Column.DATA, "cc3mni+" to Column.DATA,
+        "wwan+" to Column.DATA, "v4-wwan+" to Column.DATA,
+        "seth_lte+" to Column.DATA, "v4-seth_lte+" to Column.DATA, "sipa_eth+" to Column.DATA
+    )
+
+    fun isName(name: String) = NAME.matches(name)
+
+    fun isV6(ip: String) = ip.contains(':')
+
+    fun isIp(ip: String) = IP.matches(ip)
+
+    // The rules of Athena's chains, in the form iptables-save prints them
+    fun rules(input: RootInput, v6: Boolean): List<String> {
+        val lines = ArrayList<String>()
+        lines += "-A $MAIN -o lo -j RETURN"
+        if (input.logs) lines += "-A $MAIN $NFLOG"
+        lines += "-A $MAIN -j $IPS"
+        // The resolver's DNS (root and the DNS uid), never blocked
+        for (uid in listOf(0, 1051)) {
+            lines += "-A $MAIN -p udp -m udp --dport 53 -m owner --uid-owner $uid -j RETURN"
+            lines += "-A $MAIN -p tcp -m tcp --dport 53 -m owner --uid-owner $uid -j RETURN"
+            lines += "-A $MAIN -p tcp -m tcp --dport 853 -m owner --uid-owner $uid -j RETURN"
+        }
+        input.users.forEach { lines += "-A $MAIN -m owner --uid-owner ${it * 100000}-${it * 100000 + 9999} -j RETURN" }
+        lines += "-A $MAIN -m owner --uid-owner ${input.ownUid} -j RETURN"
+        lines += "-A $MAIN -p esp -j RETURN"
+        // Neighbour discovery and MLD
+        if (v6) listOf(133, 135, 136, 143).forEach { lines += "-A $MAIN -p ipv6-icmp -m icmp6 --icmpv6-type $it -j RETURN" }
+        if (input.blockPort80) lines += "-A $MAIN -p tcp -m tcp --dport 80 -j $REJECT"
+        input.interfaces.forEach { (name, column) -> lines += "-A $MAIN -o $name -j ${target(column)}" }
+        PREFIXES.forEach { (name, column) -> lines += "-A $MAIN -o $name -j ${target(column)}" }
+        lines += "-A $MAIN -j $BOTH"
+        lines += "-A $BOTH -j $WIFI"
+        lines += "-A $BOTH -j $DATA"
+        input.ips.filter { isV6(it) == v6 }.forEach { lines += "-A $IPS -d ${if ('/' in it) it else it + if (v6) "/128" else "/32"} -j $REJECT" }
+        input.wifi.forEach { lines += "-A $WIFI -m owner --uid-owner $it -j $REJECT" }
+        input.data.forEach { lines += "-A $DATA -m owner --uid-owner $it -j $REJECT" }
+        lines += "-A $REJECT -j REJECT --reject-with ${if (v6) "icmp6-adm-prohibited" else "icmp-port-unreachable"}"
+        return lines
+    }
+
+    private fun target(column: Column) = when (column) {
+        Column.WIFI -> WIFI
+        Column.DATA -> DATA
+        Column.BOTH -> BOTH
+        Column.EXEMPT -> "RETURN"
+    }
+
+    // The chains are flushed and filled again in one table replace: no gap, and the same result every time
+    fun apply(rules: List<String>, filter: Table, nat: Table): String {
+        val lines = arrayListOf("*filter")
+        CHAINS.forEach { lines += ":$it - [0:0]" }
+        lines += legacy(filter)
+        if (!hooked(filter)) {
+            repeat(filter.output.count { it == HOOK }) { lines += "-D OUTPUT -j $MAIN" }
+            lines += "-I OUTPUT 1 -j $MAIN"
+        }
+        lines += rules
+        lines += "COMMIT"
+        lines += natRemoval(nat)
+        return lines.joinToString("\n", postfix = "\n")
+    }
+
+    // Only Athena's own chains and rules, also those of older versions
+    fun removal(filter: Table, nat: Table): String? {
+        val own = filter.chains.filter { it.startsWith(MAIN) }
+        val lines = arrayListOf("*filter")
+        repeat(filter.output.count { it == HOOK }) { lines += "-D OUTPUT -j $MAIN" }
+        lines += legacy(filter)
+        // Older versions jumped to these chains from OUTPUT too
+        filter.output.filter { line -> own.any { line == "-A OUTPUT -j $it" } && line != HOOK }.forEach { lines += "-D" + it.removePrefix("-A") }
+        own.forEach { lines += "-F $it" }
+        own.forEach { lines += "-X $it" }
+        lines += "COMMIT"
+        lines += natRemoval(nat)
+        return if (lines.size == 2) null else lines.joinToString("\n", postfix = "\n")
+    }
+
+    private fun legacy(filter: Table) = filter.output.filter { it == LEGACY_NFLOG }.map { "-D" + it.removePrefix("-A") }
+
+    private fun natRemoval(nat: Table): List<String> {
+        val dnat = nat.output.filter { LEGACY_DNAT.matches(it) }
+        if (dnat.isEmpty()) return emptyList()
+        return listOf("*nat") + dnat.map { "-D" + it.removePrefix("-A") } + "COMMIT"
+    }
+
+    private fun hooked(filter: Table) = filter.output.firstOrNull() == HOOK && filter.output.count { it == HOOK } == 1
+
+    fun matches(rules: List<String>, filter: Table, nat: Table): Boolean {
+        if (!hooked(filter) || hasLegacy(filter, nat)) return false
+        if (!CHAINS.all { it in filter.chains }) return false
+        return CHAINS.all { chain ->
+            val prefix = "-A $chain "
+            filter.rules(chain).map { key(it) }.sorted() == rules.filter { it.startsWith(prefix) }.map { key(it) }.sorted()
+        }
+    }
+
+    fun hasRules(filter: Table) = filter.output.any { it == HOOK }
+
+    fun clean(filter: Table, nat: Table) = filter.chains.none { it.startsWith(MAIN) } && !hasRules(filter) && !hasLegacy(filter, nat)
+
+    private fun hasLegacy(filter: Table, nat: Table) = filter.output.any { it == LEGACY_NFLOG } || nat.output.any { LEGACY_DNAT.matches(it) }
+
+    // Android's own OUTPUT jump that an older version's table flush removed (only a reboot brings it back)
+    fun netdHookMissing(filter: Table) = "bw_OUTPUT" in filter.chains && filter.output.none { it == "-A OUTPUT -j bw_OUTPUT" }
+
+    // The parts of a rule that matter, so iptables versions that order or spell options differently still compare equal
+    private fun key(line: String): String {
+        val tokens = line.split(Regex("\\s+"))
+        fun after(option: String) = tokens.indexOf(option).takeIf { it >= 0 }?.let { tokens.getOrNull(it + 1) }
+        val proto = when (val p = after("-p")) {
+            "ipv6-icmp", "icmpv6", "58" -> "icmp6"
+            else -> p
+        }
+        return listOf(tokens.getOrNull(1), after("-o"), after("--uid-owner"), proto, after("--dport"), after("--icmpv6-type"),
+            "-d" in tokens, after("-j")).joinToString("|")
+    }
+}
