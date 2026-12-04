@@ -46,6 +46,9 @@ class RuleDatabase {
 
         private val NO_HASHES = LongArray(0)
 
+        // Hosts-format lists list these too; in root mode's hosts file they must keep pointing at the device
+        private val LOCAL_NAMES = setOf("localhost", "localhost.localdomain", "local", "broadcasthost", "0.0.0.0")
+
         // Lists that ran out of memory are loaded again only when they change or after this time
         private const val OUT_OF_MEMORY_RETRY_MILLIS = 60 * 60 * 1000L
 
@@ -244,7 +247,7 @@ class RuleDatabase {
         }
 
         fun writeIfBlocked(name: String) {
-            if (isBlocked(name) && !allowed(name)) write(name)
+            if (name !in LOCAL_NAMES && isBlocked(name) && !allowed(name)) write(name)
         }
 
         for (item in config.hosts.items) {

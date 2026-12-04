@@ -168,7 +168,7 @@ class HostsManager @Inject constructor(
 
     // The top mount on /system/etc/hosts is Athena's, in the root shell's namespace or in init's ("1")
     private suspend fun isMounted(pid: String = "self"): Boolean {
-        val top = RootShell.run("grep -F ' $HOSTS_PATH ' /proc/$pid/mountinfo").stdout().lines()
+        val top = RootShell.run("grep -F ' $HOSTS_PATH ' /proc/$pid/mountinfo || true").stdout().lines()
             .map { it.split(' ') }
             .lastOrNull { it.getOrNull(4) == HOSTS_PATH }
         return top?.getOrNull(3)?.endsWith("/athena/hosts") == true
