@@ -43,6 +43,7 @@ import com.kin.athena.domain.usecase.application.ApplicationUseCases
 import com.kin.athena.domain.usecase.application.FilteredApplicationResult
 import com.kin.athena.service.utils.receiver.AppChangeCallback
 import com.kin.athena.service.utils.receiver.AppChangeReceiver
+import com.kin.athena.presentation.screens.settings.subSettings.dns.root.HostsManager
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
 import com.kin.athena.service.firewall.utils.FirewallStatus
 import com.kin.athena.service.root.RootFirewall
@@ -58,6 +59,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
 import javax.inject.Inject
 
 @HiltViewModel
@@ -67,7 +70,8 @@ class HomeViewModel @Inject constructor(
     private val packageScanner: PackageScanner,
     val firewallManager: FirewallManager,
     val shizukuController: ShizukuFirewallController,
-    val rootFirewall: RootFirewall
+    val rootFirewall: RootFirewall,
+    private val hostsManager: HostsManager
 ) : ViewModel() {
     
     // Professional state management
@@ -135,6 +139,10 @@ class HomeViewModel @Inject constructor(
 
     val rootAccess: StateFlow<RootAccess> = RootShell.access
 
+    private val _oldHostsFile = mutableStateOf(false)
+    val oldHostsFile: State<Boolean> get() = _oldHostsFile
+    private var hostsChecked = false
+
     private val _menuStatus: MutableState<Boolean> = mutableStateOf(false)
     val menuStatus: State<Boolean> = _menuStatus
 
@@ -154,6 +162,10 @@ class HomeViewModel @Inject constructor(
     val showSplashScreen: State<Boolean> = _showSplashScreen
 
     private var appChangeReceiver: AppChangeReceiver? = null
+
+    fun setOldHostsFile(value: Boolean) {
+        _oldHostsFile.value = value
+    }
 
     fun setFirewallClicked(clicked: Boolean) {
         _firewallClicked.value = clicked
@@ -630,6 +642,34 @@ class HomeViewModel @Inject constructor(
     fun retryRoot() {
         // Rules that could not be applied or removed are tried again; a refused su is asked again
         if (rootFirewall.message.value != null) rootFirewall.retry() else viewModelScope.launch { RootShell.check() }
+    }
+
+    // Outside root mode: a blocklist an older version wrote into the hosts file. The file is readable without root
+    fun checkOldHostsFile() {
+        if (hostsChecked) return
+        hostsChecked = true
+        viewModelScope.launch {
+            val first = withContext(Dispatchers.IO) {
+                try {
+                    File("/system/etc/hosts").bufferedReader().use { it.readLine() }
+                } catch (e: IOException) {
+                    null
+                }
+            }
+            if (first == HostsManager.HEADER) {
+                Logger.debug { "[UI] Athena's old hosts file found" }
+                _oldHostsFile.value = true
+            }
+        }
+    }
+
+    fun restoreHosts() {
+        viewModelScope.launch {
+            if (RootShell.check() == RootAccess.GRANTED) {
+                Logger.info("HomeViewModel: old hosts file removed: ${hostsManager.remove()}")
+            }
+            RootShell.close()
+        }
     }
     
     override fun onCleared() {

@@ -181,6 +181,7 @@ fun HomeScreen(
 ) {
     val sheetState = rememberModalBottomSheetState()
     val disableState = rememberModalBottomSheetState()
+    val hostsState = rememberModalBottomSheetState()
     val scope = rememberCoroutineScope()
     val isFirewallManager = homeViewModel.firewallManager.rulesLoaded.collectAsState()
     val shizukuState = homeViewModel.shizukuController.state.collectAsState()
@@ -286,6 +287,36 @@ fun HomeScreen(
             )
         },
         content = {
+            if (settingsViewModel.settings.value.useRootMode != true) {
+                LaunchedEffect(Unit) { homeViewModel.checkOldHostsFile() }
+                if (homeViewModel.oldHostsFile.value) {
+                    fun onClick() {
+                        scope.launch {
+                            hostsState.hide()
+                        }.invokeOnCompletion {
+                            homeViewModel.setOldHostsFile(false)
+                        }
+                    }
+                    PermissionModal(
+                        permissionName = stringResource(id = R.string.home_restore_hosts),
+                        permissionDescription = stringResource(id = R.string.home_restore_hosts_desc),
+                        permissionRequest = stringResource(id = R.string.common_restore),
+                        onDismiss = {
+                            onClick()
+                        },
+                        onPermissionRequest = {
+                            homeViewModel.restoreHosts()
+                            onClick()
+                        },
+                        sheetState = hostsState,
+                        permissionAlternative = stringResource(id = R.string.common_cancel),
+                        onPermissionAlternativeRequest = {
+                            onClick()
+                        }
+                    )
+                }
+            }
+
             if (homeViewModel.firewallClicked.value) {
                 fun onClick() {
                     scope.launch {

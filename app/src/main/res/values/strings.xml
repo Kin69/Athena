@@ -11,6 +11,7 @@
     <string name="common_delete">Delete</string>
     <string name="common_clear">Clear</string>
     <string name="common_retry">Retry</string>
+    <string name="common_restore">Restore</string>
     <string name="details_title">Details</string>
     <string name="details_installation_time">Installation Time</string>
     <string name="details_pin">Pin App</string>
@@ -147,6 +148,8 @@
         <item quantity="one">%d system app can\'t be blocked in root mode</item>
         <item quantity="other">%d system apps can\'t be blocked in root mode</item>
     </plurals>
+    <string name="home_restore_hosts">Restore the hosts file</string>
+    <string name="home_restore_hosts_desc">An older version of Athena left its blocklist in your hosts file. Restore the original with root</string>
     <string name="home_shizuku_waiting">Start or restart Shizuku to turn the firewall on</string>
     <string name="home_shizuku_permission">Allow Athena in Shizuku. Tap to ask</string>
     <string name="home_shizuku_applying">Applying rules…</string>
