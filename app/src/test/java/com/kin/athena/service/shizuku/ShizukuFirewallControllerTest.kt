@@ -264,6 +264,24 @@ class ShizukuFirewallControllerTest {
     }
 
     @Test
+    fun `a second start during a failing bind does not bind again`() = runTest {
+        rules("pb")
+        bindWorks = false
+        val c = controller()
+        c.attach()
+        c.setWanted(true)
+        advanceTimeBy(3_000)
+        c.setWanted(true)
+        advanceUntilIdle()
+        assertEquals(1, link.connects)
+        assertEquals(ShizukuState.Failed(ShizukuState.FailReason.SERVICE_TIMEOUT, null), c.state.value)
+        // The status line's retry binds again
+        c.requestReconcile("retry")
+        advanceUntilIdle()
+        assertEquals(2, link.connects)
+    }
+
+    @Test
     fun `a Shizuku that does not answer is shown before the bind gives up`() = runTest {
         rules("pb")
         bindWorks = false

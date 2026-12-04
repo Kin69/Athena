@@ -306,7 +306,24 @@ class ShizukuFirewallController(
             } finally {
                 watchdog.cancel()
             }
+            dropRepeatsOfFailedBind()
             done.value = maxOf(done.value, upTo)
+        }
+    }
+
+    /**
+     * After a bind that timed out, the starts and triggers that came in meanwhile (one tap can send two starts) would
+     * only bind again and keep the error away for another timeout. They are dropped; a stop or a retry tap is not.
+     */
+    private fun dropRepeatsOfFailedBind() {
+        val failed = _state.value as? ShizukuState.Failed ?: return
+        if (failed.reason != ShizukuState.FailReason.SERVICE_TIMEOUT) return
+        synchronized(reasons) {
+            if (reasons.isEmpty() || reasons.any { it == "stop" || it == "retry" }) return
+            Logger.debug { "[Shizuku] dropping reconciles after the failed bind: $reasons" }
+            reasons.clear()
+            signal.tryReceive()
+            done.value = maxOf(done.value, requested.get())
         }
     }
 
