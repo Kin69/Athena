@@ -305,8 +305,6 @@
     <string name="download_rules_downloaded">Rules downloaded successfully</string>
     <string name="download_network_error">Network Error</string>
     <string name="download_check_internet">Check your internet connection</string>
-    <string name="magisk_title">Magisk Module</string>
-    <string name="magisk_steps">Follow these steps to install the Magisk module</string>
     <string name="rule_invalid_url">Invalid URL: %s</string>
     <string name="rule_permission_denied">Permission denied</string>
     <string name="rule_file_not_found">File not found</string>

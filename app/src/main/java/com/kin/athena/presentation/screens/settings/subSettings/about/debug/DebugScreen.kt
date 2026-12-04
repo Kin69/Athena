@@ -26,14 +26,15 @@ import androidx.navigation.NavController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import dagger.hilt.android.EntryPointAccessors
 import com.kin.athena.R
 import com.kin.athena.core.logging.Logger
+import com.kin.athena.di.HostsManagerEntryPoint
 import com.kin.athena.presentation.components.PermissionModal
 import com.kin.athena.presentation.screens.settings.components.SettingType
 import com.kin.athena.presentation.screens.settings.components.SettingsBox
 import com.kin.athena.presentation.screens.settings.components.SettingsScaffold
 import com.kin.athena.presentation.screens.settings.components.settingsContainer
-import com.kin.athena.presentation.screens.settings.subSettings.dns.root.HostsManager
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
 
 @Composable
@@ -106,11 +107,10 @@ fun ClearHostsSheet(context: android.content.Context, onExit: () -> Unit) {
             onExit()
         },
         onPermissionRequest = {
+            val hostsManager = EntryPointAccessors.fromApplication(context.applicationContext, HostsManagerEntryPoint::class.java).hostsManager()
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                    val hostsManager = HostsManager(context, emptyList())
-                    hostsManager.revertToDefault()
-                    Logger.info("Debug: Successfully cleared hosts file")
+                    Logger.info("Debug: hosts file cleared: ${hostsManager.remove()}")
                 } catch (e: Exception) {
                     Logger.error("Debug: Failed to clear hosts file: ${e.message}", e)
                 }

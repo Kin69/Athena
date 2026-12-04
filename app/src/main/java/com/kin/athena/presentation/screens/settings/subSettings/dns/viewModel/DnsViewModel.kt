@@ -45,9 +45,6 @@ class BlockListViewModel @Inject constructor(
     private val domainCacheService: DomainCacheService,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
-    private val _showMagiskDialog = MutableStateFlow(false)
-    val showMagiskDialog: StateFlow<Boolean> = _showMagiskDialog
-    
     private val _downloadState = MutableStateFlow<DownloadState?>(null)
     val downloadState: StateFlow<DownloadState?> = _downloadState
     
@@ -71,14 +68,6 @@ class BlockListViewModel @Inject constructor(
         // No need to call it here - it would block the UI
     }
 
-    fun showMagiskDialog() {
-        _showMagiskDialog.value = true
-    }
-
-    fun hideMagiskDialog() {
-        _showMagiskDialog.value = false
-    }
-    
     fun refreshDomains() {
         Logger.debug { "[UI] Domain cache refresh requested" }
         domainCacheService.forceRefresh()

@@ -38,7 +38,6 @@ import com.kin.athena.domain.usecase.application.ApplicationUseCases
 import com.kin.athena.domain.usecase.networkFilter.NetworkFilterUseCases
 import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
 import com.kin.athena.presentation.screens.home.components.message
-import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.RuleDatabase
 import com.kin.athena.presentation.screens.settings.subSettings.dns.root.HostsManager
 import com.kin.athena.service.firewall.handler.RuleHandler
 import com.kin.athena.service.firewall.utils.FirewallStatus
@@ -71,6 +70,7 @@ class RootFirewall(
     private val networkFilterUseCases: NetworkFilterUseCases,
     private val networkLogger: NflogManager,
     private val ruleHandler: RuleHandler,
+    private val hostsManager: HostsManager,
     private val scope: CoroutineScope
 ) : FirewallService {
 
@@ -89,7 +89,6 @@ class RootFirewall(
     private val reasons = LinkedHashSet<String>()
     private var watchers: Job? = null
     private val networks = RootNetworks(context) { request("network", NETWORK_DELAY_MS) }
-    private val ruleDatabase = RuleDatabase()
 
     // Set by start and stop in this process; until then Settings decide
     private var wanted: Boolean? = null
@@ -143,8 +142,7 @@ class RootFirewall(
 
     override suspend fun updateDomains(progressCallback: (suspend (Int) -> Unit)?) {
         // Off: the hosts file is written at the next start
-        if (!running) return
-        mutex.withLock { withContext(NonCancellable) { applyHosts() } }
+        mutex.withLock { if (running) withContext(NonCancellable) { hostsManager.apply() } }
     }
 
     override fun updateHttpSettings() = request("settings", 0)
@@ -245,8 +243,8 @@ class RootFirewall(
         }
         publish(if (on) FirewallStatus.ONLINE else FirewallStatus.OFFLINE, message)
         if (on) {
-            // Once per start; after process death the hosts file is still in place
-            if (!running && "start" in whys) applyHosts()
+            // Once per process: the mount outlives a process death, the file is rewritten from the lists
+            if (!running) hostsManager.apply()
             running = true
             syncLogs(settings)
         }
@@ -395,16 +393,6 @@ class RootFirewall(
         }
     }
 
-    private suspend fun applyHosts() {
-        try {
-            val domains = ruleDatabase.initialize(true)
-            if (!domains.isNullOrEmpty()) HostsManager(context, domains).apply()
-            Logger.info("RootFirewall: ${domains?.size ?: 0} domains in the hosts file")
-        } catch (e: Exception) {
-            Logger.error("RootFirewall: Failed to apply domains to hosts file: ${e.message}", e)
-        }
-    }
-
     private suspend fun tearDown() {
         running = false
         logging = false
@@ -414,12 +402,13 @@ class RootFirewall(
             Logger.error("Failed to stop nflog: ${e.message}", e)
         }
         if (RootShell.access.value != RootAccess.GRANTED) return
-        try {
-            HostsManager(context, emptyList()).revertIfApplied()
+        val removed = try {
+            hostsManager.remove()
         } catch (e: Exception) {
-            Logger.error("Failed to revert hosts file: ${e.message}", e)
-            context.postRootNotification(context.getString(R.string.root_cleanup_failed))
+            Logger.error("Failed to remove the hosts file: ${e.message}", e)
+            false
         }
+        if (!removed) context.postRootNotification(context.getString(R.string.root_cleanup_failed))
     }
 
     private suspend fun saveInstalled(installed: Boolean, boot: String) {

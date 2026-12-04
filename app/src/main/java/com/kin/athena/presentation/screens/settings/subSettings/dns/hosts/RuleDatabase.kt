@@ -24,6 +24,7 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.Reader
+import java.io.Writer
 import java.util.Arrays
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Singleton
@@ -212,49 +213,115 @@ class RuleDatabase {
         return current.patterns.matches(lowerHost)
     }
 
+    /**
+     * Root mode's hosts file: "0.0.0.0 name" once for each name of the DENY lists and deny exceptions that the loaded
+     * rules block, then [extra]. A hosts file holds exact names only, so wildcard and regex rules are left out.
+     * Returns the number of names written.
+     */
+    fun writeHosts(writer: Writer, allowed: (String) -> Boolean, extra: List<String>): Int {
+        val current = snapshot
+        // One flag per loaded name instead of a set of a million strings
+        val writtenExact = BooleanArray(current.exact.size)
+        val writtenWithSubdomains = BooleanArray(current.withSubdomains.size)
+        val writtenExtra = HashSet<String>()
+        var count = 0
+
+        fun write(name: String) {
+            val nameHash = hash(name, 0)
+            val i = Arrays.binarySearch(current.exact, nameHash)
+            val j = Arrays.binarySearch(current.withSubdomains, nameHash)
+            if (i < 0 && j < 0) {
+                if (!writtenExtra.add(name)) return
+            } else {
+                if ((i >= 0 && writtenExact[i]) || (j >= 0 && writtenWithSubdomains[j])) return
+                if (i >= 0) writtenExact[i] = true
+                if (j >= 0) writtenWithSubdomains[j] = true
+            }
+            writer.write("0.0.0.0 ")
+            writer.write(name)
+            writer.write("\n")
+            count++
+        }
+
+        fun writeIfBlocked(name: String) {
+            if (isBlocked(name) && !allowed(name)) write(name)
+        }
+
+        for (item in config.hosts.items) {
+            if (item.state != HostState.DENY) continue
+            val reader = try {
+                FileHelper.openItemFile(item)
+            } catch (e: FileNotFoundException) {
+                continue
+            }
+            if (reader == null) {
+                if (!item.isDownloadable()) writeIfBlocked(item.data.lowercase())
+                continue
+            }
+            try {
+                BufferedReader(reader, 65536).use { lines ->
+                    var line = lines.readLine()
+                    while (line != null) {
+                        when (val rule = BlocklistParser.parseLine(line)) {
+                            is BlocklistRule.PlainDomain -> writeIfBlocked(rule.domain)
+                            is BlocklistRule.SuffixDomain -> writeIfBlocked(rule.domain)
+                            else -> {}
+                        }
+                        line = lines.readLine()
+                    }
+                }
+            } catch (e: IOException) {
+                Logger.error("${item.title}: Failed to read for the hosts file", e)
+            }
+        }
+        for (exception in config.hosts.exceptions) {
+            if (exception.state == HostState.DENY) writeIfBlocked(exception.data.lowercase())
+        }
+        // Not in the loaded rules, so isBlocked() can't confirm them
+        for (name in extra) {
+            if (!allowed(name)) write(name)
+        }
+        return count
+    }
+
 
     @Throws(InterruptedException::class)
-    suspend fun initialize(rootMode: Boolean = false, progressCallback: (suspend (Int) -> Unit)? = null): List<String>? {
+    suspend fun initialize(progressCallback: (suspend (Int) -> Unit)? = null) {
         val ticket = requested.incrementAndGet()
-        return parseLock.withLock {
+        parseLock.withLock {
             // A run that started after this request has already loaded everything it asked for
-            if (!rootMode && completed >= ticket) {
+            if (completed >= ticket) {
                 Logger.debug { "[Blocklist] Skipping rebuild, ticket=$ticket already covered by completed=$completed" }
-                return@withLock null
+                return@withLock
             }
             val covers = requested.get()
-            val inputs = if (rootMode) null else inputSignature()
+            val inputs = inputSignature()
             if (inputs != null && inputs == outOfMemoryInputs &&
                 SystemClock.elapsedRealtime() - outOfMemoryAt < OUT_OF_MEMORY_RETRY_MILLIS
             ) {
                 Logger.debug { "[Blocklist] Skipping rebuild, the same lists ran out of memory ${(SystemClock.elapsedRealtime() - outOfMemoryAt) / 1000} s ago" }
                 completed = covers
-                return@withLock null
+                return@withLock
             }
             // Also true when every download was answered "not modified"
             if (inputs != null && inputs == loadedInputs) {
                 Logger.debug { "[Blocklist] Skipping rebuild, no list file or exception changed since the last load" }
                 completed = covers
-                return@withLock null
+                return@withLock
             }
-            val result = try {
-                rebuild(rootMode, inputs, progressCallback)
+            try {
+                rebuild(inputs, progressCallback)
             } catch (e: OutOfMemoryError) {
                 // The half-built rules are dropped and the loaded ones stay in use
                 Logger.error("Out of memory loading the domain rules, keeping the ${blockedCount.value} loaded ones", e)
-                if (!rootMode) {
-                    // The requests waiting for this load would run out of memory the same way
-                    completed = covers
-                    outOfMemoryInputs = inputs
-                    outOfMemoryAt = SystemClock.elapsedRealtime()
-                }
-                return@withLock null
-            }
-            if (!rootMode) {
+                // The requests waiting for this load would run out of memory the same way
                 completed = covers
-                outOfMemoryInputs = null
+                outOfMemoryInputs = inputs
+                outOfMemoryAt = SystemClock.elapsedRealtime()
+                return@withLock
             }
-            result
+            completed = covers
+            outOfMemoryInputs = null
         }
     }
 
@@ -302,7 +369,7 @@ class RuleDatabase {
     }
 
     @Throws(InterruptedException::class)
-    private suspend fun rebuild(rootMode: Boolean, inputs: Long?, progressCallback: (suspend (Int) -> Unit)?): List<String>? {
+    private suspend fun rebuild(inputs: Long?, progressCallback: (suspend (Int) -> Unit)?) {
         val startedAt = System.currentTimeMillis()
 
         val sortedHostItems = config.hosts.items
@@ -311,31 +378,21 @@ class RuleDatabase {
             }
             .sortedBy { it.state.ordinal }
 
-        val allHosts = mutableListOf<String>()
-
         val build = Build(snapshot)
 
         val totalItems = sortedHostItems.size
         Logger.debug {
-            "[Blocklist] Loading domain rules rootMode=$rootMode lists=$totalItems of ${config.hosts.items.size} " +
+            "[Blocklist] Loading domain rules lists=$totalItems of ${config.hosts.items.size} " +
                 "exceptions=${config.hosts.exceptions.size}"
         }
         for ((index, item) in sortedHostItems.withIndex()) {
             if (Thread.interrupted()) {
                 throw InterruptedException("Interrupted")
             }
-            val hostsFromItem = loadItem(build, item, rootMode)
-            if (rootMode && hostsFromItem != null) {
-                allHosts.addAll(hostsFromItem)
-            }
+            loadItem(build, item)
 
             // Report progress: 75-95% for parsing
             progressCallback?.invoke(75 + ((index + 1) * 20) / totalItems.coerceAtLeast(1))
-        }
-
-        if (rootMode) {
-            Logger.debug { "[Blocklist] Root mode: ${allHosts.size} hosts loaded in ${System.currentTimeMillis() - startedAt} ms" }
-            return allHosts
         }
 
         // Exceptions come last and the last one for a name wins. A deny exception also beats an allowlist.
@@ -382,13 +439,12 @@ class RuleDatabase {
             "[Blocklist] Domain rules loaded in ${System.currentTimeMillis() - startedAt} ms " +
                 "(sort ${System.currentTimeMillis() - parsedAt} ms) hashBytes=${8L * (exact.size + withSubdomains.size + allowed)}"
         }
-        return null
     }
 
     @Throws(InterruptedException::class)
-    private fun loadItem(build: Build, item: HostFile, rootMode: Boolean): List<String>? {
+    private fun loadItem(build: Build, item: HostFile) {
         if (item.state == HostState.IGNORE) {
-            return null
+            return
         }
         // A file picked in the system picker has no size or time in the fingerprint, so it is read on every load
         if (item.data.startsWith("content://")) {
@@ -399,50 +455,26 @@ class RuleDatabase {
             FileHelper.openItemFile(item)
         } catch (e: FileNotFoundException) {
             Logger.warn("${item.title}: File not found, skipping")
-            return null
+            return
         }
-
-        val hosts = mutableListOf<String>()
 
         if (reader == null) {
-            val host = addHost(build, item, item.data.lowercase(), rootMode)
-            if (rootMode && host != null) {
-                hosts.add(host)
-                return hosts
-            }
+            addHost(build, item, item.data.lowercase())
         } else {
-            val readerHosts = loadReader(build, item, reader, rootMode)
-            if (rootMode && readerHosts != null) {
-                hosts.addAll(readerHosts)
-                return hosts
-            }
+            loadReader(build, item, reader)
         }
-        return if (rootMode) hosts else null
     }
 
-    private fun addHost(build: Build, item: Host, host: String, rootMode: Boolean, withSubdomains: Boolean = false): String? {
+    private fun addHost(build: Build, item: Host, host: String, withSubdomains: Boolean = false) {
         when (item.state) {
-            HostState.ALLOW -> {
-                if (!rootMode) {
-                    (if (withSubdomains) build.allowWithSubdomains else build.allowExact).add(hash(host, 0))
-                }
-                return if (rootMode) host else null
-            }
-            HostState.DENY -> {
-                if (rootMode) {
-                    return host
-                } else {
-                    (if (withSubdomains) build.withSubdomains else build.exact).add(hash(host, 0))
-                    return null
-                }
-            }
-            else -> return null
+            HostState.ALLOW -> (if (withSubdomains) build.allowWithSubdomains else build.allowExact).add(hash(host, 0))
+            HostState.DENY -> (if (withSubdomains) build.withSubdomains else build.exact).add(hash(host, 0))
+            else -> {}
         }
     }
 
     @Throws(InterruptedException::class)
-    private fun loadReader(build: Build, item: Host, reader: Reader, rootMode: Boolean): List<String>? {
-        val hosts = if (rootMode) ArrayList<String>(10000) else null
+    private fun loadReader(build: Build, item: Host, reader: Reader) {
         var count = 0
         var wildcardCount = 0
         var regexCount = 0
@@ -465,46 +497,27 @@ class RuleDatabase {
                         when (rule) {
                             is BlocklistRule.PlainDomain -> {
                                 count++
-                                val result = addHost(build, item, rule.domain, rootMode)
-                                if (rootMode && result != null) {
-                                    hosts!!.add(result)
-                                }
+                                addHost(build, item, rule.domain)
                             }
                             is BlocklistRule.SuffixDomain -> {
                                 count++
-                                // The hosts file of root mode can only hold the name itself
-                                val result = addHost(build, item, rule.domain, rootMode, withSubdomains = true)
-                                if (rootMode && result != null) {
-                                    hosts!!.add(result)
-                                }
+                                addHost(build, item, rule.domain, withSubdomains = true)
                             }
                             is BlocklistRule.WildcardDomain -> {
-                                if (!rootMode) {
-                                    if (isDeny) {
-                                        build.patterns.addWildcard(rule.pattern)
-                                        wildcardCount++
-                                    }
-                                } else {
-                                    hosts!!.add(rule.pattern)
+                                if (isDeny) {
+                                    build.patterns.addWildcard(rule.pattern)
+                                    wildcardCount++
                                 }
                             }
                             is BlocklistRule.RegexPattern -> {
-                                if (!rootMode) {
-                                    if (isDeny) {
-                                        build.patterns.addRegex(rule.pattern)
-                                        regexCount++
-                                    }
-                                } else {
-                                    hosts!!.add(rule.pattern)
+                                if (isDeny) {
+                                    build.patterns.addRegex(rule.pattern)
+                                    regexCount++
                                 }
                             }
                             is BlocklistRule.WhitelistDomain -> {
-                                if (!rootMode) {
-                                    build.allowWithSubdomains.add(hash(rule.domain, 0))
-                                    whitelistCount++
-                                } else {
-                                    hosts!!.add("!" + rule.domain)
-                                }
+                                build.allowWithSubdomains.add(hash(rule.domain, 0))
+                                whitelistCount++
                             }
                         }
                     }
@@ -512,11 +525,9 @@ class RuleDatabase {
                 }
             }
             Logger.info("${item.title}: Loaded $count domains, $wildcardCount wildcards, $regexCount regex, $whitelistCount whitelisted")
-            return hosts
         } catch (e: IOException) {
             Logger.error("${item.title}: Failed to read after $count items", e)
             build.complete = false
-            return hosts
         }
     }
 }

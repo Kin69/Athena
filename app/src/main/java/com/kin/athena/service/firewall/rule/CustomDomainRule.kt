@@ -124,7 +124,7 @@ class CustomDomainRule @Inject constructor(
     }
     
     /** The enabled entries of one list, built once per change of the list and only read afterwards. */
-    private class DomainSet(entries: List<CustomDomain>) {
+    class DomainSet(entries: List<CustomDomain>) {
         private val names: Set<String> = entries.filter { !it.isRegex }.mapTo(HashSet()) { it.domain.lowercase() }
         private val patterns: List<Regex> = entries.filter { it.isRegex }.mapNotNull { entry ->
             try {

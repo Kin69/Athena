@@ -135,9 +135,6 @@ class HomeViewModel @Inject constructor(
 
     val rootAccess: StateFlow<RootAccess> = RootShell.access
 
-    private val _magiskError = mutableStateOf(false)
-    val magiskError: State<Boolean> get() = _magiskError
-
     private val _menuStatus: MutableState<Boolean> = mutableStateOf(false)
     val menuStatus: State<Boolean> = _menuStatus
 
@@ -157,11 +154,6 @@ class HomeViewModel @Inject constructor(
     val showSplashScreen: State<Boolean> = _showSplashScreen
 
     private var appChangeReceiver: AppChangeReceiver? = null
-
-    fun updateMagiskError(value: Boolean) {
-        _magiskError.value = value
-    }
-
 
     fun setFirewallClicked(clicked: Boolean) {
         _firewallClicked.value = clicked

@@ -43,7 +43,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.platform.LocalContext
@@ -68,10 +67,8 @@ import com.kin.athena.presentation.navigation.routes.SettingRoutes
 import com.kin.athena.presentation.screens.settings.subSettings.dns.components.CustomBlocklistDialog
 import com.kin.athena.presentation.screens.settings.subSettings.dns.components.DownloadDialog
 import com.kin.athena.presentation.screens.settings.subSettings.dns.components.DownloadState
-import com.kin.athena.presentation.screens.settings.subSettings.dns.components.MagiskSystemlessHostsDialog
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.HostState
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.RuleDatabaseUpdateWorker
-import com.kin.athena.presentation.screens.settings.subSettings.dns.root.HostsManager
 import com.kin.athena.presentation.screens.settings.subSettings.dns.viewModel.BlockListViewModel
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
 import com.kin.athena.service.vpn.network.util.NetworkConstants
@@ -90,8 +87,6 @@ fun DnsScreen(
     val doneNames = RuleDatabaseUpdateWorker.doneNames.collectAsState(initial = emptyList())
     val blockList = blockListViewModel.ruleDatabase.blockedCount.collectAsState()
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val showMagiskDialog by blockListViewModel.showMagiskDialog.collectAsState()
     val isDomainsLoading by blockListViewModel.isLoading.collectAsState()
     val isDomainsInitialized by blockListViewModel.isInitialized.collectAsState()
     val showDownloadDialog by blockListViewModel.showDownloadDialog.collectAsState()
@@ -132,7 +127,7 @@ fun DnsScreen(
         blockListViewModel.refreshDomains()
     }
 
-    fun changeList(enabled: Boolean, lists: List<String>, listKey: String, canUpdateHosts: Boolean) {
+    fun updateList(enabled: Boolean, lists: List<String>, listKey: String) {
         if (lists.isEmpty()) {
             Logger.error("updateList: Lists parameter is empty")
             return
@@ -151,172 +146,147 @@ fun DnsScreen(
             else -> null
         }
 
-        if (canUpdateHosts) {
-            // Show download dialog for enabling rules
-            if (enabled) {
-                val ruleName = when {
-                    lists.any { it in AppConstants.DnsBlockLists.MALWARE_PROTECTION } -> "Malware Protection"
-                    lists.any { it in AppConstants.DnsBlockLists.AD_PROTECTION } -> "Ad Protection"
-                    lists.any { it in AppConstants.DnsBlockLists.ADS_EXTREME } -> "Ads Extreme"
-                    lists.any { it in AppConstants.DnsBlockLists.PRIVACY_PROTECTION } -> "Privacy Protection"
-                    lists.any { it in AppConstants.DnsBlockLists.SOCIAL_PROTECTION } -> "Social Media"
-                    lists.any { it in AppConstants.DnsBlockLists.ADULT_PROTECTION } -> "Adult Content"
-                    lists.any { it in AppConstants.DnsBlockLists.GAMBLING_PROTECTION } -> "Gambling"
-                    else -> "Custom Rules"
-                }
-                blockListViewModel.startDownload(ruleName)
+        // Show download dialog for enabling rules
+        if (enabled) {
+            val ruleName = when {
+                lists.any { it in AppConstants.DnsBlockLists.MALWARE_PROTECTION } -> "Malware Protection"
+                lists.any { it in AppConstants.DnsBlockLists.AD_PROTECTION } -> "Ad Protection"
+                lists.any { it in AppConstants.DnsBlockLists.ADS_EXTREME } -> "Ads Extreme"
+                lists.any { it in AppConstants.DnsBlockLists.PRIVACY_PROTECTION } -> "Privacy Protection"
+                lists.any { it in AppConstants.DnsBlockLists.SOCIAL_PROTECTION } -> "Social Media"
+                lists.any { it in AppConstants.DnsBlockLists.ADULT_PROTECTION } -> "Adult Content"
+                lists.any { it in AppConstants.DnsBlockLists.GAMBLING_PROTECTION } -> "Gambling"
+                else -> "Custom Rules"
             }
+            blockListViewModel.startDownload(ruleName)
+        }
 
-            CoroutineScope(Dispatchers.IO).launch {
-                try {
-                    withContext(Dispatchers.Main) {
-                        isDomainUpdateInProgress = true
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                withContext(Dispatchers.Main) {
+                    isDomainUpdateInProgress = true
+                }
+
+                // Migration: Remove legacy URL if present (applies to both enable and disable)
+                if (legacyUrl != null && legacyUrl in doneNames.value) {
+                    Logger.info("Migration: Removing legacy URL: $legacyUrl")
+                    config.removeURL(legacyUrl)
+                    RuleDatabaseUpdateWorker.doneNames.value =
+                        RuleDatabaseUpdateWorker.doneNames.value
+                            .filter { it != legacyUrl }
+                            .toMutableList()
+                }
+
+                if (enabled) {
+                    // Add all URLs in the list
+                    lists.forEach { url ->
+                        config.addURL(url, url, HostState.DENY)
+                        Logger.info("Added list: $url")
                     }
-
-                    // Migration: Remove legacy URL if present (applies to both enable and disable)
-                    if (legacyUrl != null && legacyUrl in doneNames.value) {
-                        Logger.info("Migration: Removing legacy URL: $legacyUrl")
-                        config.removeURL(legacyUrl)
+                } else {
+                    // For disabling, remove all URLs in the list
+                    lists.forEach { url ->
                         RuleDatabaseUpdateWorker.doneNames.value =
                             RuleDatabaseUpdateWorker.doneNames.value
-                                .filter { it != legacyUrl }
+                                .filter { it != url }
                                 .toMutableList()
+                        config.removeURL(url)
+                        Logger.info("Removed list: $url")
                     }
-
-                    if (enabled) {
-                        // Add all URLs in the list
-                        lists.forEach { url ->
-                            config.addURL(url, url, HostState.DENY)
-                            Logger.info("Added list: $url")
-                        }
-                    } else {
-                        // For disabling, remove all URLs in the list
-                        lists.forEach { url ->
-                            RuleDatabaseUpdateWorker.doneNames.value =
-                                RuleDatabaseUpdateWorker.doneNames.value
-                                    .filter { it != url }
-                                    .toMutableList()
-                            config.removeURL(url)
-                            Logger.info("Removed list: $url")
-                        }
-                        // Update switch state immediately for disabling
-                        withContext(Dispatchers.Main) {
-                            localSwitchStates[listKey] = false
-                        }
-                    }
-                    config.save()  // Persist changes to disk
-                    blockListViewModel.invalidateDomainsCache() // Invalidate cache for next load
-
+                    // Update switch state immediately for disabling
                     withContext(Dispatchers.Main) {
-                        if (enabled) {
-                            // Update all lists in the array
-                            val workId = RuleDatabaseUpdateWorker.enqueueListUpdate(context, lists.toTypedArray())
-                            Logger.debug { "[Blocklist] List $listKey enabled, downloading ${lists.size} URLs work=$workId" }
+                        localSwitchStates[listKey] = false
+                    }
+                }
+                config.save()  // Persist changes to disk
+                blockListViewModel.invalidateDomainsCache() // Invalidate cache for next load
 
-                            WorkManager.getInstance(context)
-                                .getWorkInfoByIdLiveData(workId)
-                                .observeForever { workInfo ->
-                                    if (workInfo != null) {
-                                        // Update progress
-                                        val progress = workInfo.progress.getInt("progress", 0)
-                                        val stage = workInfo.progress.getString("stage") ?: ""
-                                        blockListViewModel.updateProgress(progress, stage)
+                withContext(Dispatchers.Main) {
+                    if (enabled) {
+                        // Update all lists in the array
+                        val workId = RuleDatabaseUpdateWorker.enqueueListUpdate(context, lists.toTypedArray())
+                        Logger.debug { "[Blocklist] List $listKey enabled, downloading ${lists.size} URLs work=$workId" }
 
-                                        // Check if finished
-                                        if (workInfo.state.isFinished) {
-                                            if (RuleDatabaseUpdateWorker.isSuccessful(workInfo)) {
-                                                // Only turn switch ON after successful download
-                                                localSwitchStates[listKey] = true
-                                                blockListViewModel.downloadSuccess()
-                                            } else {
-                                                // Download failed, revert the config changes made earlier
-                                                CoroutineScope(Dispatchers.IO).launch {
-                                                    try {
-                                                        // Remove all URLs that were added
-                                                        lists.forEach { url ->
-                                                            config.removeURL(url)
-                                                        }
-                                                        config.save()
-                                                        Logger.info("Reverted list additions")
-                                                    } catch (e: Exception) {
-                                                        Logger.error("Failed to revert config: ${e.message}", e)
+                        WorkManager.getInstance(context)
+                            .getWorkInfoByIdLiveData(workId)
+                            .observeForever { workInfo ->
+                                if (workInfo != null) {
+                                    // Update progress
+                                    val progress = workInfo.progress.getInt("progress", 0)
+                                    val stage = workInfo.progress.getString("stage") ?: ""
+                                    blockListViewModel.updateProgress(progress, stage)
+
+                                    // Check if finished
+                                    if (workInfo.state.isFinished) {
+                                        if (RuleDatabaseUpdateWorker.isSuccessful(workInfo)) {
+                                            // Only turn switch ON after successful download
+                                            localSwitchStates[listKey] = true
+                                            blockListViewModel.downloadSuccess()
+                                        } else {
+                                            // Download failed, revert the config changes made earlier
+                                            CoroutineScope(Dispatchers.IO).launch {
+                                                try {
+                                                    // Remove all URLs that were added
+                                                    lists.forEach { url ->
+                                                        config.removeURL(url)
                                                     }
-                                                }
-
-                                                // Show appropriate error
-                                                if (!blockListViewModel.isNetworkAvailable()) {
-                                                    blockListViewModel.downloadNetworkError()
-                                                } else {
-                                                    blockListViewModel.downloadError()
+                                                    config.save()
+                                                    Logger.info("Reverted list additions")
+                                                } catch (e: Exception) {
+                                                    Logger.error("Failed to revert config: ${e.message}", e)
                                                 }
                                             }
-                                            isDomainUpdateInProgress = false
+
+                                            // Show appropriate error
+                                            if (!blockListViewModel.isNetworkAvailable()) {
+                                                blockListViewModel.downloadNetworkError()
+                                            } else {
+                                                blockListViewModel.downloadError()
+                                            }
                                         }
+                                        isDomainUpdateInProgress = false
                                     }
                                 }
-                        } else {
-                            // For disabling, refresh the domain cache and mark as complete
-                            blockListViewModel.refreshDomains()
-                            isDomainUpdateInProgress = false
-                        }
-                    }
-
-                    // Only invalidate cache and update domains without full reload
-                    // This avoids downloading all blocklists when only one was changed
-                    blockListViewModel.invalidateDomainsCache()
-
-                    // For disabling, no need to download - just update the domain cache
-                    if (!enabled) {
-                        blockListViewModel.refreshDomains()
-                    }
-                    // For enabling, the download happens in updateLists() callback
-
-                } catch (e: Exception) {
-                    Logger.error("Failed to update lists: ${e.message}", e)
-
-                    withContext(Dispatchers.Main) {
-                        isDomainUpdateInProgress = false
-
-                        // Reset switch state to previous value on error
-                        val previousState = lists.any { it in doneNames.value }
-                        localSwitchStates[listKey] = previousState
-
-                        // Show appropriate error dialog
-                        if (enabled) {
-                            if (!blockListViewModel.isNetworkAvailable()) {
-                                blockListViewModel.downloadNetworkError()
-                            } else if (blockListViewModel.isNetworkError(e)) {
-                                blockListViewModel.downloadNetworkError()
-                            } else {
-                                blockListViewModel.downloadError()
                             }
+                    } else {
+                        // For disabling, refresh the domain cache and mark as complete
+                        blockListViewModel.refreshDomains()
+                        isDomainUpdateInProgress = false
+                    }
+                }
+
+                // Only invalidate cache and update domains without full reload
+                // This avoids downloading all blocklists when only one was changed
+                blockListViewModel.invalidateDomainsCache()
+
+                // For disabling, no need to download - just update the domain cache
+                if (!enabled) {
+                    blockListViewModel.refreshDomains()
+                }
+                // For enabling, the download happens in updateLists() callback
+
+            } catch (e: Exception) {
+                Logger.error("Failed to update lists: ${e.message}", e)
+
+                withContext(Dispatchers.Main) {
+                    isDomainUpdateInProgress = false
+
+                    // Reset switch state to previous value on error
+                    val previousState = lists.any { it in doneNames.value }
+                    localSwitchStates[listKey] = previousState
+
+                    // Show appropriate error dialog
+                    if (enabled) {
+                        if (!blockListViewModel.isNetworkAvailable()) {
+                            blockListViewModel.downloadNetworkError()
+                        } else if (blockListViewModel.isNetworkError(e)) {
+                            blockListViewModel.downloadNetworkError()
+                        } else {
+                            blockListViewModel.downloadError()
                         }
                     }
                 }
             }
-        } else {
-            Logger.warn("Skipping list update: Root mode enabled but hosts not writable")
-            // Don't update switch state - leave it in original position
-        }
-    }
-
-    // The hosts check runs su: off the main thread
-    fun updateList(enabled: Boolean, lists: List<String>, listKey: String) {
-        if (settings.settings.value.useRootMode != true || !enabled) {
-            changeList(enabled, lists, listKey, true)
-            return
-        }
-        scope.launch {
-            val (isWritable, isMagiskSystemless) = HostsManager(context, emptyList()).isHostsWritable()
-            Logger.info("Hosts writable: $isWritable, Magisk systemless: $isMagiskSystemless")
-            if (!isWritable) {
-                Logger.error("Cannot update hosts file: Not writable even after remount attempt")
-                if (!isMagiskSystemless) {
-                    blockListViewModel.showMagiskDialog()
-                    return@launch // Don't proceed with operations when systemless hosts are needed but not available
-                }
-            }
-            changeList(enabled, lists, listKey, isWritable)
         }
     }
 
@@ -585,12 +555,6 @@ fun DnsScreen(
             )
         }
     }
-    if (showMagiskDialog) {
-        MagiskSystemlessHostsDialog(
-            onDismiss = { blockListViewModel.hideMagiskDialog() }
-        )
-    }
-    
     // Download Dialog
     DownloadDialog(
         title = currentDownloadingRule ?: "Downloading Rules",

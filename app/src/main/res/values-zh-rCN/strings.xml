@@ -246,8 +246,6 @@
     <string name="download_rules_downloaded">规则下载成功</string>
     <string name="download_network_error">网络错误</string>
     <string name="download_check_internet">请检查您的互联网连接</string>
-    <string name="magisk_title">Magisk 模块</string>
-    <string name="magisk_steps">请按照以下步骤安装 Magisk 模块</string>
     <string name="rule_invalid_url">无效的 URL：%s</string>
     <string name="rule_permission_denied">权限被拒绝</string>
     <string name="rule_file_not_found">未找到文件</string>

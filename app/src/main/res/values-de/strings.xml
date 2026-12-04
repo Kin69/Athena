@@ -234,8 +234,6 @@
     <string name="download_rules_downloaded">Regeln erfolgreich heruntergeladen</string>
     <string name="download_network_error">Netzwerkfehler</string>
     <string name="download_check_internet">Überprüfe deine Internetverbindung</string>
-    <string name="magisk_title">Magisk-Modul</string>
-    <string name="magisk_steps">Befolge diese Schritte, um das Magisk-Modul zu installieren</string>
     <string name="rule_invalid_url">Ungültige URL: %s</string>
     <string name="rule_permission_denied">Zugriff verweigert</string>
     <string name="rule_file_not_found">Datei nicht gefunden</string>

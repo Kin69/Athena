@@ -109,7 +109,6 @@ import com.kin.athena.presentation.components.ComprehensivePermissionModal
 import com.kin.athena.presentation.components.OnboardingOverlay
 import com.kin.athena.presentation.components.material.MaterialButton
 import com.kin.athena.presentation.components.material.MaterialScaffold
-import com.kin.athena.presentation.config
 import com.kin.athena.presentation.screens.home.components.BottomMenu
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
 import com.kin.athena.presentation.screens.home.components.SearchBar
@@ -162,8 +161,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.PushPin
 import com.kin.athena.core.logging.Logger
-import com.kin.athena.presentation.screens.settings.subSettings.dns.components.MagiskSystemlessHostsDialog
-import com.kin.athena.presentation.screens.settings.subSettings.dns.root.HostsManager
 import com.kin.athena.service.firewall.utils.FirewallStatus
 import com.kin.athena.service.utils.manager.FirewallMode
 import com.kin.athena.service.utils.manager.VpnManager
@@ -241,15 +238,6 @@ fun HomeScreen(
                 onLogsClicked = onLogsClicked,
                 onExit = { onMenuClosed() }
             )
-        }
-    }
-
-    if (homeViewModel.magiskError.value) {
-        MagiskSystemlessHostsDialog {
-            homeViewModel.updateMagiskError(false)
-            // Disable root mode when user dismisses the Magisk dialog
-            // since they cannot use root mode without Magisk systemless hosts
-            settingsViewModel.update(settingsViewModel.settings.value.copy(useRootMode = false))
         }
     }
 
@@ -770,12 +758,8 @@ private fun handleFirewallClick(homeViewModel: HomeViewModel, context: Context, 
                 if (isFirewallManager.not().name() == FirewallStatus.OFFLINE.name()) {
                     homeViewModel.updateFirewallStatus(FirewallStatus.OFFLINE, FirewallMode.ROOT)
                 } else if (isRootGranted()) {
-                    val hostManager = HostsManager(context, emptyList()).isHostsWritable()
-                    if (config.hosts.items.isNotEmpty() && !hostManager.first)  {
-                        homeViewModel.updateMagiskError(true)
-                    } else {
-                        homeViewModel.updateFirewallStatus(isFirewallManager.not(), FirewallMode.ROOT)
-                    }
+                    // Ad blocking problems show on the DNS screen and never stop the firewall
+                    homeViewModel.updateFirewallStatus(isFirewallManager.not(), FirewallMode.ROOT)
                 }
             }
         }

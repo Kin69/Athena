@@ -24,6 +24,7 @@ import com.kin.athena.data.service.NetworkManager
 import com.kin.athena.domain.usecase.application.ApplicationUseCases
 import com.kin.athena.domain.usecase.networkFilter.NetworkFilterUseCases
 import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
+import com.kin.athena.presentation.screens.settings.subSettings.dns.root.HostsManager
 import com.kin.athena.service.firewall.handler.RuleHandler
 import com.kin.athena.service.root.nflog.NflogManager
 import com.kin.athena.service.root.RootFirewall
@@ -64,9 +65,10 @@ object FirewallModule {
         networkFilterUseCases: NetworkFilterUseCases,
         networkLogger: NflogManager,
         ruleHandler: RuleHandler,
+        hostsManager: HostsManager,
         @RulesModule.ApplicationScope scope: CoroutineScope
     ): RootFirewall {
-        return RootFirewall(context, applicationUseCases, preferencesUseCases, networkFilterUseCases, networkLogger, ruleHandler, scope)
+        return RootFirewall(context, applicationUseCases, preferencesUseCases, networkFilterUseCases, networkLogger, ruleHandler, hostsManager, scope)
     }
 
     @Provides
