@@ -38,6 +38,8 @@ import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.extensions.requestDisableBatteryOptimization
 import com.kin.athena.core.utils.isDeviceRooted
 import com.kin.athena.core.utils.grantRootAccess
+import com.kin.athena.core.utils.RootShell
+import com.kin.athena.presentation.screens.home.components.message
 import com.kin.athena.core.utils.ShizukuUtils
 import rikka.shizuku.Shizuku
 import kotlinx.coroutines.launch
@@ -52,6 +54,7 @@ fun ComprehensivePermissionModal(
 ) {
     var currentStep by remember { mutableStateOf(PermissionStep.VPN_METHOD) }
     var selectedMethod by remember { mutableStateOf<String?>(null) } // "vpn", "root", "shizuku"
+    var rootMessage by remember { mutableStateOf<Int?>(null) }
     
     val notificationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -140,6 +143,7 @@ fun ComprehensivePermissionModal(
                     PermissionStep.VPN_METHOD -> {
                         VpnMethodSelection(
                             context = context,
+                            rootMessage = rootMessage,
                             onVpnSelected = { 
                                 selectedMethod = "vpn"
                                 currentStep = PermissionStep.VPN_PERMISSION
@@ -172,7 +176,7 @@ fun ComprehensivePermissionModal(
                                 }
                             },
                             onPermissionDenied = {
-                                // Root permission denied, go back to method selection
+                                rootMessage = RootShell.access.value.message() ?: R.string.home_root_denied
                                 currentStep = PermissionStep.VPN_METHOD
                             }
                         )
@@ -199,6 +203,7 @@ fun ComprehensivePermissionModal(
 @Composable
 private fun VpnMethodSelection(
     context: Context,
+    rootMessage: Int?,
     onVpnSelected: () -> Unit,
     onRootSelected: () -> Unit,
     onShizukuSelected: () -> Unit
@@ -234,6 +239,15 @@ private fun VpnMethodSelection(
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        rootMessage?.let {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = stringResource(it),
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
         Spacer(modifier = Modifier.height(16.dp))
         
         Button(
