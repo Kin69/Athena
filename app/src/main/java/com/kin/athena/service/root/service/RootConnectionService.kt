@@ -162,13 +162,7 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
     }
 
     override fun stopService(context: Context) {
-        try {
-            context.startService(Intent(context, RootConnectionService::class.java).apply {
-                action = NetworkConstants.ACTION_STOP_ROOT
-            })
-        } catch (e: IllegalStateException) {
-            Logger.warn("Stop not delivered, the root service is not running: ${e.message}")
-        }
+        stop(context)
     }
 
     companion object {
@@ -182,6 +176,16 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
             }
             return FirewallManager.startFirewallService(context, intent, source).also {
                 Logger.debug { "[Root] start source=${source.tag} result=${if (it) "requested" else "refused"}" }
+            }
+        }
+
+        fun stop(context: Context) {
+            try {
+                context.startService(Intent(context, RootConnectionService::class.java).apply {
+                    action = NetworkConstants.ACTION_STOP_ROOT
+                })
+            } catch (e: IllegalStateException) {
+                Logger.warn("Stop not delivered, the root service is not running: ${e.message}")
             }
         }
     }

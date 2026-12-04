@@ -30,7 +30,7 @@ import androidx.lifecycle.viewModelScope
 import com.kin.athena.core.utils.Result
 import com.kin.athena.R
 import com.kin.athena.core.logging.Logger
-import com.kin.athena.core.utils.Shell
+import com.kin.athena.core.utils.RootShell
 import com.kin.athena.core.utils.extensions.currentApplication
 import com.kin.athena.core.utils.extensions.getApplicationIcon
 import com.kin.athena.core.utils.extensions.refreshUpdatedApplication
@@ -44,6 +44,7 @@ import com.kin.athena.service.utils.receiver.AppChangeCallback
 import com.kin.athena.service.utils.receiver.AppChangeReceiver
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
 import com.kin.athena.service.firewall.utils.FirewallStatus
+import com.kin.athena.service.root.service.RootConnectionService
 import com.kin.athena.service.shizuku.ShizukuFirewallController
 import com.kin.athena.service.utils.manager.FirewallManager
 import com.kin.athena.service.utils.manager.FirewallMode
@@ -131,6 +132,8 @@ class HomeViewModel @Inject constructor(
 
     private val _rootUncleaned = mutableStateOf(false)
     val rootUncleaned: State<Boolean> get() = _rootUncleaned
+
+    private var rootChecked = false
 
     private val _magiskError = mutableStateOf(false)
     val magiskError: State<Boolean> get() = _magiskError
@@ -632,46 +635,24 @@ class HomeViewModel @Inject constructor(
     }
 
 
+    // Once, not on every redraw: rules left by a crash or a kill show up as "Firewall Terminated"
     fun checkIfCleanedUp() {
-        val shell = Shell("su")
-
-        shell.addOnStderrLineListener( object : Shell.OnLineListener {
-            override fun onLine(line: String) {
-                val lines = line.toIntOrNull()
-
-                lines?.let {
-                    if (lines !in 0..2) {
-                        Logger.debug { "[UI] Leftover root rules found, EasyApps chain lines=$lines" }
-                        setRootUncleaned(true)
-                    }
-                }
+        if (rootChecked) return
+        rootChecked = true
+        viewModelScope.launch {
+            val result = RootShell.run("iptables -w -S OUTPUT; ip6tables -w -S OUTPUT")
+            if (result.stdout().contains("-j EasyApps")) {
+                Logger.debug { "[UI] Leftover root rules found" }
+                setRootUncleaned(true)
             }
-        })
-
-        shell.addOnStdoutLineListener( object : Shell.OnLineListener {
-            override fun onLine(line: String) {
-                val lines = line.toIntOrNull()
-
-                lines?.let {
-                    if (lines !in 0..2) {
-                        Logger.debug { "[UI] Leftover root rules found, EasyApps chain lines=$lines" }
-                        setRootUncleaned(true)
-                    }
-                }
-            }
-        })
-
-        shell.run("iptables -L EasyApps -w | wc -l")
+            if (firewallManager.rulesLoaded.value == FirewallStatus.OFFLINE) RootShell.close()
+        }
     }
 
     fun cleanRoot() {
-        Logger.debug { "[UI] Flushing leftover iptables rules (root clean-up)" }
-        viewModelScope.launch {
-            val shell = Shell("su")
-
-            shell.run("iptables -F -w && ip6tables -F -w")
-            shell.run("iptables -t nat -F OUTPUT")
-        }
+        Logger.debug { "[UI] Removing leftover iptables rules (root clean-up)" }
+        // Same clean-up as a stop, in the service
+        RootConnectionService.stop(context)
     }
     
     override fun onCleared() {

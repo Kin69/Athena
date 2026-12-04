@@ -292,7 +292,7 @@ fun HomeScreen(
         content = {
             if (isFirewallManager.value.name() == FirewallStatus.OFFLINE.name()) {
                 if (settingsViewModel.settings.value.useRootMode == true) {
-                    homeViewModel.checkIfCleanedUp()
+                    LaunchedEffect(Unit) { homeViewModel.checkIfCleanedUp() }
                     if (homeViewModel.rootUncleaned.value) {
                         fun onClick() {
                             scope.launch {
