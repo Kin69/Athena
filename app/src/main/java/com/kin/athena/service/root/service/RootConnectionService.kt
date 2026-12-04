@@ -26,6 +26,7 @@ import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import androidx.annotation.RequiresApi
+import com.kin.athena.R
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.RootAccess
 import com.kin.athena.core.utils.RootShell
@@ -46,6 +47,7 @@ import com.kin.athena.service.firewall.handler.RuleHandler
 import com.kin.athena.service.firewall.utils.FirewallStatus
 import com.kin.athena.service.root.nflog.NflogManager
 import com.kin.athena.service.utils.manager.FirewallManager
+import com.kin.athena.service.utils.notifications.postRootNotification
 import com.kin.athena.service.utils.notifications.showInstallNotification
 import com.kin.athena.service.vpn.network.util.NetworkConstants
 import com.kin.athena.service.utils.manager.FirewallService
@@ -59,10 +61,15 @@ import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
@@ -83,6 +90,10 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
 
 
     private val appChangeReceiver: AppChangeReceiver = AppChangeReceiver(this)
+    // Start and stop take turns: a stop waits for the start it cancels
+    private val lock = Mutex()
+    private var startJob: Job? = null
+    private var started = false
 
     private var installedApplications: List<Application>? = null
     private var ipAddresses: List<Ip>? = null
@@ -306,13 +317,30 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
 
     private fun onStartIntent() {
         Logger.info("RootConnectionService: onStartIntent() called")
+        started = true
         firewallManager.update(FirewallStatus.LOADING(0f))
         appChangeReceiver.register(this)
-        
-        launch { 
-            loadRules()
-            loadAndApplyDomains()
+
+        startJob?.cancel()
+        startJob = launch {
+            lock.withLock {
+                val root = RootShell.check()
+                if (root != RootAccess.GRANTED) return@withLock failStart(root)
+                loadRules()
+                if (RootShell.access.value != RootAccess.GRANTED) return@withLock failStart(RootShell.access.value)
+                loadAndApplyDomains()
+            }
         }
+    }
+
+    // At boot nobody sees Home: say it in a notification
+    private suspend fun failStart(root: RootAccess) {
+        Logger.warn("RootConnectionService: not started, root $root")
+        postRootNotification(getString(R.string.root_not_started))
+        started = false
+        appChangeReceiver.unregister(this)
+        firewallManager.update(FirewallStatus.OFFLINE)
+        finish()
     }
     
     private suspend fun loadAndApplyDomains() {
@@ -340,27 +368,54 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
     }
 
     private fun onStopIntent() {
-        Logger.debug { "[Root] onStopIntent domains=${domains?.size} by ${Logger.caller()}" }
+        Logger.debug { "[Root] onStopIntent started=$started by ${Logger.caller()}" }
+        started = false
+        startJob?.cancel()
         appChangeReceiver.unregister(this)
         firewallManager.update(FirewallStatus.OFFLINE)
         launch {
-            flushAppRules()
+            val cleaned = lock.withLock {
+                // The cancelled start may have set ONLINE just before it stopped
+                firewallManager.update(FirewallStatus.OFFLINE)
+                cleanup()
+            }
+            if (!cleaned) postRootNotification(getString(R.string.root_cleanup_failed))
+            finish()
+        }
+    }
+
+    // Rules first: they can cut the network, the hosts file only blocks ads. One failed step does not skip the others
+    private suspend fun cleanup(): Boolean {
+        val root = RootShell.check()
+        var cleaned = root == RootAccess.GRANTED && flushAppRules().all { it.isSuccess }
+        try {
             networkLogger.stop()
-            domains?.takeIf { it.isNotEmpty() }?.let {
-                try {
-                    HostsManager(appContext, it).revertToDefault()
-                } catch (e: Exception) {
-                    Logger.error("Failed to revert hosts file: ${e.message}", e)
-                }
+        } catch (e: Exception) {
+            Logger.error("Failed to stop nflog: ${e.message}", e)
+        }
+        if (root == RootAccess.GRANTED) {
+            try {
+                HostsManager(appContext, emptyList()).revertIfApplied()
+            } catch (e: Exception) {
+                Logger.error("Failed to revert hosts file: ${e.message}", e)
+                cleaned = false
             }
         }
+        return cleaned
+    }
+
+    // In the foreground until the clean-up has run, so Android can't stop it halfway
+    private suspend fun finish() {
+        if (started) return // A start came in meanwhile
+        RootShell.close()
         stopForeground(true)
+        stopSelf()
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        Logger.debug { "[Root] Service destroyed" }
-        onStopIntent()
+        Logger.debug { "[Root] Service destroyed started=$started" }
+        if (started) onStopIntent()
     }
 
     inner class RootBinder : Binder() {
@@ -380,12 +435,6 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
     )
 
     suspend fun setupEasyAppsChain(applications: List<Application>, ips: List<Ip>) = withContext(Dispatchers.IO) {
-        val hostsManager = domains?.let { HostsManager(appContext, it) }
-
-        if (!domains.isNullOrEmpty()) {
-            hostsManager?.apply()
-        }
-
         val internetApps = applications.filter { it.requiresNetworkPermissions(serviceContext.packageManager) }
         val commands = mutableListOf<String>()
         val iptablesList = listOf("iptables", "ip6tables")
@@ -521,6 +570,7 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
     private suspend fun executeCommandsWithProgress(commands: List<String>) {
         val totalCommands = commands.size
         commands.forEachIndexed { index, command ->
+            currentCoroutineContext().ensureActive()
             Logger.info("RootConnectionService: Executing command ${index + 1}/$totalCommands: $command")
             RootShell.run(command)
             // Root lost in the middle: stop here instead of showing ON
@@ -539,6 +589,7 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
         }
         
         // Mark as complete
+        currentCoroutineContext().ensureActive()
         firewallManager.update(FirewallStatus.ONLINE)
         Logger.info("RootConnectionService: All firewall rules applied successfully")
     }

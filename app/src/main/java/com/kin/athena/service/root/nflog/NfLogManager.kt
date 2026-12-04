@@ -20,6 +20,7 @@ package com.kin.athena.service.root.nflog
 import android.content.Context
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.RootShell
+import com.kin.athena.core.utils.isFailure
 import com.kin.athena.core.utils.constants.AppConstants
 import com.kin.athena.core.utils.extensions.resolveIpToHostname
 import com.kin.athena.domain.model.Application
@@ -108,7 +109,8 @@ class NflogManager @Inject constructor(
             wanted = false
             process?.destroy()
             process = null
-            killOwn()
+            // Without root this would ask again; the closed pipe ends nflog at its next write
+            if (!RootShell.access.value.isFailure()) killOwn()
         }
     }
 
