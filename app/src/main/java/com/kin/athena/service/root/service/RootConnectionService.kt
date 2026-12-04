@@ -129,9 +129,10 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
     override fun onBind(intent: Intent?): IBinder = RootBinder()
 
     override fun updateRules(application: Application?) {
+        if (!started) return
         application?.let { app ->
             launch {
-                updateFirewallRules(app)
+                lock.withLock { updateFirewallRules(app) }
             }
         }
     }
@@ -200,7 +201,8 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
     }
 
     override fun updateLogs(enabled: Boolean) {
-        Logger.debug { "[Root] updateLogs enabled=$enabled" }
+        Logger.debug { "[Root] updateLogs enabled=$enabled started=$started" }
+        if (!started) return
         launch {
             packageManager.getApplications.execute().fold(
                 ifSuccess = {
@@ -219,8 +221,10 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
     }
 
     override suspend fun updateDomains(progressCallback: (suspend (Int) -> Unit)?) {
-        Logger.info("RootConnectionService: updateDomains() called - reloading domains")
-        loadAndApplyDomains()
+        Logger.info("RootConnectionService: updateDomains() called started=$started")
+        // Off: the hosts file is written at the next start
+        if (!started) return
+        lock.withLock { loadAndApplyDomains() }
     }
 
     override fun updateHttpSettings() {

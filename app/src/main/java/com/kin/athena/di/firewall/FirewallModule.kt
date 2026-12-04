@@ -57,12 +57,14 @@ object FirewallModule {
     @Provides
     @Singleton
     fun provideRootConnectionService(
+        ruleHandler: RuleHandler,
         packageUseCases: ApplicationUseCases,
         networkLogger: NflogManager,
         preferencesUseCases: PreferencesUseCases,
         @ApplicationContext context: Context,
         ): RootConnectionService {
         return RootConnectionService().apply {
+            this.firewallRulesHandler = ruleHandler
             this.packageManager = packageUseCases
             this.networkLogger = networkLogger
             this.preferencesUseCases = preferencesUseCases

@@ -135,7 +135,7 @@ class FirewallManager @Inject constructor(
 
     private fun updateService() {
         currentService.value = when(firewallStateManager.mode) {
-            FirewallMode.ROOT -> rootService
+            FirewallMode.ROOT -> boundRootService ?: rootService
             FirewallMode.VPN -> vpnService
             FirewallMode.SHIZUKU -> shizukuService
         }
@@ -148,11 +148,16 @@ class FirewallManager @Inject constructor(
     @Volatile
     private var boundVpnServer: VpnConnectionServer? = null
 
+    // The same for root: the module's RootConnectionService is never started, so it does nothing
+    @Volatile
+    private var boundRootService: RootConnectionService? = null
+
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(className: ComponentName, service: IBinder) {
             Logger.debug { "[Fw] Bound to ${className.shortClassName} mode=${firewallStateManager.mode}" }
+            boundRootService = (service as? RootConnectionService.RootBinder)?.service
             currentService.value = when (firewallStateManager.mode) {
-                FirewallMode.ROOT -> rootService
+                FirewallMode.ROOT -> boundRootService ?: rootService
                 FirewallMode.VPN -> vpnService
                 FirewallMode.SHIZUKU -> shizukuService
             }
@@ -163,6 +168,7 @@ class FirewallManager @Inject constructor(
         override fun onServiceDisconnected(componentName: ComponentName) {
             Logger.debug { "[Fw] Service ${componentName.shortClassName} disconnected (process died?)" }
             boundVpnServer = null
+            boundRootService = null
             isServiceBound = false
         }
     }
@@ -214,6 +220,7 @@ class FirewallManager @Inject constructor(
         if (isServiceBound) {
             context.unbindService(serviceConnection)
             boundVpnServer = null
+            boundRootService = null
             isServiceBound = false
         }
     }
