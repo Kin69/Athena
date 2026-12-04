@@ -59,10 +59,10 @@ interface ApplicationDao {
     @Query("SELECT package_id FROM applications")
     suspend fun getAllPackageIds(): List<String>
 
-    @Query("SELECT package_id, internet_access, cellular_access FROM applications")
+    @Query("SELECT package_id, uid, internet_access, cellular_access FROM applications")
     suspend fun getAccessRows(): List<AccessRow>
 
-    @Query("SELECT package_id, internet_access, cellular_access FROM applications")
+    @Query("SELECT package_id, uid, internet_access, cellular_access FROM applications")
     fun observeAccessRows(): Flow<List<AccessRow>>
 
     @Query("""

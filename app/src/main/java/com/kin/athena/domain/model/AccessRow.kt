@@ -19,9 +19,10 @@ package com.kin.athena.domain.model
 
 import androidx.room.ColumnInfo
 
-/** The access columns of an app's row: what the Shizuku firewall needs from the app list. */
+/** The access columns of an app's row: what the Shizuku and root firewalls need from the app list. */
 data class AccessRow(
     @ColumnInfo(name = "package_id") val packageID: String,
+    @ColumnInfo(name = "uid") val uid: Int,
     @ColumnInfo(name = "internet_access") val internetAccess: Boolean,
     @ColumnInfo(name = "cellular_access") val cellularAccess: Boolean
 )
