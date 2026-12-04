@@ -133,7 +133,7 @@
     <string name="home_apps_load_failed">Could not load the app list</string>
     <string name="home_apps_none_shown">No apps to show. System apps and apps without network permission are hidden unless the app list settings show them</string>
     <string name="home_gms_warning">Incoming messages are received by Google Play Services and cannot be blocked by blocking this app</string>
-    <string name="home_shizuku_waiting">Start Shizuku to turn the firewall on</string>
+    <string name="home_shizuku_waiting">Start or restart Shizuku to turn the firewall on</string>
     <string name="home_shizuku_permission">Allow Athena in Shizuku. Tap to ask</string>
     <string name="home_shizuku_applying">Applying rules…</string>
     <plurals name="home_shizuku_blocked">
@@ -163,7 +163,7 @@
     <string name="home_shizuku_needs_android13">Shizuku mode needs Android 13 or newer</string>
     <string name="home_shizuku_update_shizuku">Update Shizuku to use it with Athena</string>
     <string name="home_shizuku_releasing">Removing blocks…</string>
-    <string name="home_shizuku_release_waiting">Start Shizuku to remove the blocks</string>
+    <string name="home_shizuku_release_waiting">Start or restart Shizuku to remove the blocks</string>
     <string name="home_shizuku_release_permission">Allow Athena in Shizuku to remove the blocks. Tap to ask</string>
     <string name="home_shizuku_stop_failed">Some blocks could not be removed. Tap to retry</string>
     <string name="permissions_request">Permissions Request</string>
