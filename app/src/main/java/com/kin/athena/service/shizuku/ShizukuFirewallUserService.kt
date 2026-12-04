@@ -20,8 +20,10 @@ package com.kin.athena.service.shizuku
 import android.os.Bundle
 import android.os.DeadObjectException
 import android.os.IBinder
+import android.os.Process
 import android.os.SystemClock
 import com.kin.athena.core.logging.Logger
+import java.io.File
 import java.lang.reflect.Method
 
 /**
@@ -29,6 +31,10 @@ import java.lang.reflect.Method
  * directly. The firewall work is binder calls to ConnectivityService, one AIDL call per batch.
  */
 class ShizukuFirewallUserService : IShizukuFirewallService.Stub() {
+
+    init {
+        stopStaleCopies()
+    }
 
     // One batch at a time: a stop never runs in the middle of an apply
     private val lock = Any()
@@ -81,6 +87,33 @@ class ShizukuFirewallUserService : IShizukuFirewallService.Stub() {
         } catch (e: Exception) {
             Logger.error("ShizukuFirewallUserService: executeCommand failed: ${e.message}")
             ""
+        }
+    }
+
+    /**
+     * An older copy of this service can outlive the Shizuku server that started it (a Shizuku restart, a system_server
+     * restart): no client can reach it any more. It runs as the same user with the same process name, so stop it.
+     */
+    private fun stopStaleCopies() {
+        try {
+            val me = Process.myPid()
+            val name = File("/proc/self/cmdline").readText().substringBefore('\u0000')
+            if (name.isEmpty()) return
+            File("/proc").listFiles()?.forEach { dir ->
+                val pid = dir.name.toIntOrNull() ?: return@forEach
+                if (pid == me) return@forEach
+                val other = try {
+                    File(dir, "cmdline").readText().substringBefore('\u0000')
+                } catch (e: Exception) {
+                    return@forEach
+                }
+                if (other == name) {
+                    Logger.warn("[Shizuku] stopping a stale user service pid=$pid")
+                    Process.killProcess(pid)
+                }
+            }
+        } catch (e: Exception) {
+            Logger.warn("[Shizuku] stale user services not checked: ${e.message}")
         }
     }
 
