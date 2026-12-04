@@ -172,13 +172,14 @@ class RootFirewall(
         val startedAt = SystemClock.elapsedRealtime()
         val settings = preferencesUseCases.loadSettings.execute().fold(ifSuccess = { it }, ifFailure = { return })
         val boot = bootId()
-        val unknown = settings.rootBootId.isEmpty()
-        val sameBoot = settings.rootBootId == boot
-        val on = wanted ?: (settings.useRootMode == true && settings.firewallRunning && (sameBoot || unknown))
+        // Rules applied in this boot may still be in the kernel; a version without the marker may have left some
+        val applied = settings.rootRulesInstalled && settings.rootBootId == boot
+        val unknown = settings.rootBootId.isEmpty() && settings.useRootMode == true
+        val on = wanted ?: (settings.useRootMode == true && settings.firewallRunning && (applied || unknown))
         // Nothing of Athena's can be in the kernel: no su
-        val held = (settings.rootRulesInstalled && sameBoot) || (unknown && settings.useRootMode == true) || "clear" in whys
+        val held = applied || unknown || "clear" in whys
         if (!on && !held) {
-            if (settings.rootRulesInstalled) saveInstalled(false, boot)
+            if (settings.rootRulesInstalled) saveInstalled(false, settings.rootBootId)
             stopWatching()
             if (running) tearDown()
             return publish(FirewallStatus.OFFLINE, null)
@@ -187,7 +188,6 @@ class RootFirewall(
         if (RootShell.access.value != RootAccess.GRANTED && QUIET.containsAll(whys)) return
 
         val kernel = read() ?: return failRoot(on, "start" in whys, why)
-        if (!sameBoot) saveInstalled(settings.rootRulesInstalled, boot)
         if (on) enforce(whys, settings, kernel, boot, startedAt) else remove(why, kernel, boot, startedAt)
     }
 
@@ -219,7 +219,7 @@ class RootFirewall(
         var ok6 = RootRules.matches(rules6, kernel.v6, kernel.n6)
         var attempt = 0
         // Before the first write: a crash from here on leaves a trace for the next process
-        if (!settings.rootRulesInstalled) saveInstalled(true, boot)
+        if (!settings.rootRulesInstalled || settings.rootBootId != boot) saveInstalled(true, boot)
         if ((!ok4 || !ok6) && _status.value == FirewallStatus.OFFLINE) _status.value = FirewallStatus.LOADING(0.5f)
         while ((!ok4 || !ok6) && attempt < ATTEMPTS) {
             if (attempt > 0) delay(RETRY_DELAY_MS shl attempt)
