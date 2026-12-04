@@ -131,6 +131,7 @@ import com.kin.athena.presentation.screens.settings.components.SettingType
 import com.kin.athena.presentation.screens.settings.components.SettingsBox
 import com.kin.athena.presentation.components.material.MaterialText
 import com.kin.athena.presentation.screens.home.components.ShizukuStatusLine
+import com.kin.athena.service.shizuku.ShizukuState
 import com.kin.athena.presentation.components.CircleWrapper
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
@@ -274,8 +275,8 @@ fun HomeScreen(
                 },
                 onFirewallClicked = {
                     settingsViewModel.update(settingsViewModel.settings.value.copy(dontShowHelp = true))
-                    // Shizuku mode: by what the user wants, not by the colour, which also shows Shizuku being away
-                    val isOn = if (isShizukuMode) homeViewModel.shizukuController.wanted.value else isFirewallManager.value == FirewallStatus.ONLINE
+                    // Shizuku mode: anything but OFF can hold blocks in the kernel (applying, Shizuku away, stopping)
+                    val isOn = if (isShizukuMode) isFirewallManager.value.name() != FirewallStatus.OFFLINE.name() else isFirewallManager.value == FirewallStatus.ONLINE
                     if (isOn) {
                         homeViewModel.setFirewallClicked(true)
                     } else {
@@ -768,9 +769,12 @@ private fun handleFirewallClick(homeViewModel: HomeViewModel, context: Context, 
     
     when {
         settings.useShizukuMode == true -> {
-            // Shizuku mode - start firewall instantly. On or off by what the user wants: the shield's colour also
-            // shows Shizuku being away, and a tap must still turn the firewall off then
-            if (!homeViewModel.shizukuController.wanted.value) {
+            // Shizuku mode - start firewall instantly. Only OFF starts: the other states can hold blocks in the
+            // kernel (applying, Shizuku away, stopping), and a tap must be able to turn them off
+            if (isFirewallManager.name() == FirewallStatus.OFFLINE.name()) {
+                if (homeViewModel.shizukuController.state.value == ShizukuState.NeedsPermission) {
+                    homeViewModel.shizukuController.requestPermission()
+                }
                 homeViewModel.updateFirewallStatus(FirewallStatus.ONLINE, FirewallMode.SHIZUKU)
             } else {
                 homeViewModel.updateFirewallStatus(FirewallStatus.OFFLINE, FirewallMode.SHIZUKU)
