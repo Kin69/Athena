@@ -234,6 +234,8 @@ class FirewallManager @Inject constructor(
 
     fun setFirewallMode(mode: FirewallMode) {
         Logger.debug { "[Fw] setFirewallMode ${firewallStateManager.mode} -> $mode" }
+        // Another mode takes over: the Shizuku firewall removes its blocks, which would stay under it
+        if (mode != FirewallMode.SHIZUKU && shizukuController.wanted.value) shizukuController.setWanted(false)
         updateService()
         firewallStateManager.mode = mode
     }
