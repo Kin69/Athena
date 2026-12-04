@@ -130,6 +130,7 @@ import com.kin.athena.presentation.screens.settings.components.SettingDialog
 import com.kin.athena.presentation.screens.settings.components.SettingType
 import com.kin.athena.presentation.screens.settings.components.SettingsBox
 import com.kin.athena.presentation.components.material.MaterialText
+import com.kin.athena.presentation.screens.home.components.ShizukuStatusLine
 import com.kin.athena.presentation.components.CircleWrapper
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
@@ -182,6 +183,8 @@ fun HomeScreen(
     val disableState = rememberModalBottomSheetState()
     val scope = rememberCoroutineScope()
     val isFirewallManager = homeViewModel.firewallManager.rulesLoaded.collectAsState()
+    val shizukuState = homeViewModel.shizukuController.state.collectAsState()
+    val isShizukuMode = settingsViewModel.settings.value.useShizukuMode == true
     val context = LocalContext.current
     
     // Track security icon position for onboarding
@@ -271,7 +274,9 @@ fun HomeScreen(
                 },
                 onFirewallClicked = {
                     settingsViewModel.update(settingsViewModel.settings.value.copy(dontShowHelp = true))
-                    if (isFirewallManager.value == FirewallStatus.ONLINE) {
+                    // Shizuku mode: by what the user wants, not by the colour, which also shows Shizuku being away
+                    val isOn = if (isShizukuMode) homeViewModel.shizukuController.wanted.value else isFirewallManager.value == FirewallStatus.ONLINE
+                    if (isOn) {
                         homeViewModel.setFirewallClicked(true)
                     } else {
                         handleFirewallClick(homeViewModel, context, settingsViewModel, isFirewallManager.value)
@@ -353,12 +358,24 @@ fun HomeScreen(
                 }
             }
 
-            HomeScreenContent(settingsViewModel, homeViewModel, context, onApplicationClicked)
+            if (isShizukuMode) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    ShizukuStatusLine(
+                        state = shizukuState.value,
+                        onRetry = { homeViewModel.shizukuController.requestReconcile("retry") },
+                        onRequestPermission = { homeViewModel.shizukuController.requestPermission() }
+                    )
+                    Box(modifier = Modifier.weight(1f)) {
+                        HomeScreenContent(settingsViewModel, homeViewModel, context, onApplicationClicked)
+                    }
+                }
+            } else {
+                HomeScreenContent(settingsViewModel, homeViewModel, context, onApplicationClicked)
+            }
         }
     )
 
     // Progress dialog overlay - appears on top of everything (but not in Shizuku mode)
-    val isShizukuMode = settingsViewModel.settings.value.useShizukuMode == true
     if (isFirewallManager.value.name() == FirewallStatus.LOADING().name() && !isShizukuMode) {
         MaterialYouProgressDialog(
             progress = isFirewallManager.value.getRulesLoaded(),
@@ -749,8 +766,9 @@ private fun handleFirewallClick(homeViewModel: HomeViewModel, context: Context, 
     
     when {
         settings.useShizukuMode == true -> {
-            // Shizuku mode - start firewall instantly
-            if (isEnabling) {
+            // Shizuku mode - start firewall instantly. On or off by what the user wants: the shield's colour also
+            // shows Shizuku being away, and a tap must still turn the firewall off then
+            if (!homeViewModel.shizukuController.wanted.value) {
                 homeViewModel.updateFirewallStatus(FirewallStatus.ONLINE, FirewallMode.SHIZUKU)
             } else {
                 homeViewModel.updateFirewallStatus(FirewallStatus.OFFLINE, FirewallMode.SHIZUKU)

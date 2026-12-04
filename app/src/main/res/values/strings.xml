@@ -131,6 +131,38 @@
     <string name="home_apps_load_failed">Could not load the app list</string>
     <string name="home_apps_none_shown">No apps to show. System apps and apps without network permission are hidden unless the app list settings show them</string>
     <string name="home_gms_warning">Incoming messages are received by Google Play Services and cannot be blocked by blocking this app</string>
+    <string name="home_shizuku_waiting">Start Shizuku to turn the firewall on</string>
+    <string name="home_shizuku_permission">Allow Athena in Shizuku. Tap to ask</string>
+    <string name="home_shizuku_applying">Applying rules…</string>
+    <plurals name="home_shizuku_blocked">
+        <item quantity="one">%d app blocked on Wi-Fi and mobile data</item>
+        <item quantity="other">%d apps blocked on Wi-Fi and mobile data</item>
+    </plurals>
+    <plurals name="home_shizuku_blocked_unverified">
+        <item quantity="one">%d app blocked on Wi-Fi and mobile data (this Android can\'t confirm it)</item>
+        <item quantity="other">%d apps blocked on Wi-Fi and mobile data (this Android can\'t confirm it)</item>
+    </plurals>
+    <plurals name="home_shizuku_not_blockable">
+        <item quantity="one">%d app can\'t be blocked in Shizuku mode (system apps and Shizuku itself).</item>
+        <item quantity="other">%d apps can\'t be blocked in Shizuku mode (system apps and Shizuku itself).</item>
+    </plurals>
+    <plurals name="home_shizuku_partial">
+        <item quantity="one">%d app could not be blocked. Tap to retry</item>
+        <item quantity="other">%d apps could not be blocked. Tap to retry</item>
+    </plurals>
+    <string name="home_shizuku_frozen">Shizuku stopped. The blocks stay on until the phone restarts, and changes wait until Shizuku runs again</string>
+    <string name="home_shizuku_failed_timeout">Shizuku did not start Athena\'s service. Tap to retry</string>
+    <string name="home_shizuku_failed_stopped">Athena\'s Shizuku service stopped. Tap to retry</string>
+    <string name="home_shizuku_failed_permission">Shizuku is not allowed to change the firewall. Tap to retry</string>
+    <string name="home_shizuku_failed_api">This Android version can\'t block apps through Shizuku</string>
+    <string name="home_shizuku_failed_chain">Android\'s firewall did not turn on. Tap to retry</string>
+    <string name="home_shizuku_failed">Could not apply the rules. Tap to retry</string>
+    <string name="home_shizuku_needs_android13">Shizuku mode needs Android 13 or newer</string>
+    <string name="home_shizuku_update_shizuku">Update Shizuku to use it with Athena</string>
+    <string name="home_shizuku_releasing">Removing blocks…</string>
+    <string name="home_shizuku_release_waiting">Start Shizuku to remove the blocks</string>
+    <string name="home_shizuku_release_permission">Allow Athena in Shizuku to remove the blocks. Tap to ask</string>
+    <string name="home_shizuku_stop_failed">Some blocks could not be removed. Tap to retry</string>
     <string name="permissions_request">Permissions Request</string>
     <string name="permissions_request_desc">Grant required permissions</string>
     <string name="permissions_root">Root Permission</string>

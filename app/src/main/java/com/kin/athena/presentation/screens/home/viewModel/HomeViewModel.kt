@@ -44,6 +44,7 @@ import com.kin.athena.service.utils.receiver.AppChangeCallback
 import com.kin.athena.service.utils.receiver.AppChangeReceiver
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
 import com.kin.athena.service.firewall.utils.FirewallStatus
+import com.kin.athena.service.shizuku.ShizukuFirewallController
 import com.kin.athena.service.utils.manager.FirewallManager
 import com.kin.athena.service.utils.manager.FirewallMode
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -61,7 +62,8 @@ class HomeViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val applicationUseCases: ApplicationUseCases,
     private val packageScanner: PackageScanner,
-    val firewallManager: FirewallManager
+    val firewallManager: FirewallManager,
+    val shizukuController: ShizukuFirewallController
 ) : ViewModel() {
     
     // Professional state management
