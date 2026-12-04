@@ -97,7 +97,8 @@ fun BehaviorScreen(
         // Protection Method section - underneath  
         settingsContainer {
             val firewallStatus by behaviorViewModel.firewallManager.rulesLoaded.collectAsState()
-            val isFirewallOnline = firewallStatus.name() == FirewallStatus.ONLINE.name()
+            // Applying or stopping can still hold rules: modes switch only when off
+            val isFirewallOnline = firewallStatus.name() != FirewallStatus.OFFLINE.name()
 
             SettingsBox(
                 title = stringResource(id = R.string.behavior_use_root),
