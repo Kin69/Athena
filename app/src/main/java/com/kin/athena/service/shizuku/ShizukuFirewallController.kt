@@ -109,8 +109,11 @@ interface FirewallBackend {
 /** [dead]: the user service process is gone */
 class ShizukuBackendException(message: String, val dead: Boolean) : Exception(message)
 
-/** What the controller keeps in Settings */
-data class StoredShizukuState(val wanted: Boolean, val owned: Set<Int>?, val chainFoundOff: Boolean)
+/**
+ * What the controller keeps in Settings. [owned] is null until the first apply; [updated]: Athena was updated at least
+ * once, so an earlier version may have left deny bits that the first apply removes.
+ */
+data class StoredShizukuState(val wanted: Boolean, val owned: Set<Int>?, val chainFoundOff: Boolean, val updated: Boolean = true)
 
 /** The app list, Android's packages and the Settings the controller reads and writes. */
 interface ShizukuRuleStore {
@@ -371,7 +374,8 @@ class ShizukuFirewallController(
             return
         }
         val owned = stored.owned.orEmpty()
-        val seed = stored.owned == null
+        // A fresh install has nothing of its own on the chain: another app's deny on an allowed app stays
+        val seed = stored.owned == null && stored.updated
         val release = plan.releaseFor(owned, seed)
 
         if (why == REASON_PERIODIC && release.isEmpty()) {

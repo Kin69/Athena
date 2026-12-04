@@ -73,6 +73,17 @@ class AppShizukuRuleStore(
     private fun Settings.toShizukuState() = StoredShizukuState(
         wanted = useShizukuMode == true && firewallRunning,
         owned = shizukuOwnedAppIds?.split(",")?.mapNotNull { it.trim().toIntOrNull() }?.toSet(),
-        chainFoundOff = shizukuChainFoundOff
+        chainFoundOff = shizukuChainFoundOff,
+        updated = updated
     )
+
+    // Installed over an earlier version at least once
+    private val updated: Boolean by lazy {
+        try {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            info.lastUpdateTime != info.firstInstallTime
+        } catch (e: Exception) {
+            true
+        }
+    }
 }

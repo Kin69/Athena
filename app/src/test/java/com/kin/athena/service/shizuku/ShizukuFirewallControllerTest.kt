@@ -379,6 +379,19 @@ class ShizukuFirewallControllerTest {
     }
 
     @Test
+    fun `a fresh install keeps another app's deny on an allowed app`() = runTest {
+        rules("pb")
+        store.state = store.state.copy(updated = false)
+        chain.denied += 10100
+        val c = controller()
+        c.attach()
+        c.setWanted(true)
+        advanceUntilIdle()
+        assertEquals(setOf(10100, 10101), chain.denied.toSet())
+        assertEquals(setOf(10101), store.state.owned)
+    }
+
+    @Test
     fun `the periodic check writes nothing while the kernel matches`() = runTest {
         rules("pb")
         val c = controller()
