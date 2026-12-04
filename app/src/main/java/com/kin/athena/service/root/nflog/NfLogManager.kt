@@ -19,12 +19,11 @@ package com.kin.athena.service.root.nflog
 
 import android.content.Context
 import com.kin.athena.core.logging.Logger
-import com.kin.athena.core.utils.Shell
+import com.kin.athena.core.utils.RootShell
+import com.kin.athena.core.utils.constants.AppConstants
 import com.kin.athena.core.utils.extensions.resolveIpToHostname
-import com.kin.athena.core.utils.registerShell
 import com.kin.athena.domain.model.Application
 import com.kin.athena.domain.model.Log
-import com.kin.athena.domain.model.Settings
 import com.kin.athena.domain.usecase.log.LogUseCases
 import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
 import com.kin.athena.service.firewall.model.FirewallResult
@@ -33,127 +32,100 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.File
+import java.io.IOException
 import javax.inject.Inject
+import javax.inject.Singleton
 
+@Singleton
 class NflogManager @Inject constructor(
-    @ApplicationContext context: Context,
+    @ApplicationContext private val context: Context,
     private val preferencesUseCases: PreferencesUseCases,
     private val logUseCases: LogUseCases
 ) {
-    var PID = 0
-    val nflogPath = context.applicationInfo.nativeLibraryDir + "/libnflog.so"
+    private val nflogPath = context.applicationInfo.nativeLibraryDir + "/libnflog.so"
+    private val pidFile = File(context.filesDir, "nflog.pid").absolutePath
+    private val lock = Mutex()
+    private var process: Process? = null
+    private var wanted = false
+    private var attempts = 0
 
     suspend fun start(packages: List<Application>, bypassSettings: Boolean = false) {
         preferencesUseCases.loadSettings.execute().fold(
             ifSuccess = { settings ->
                 Logger.debug { "[Root] NFLOG start: logs=${settings.logs} bypassSettings=$bypassSettings apps=${packages.size}" }
                 if (settings.logs || bypassSettings) {
-                    startLog(settings, packages)
+                    lock.withLock {
+                        wanted = true
+                        attempts = 0
+                        launchLog(packages, settings.PID)
+                    }
                 }
             }
         )
     }
 
-    suspend fun startLog(settings: Settings, packages: List<Application>) {
-        val shell = Shell.registerShell("su")
-
-        shell.addOnStderrLineListener(object : Shell.OnLineListener {
-            override fun onLine(line: String) {
-                Logger.error("stderr: $line")
-            }
-        })
-
-        shell.addOnStdoutLineListener(object : Shell.OnLineListener {
-            override fun onLine(line: String) {
-                when {
-                    line.startsWith("ERR Failed to register hook function") -> {
-                        Logger.error("Trying to kill nflog service")
-                        killService(settings.PID)
-                        CoroutineScope(Dispatchers.IO).launch {
-                            delay(1000)
-                            startLog(settings, packages)
-                        }
-                    }
-                    line.startsWith("Process ID") -> {
-                        val pid = extractPidFromOutput(line)
-                        pid?.let {
-                            PID = pid
-                            CoroutineScope(Dispatchers.IO).launch {
-                                preferencesUseCases.updateSettings.execute { it.copy(PID = pid) }
-                            }
-                        }
-                    }
-                    line.startsWith("PKT") -> {
-                        extractPacketInfo(line, packages)
-                    }
-                    else -> {
-                        Logger.error(line)
-                    }
-                }
-            }
-        })
-
-        shell.run("$nflogPath -group 58")
+    // nflog runs in its own su process, so it never holds the root shell
+    private suspend fun launchLog(packages: List<Application>, oldPid: Int = 0) {
+        if (process?.let { isRunning(it) } == true) return
+        killOwn(oldPid)
+        val nflog = try {
+            ProcessBuilder("su", "-c", "exec $nflogPath -group $GROUP -pidfile $pidFile").redirectErrorStream(true).start()
+        } catch (e: IOException) {
+            Logger.error("Failed to start nflog: ${e.message}")
+            return
+        }
+        process = nflog
+        CoroutineScope(Dispatchers.IO).launch { read(nflog, packages) }
     }
 
-    fun killService(pid: Int) {
-        var uids: MutableList<Int>
-        var commands = mutableListOf<String>()
-        uids = getUids()
-        if (pid != 0) {
-            uids.add(pid)
-        }
-
-        Logger.error("Killing uids: $uids")
-
-        for (uid in uids) {
-            commands.add("toolbox kill -9 $uid || true")
-            commands.add("toybox kill -9 $uid || true")
-            commands.add("kill -9 $uid || true")
-        }
-
-
-        val shell = Shell.registerShell("su")
-
-        commands.forEach { commnad ->
-            shell.run(commnad)
-        }
-    }
-
-    fun getUids(): MutableList<Int> {
-        val shell = Shell("su")
-        val uids = mutableListOf<Int>()
-
-        shell.addOnStdoutLineListener(object : Shell.OnLineListener {
-           override fun onLine(line: String) {
-                val uid = line.split(" ").filter { it.isNotEmpty() }.getOrNull(1)?.toIntOrNull()
-                if (uid != null && uid !in uids) {
-                    uids.add(uid)
-                }
+    private suspend fun read(nflog: Process, packages: List<Application>) {
+        try {
+            nflog.inputStream.bufferedReader().forEachLine { line ->
+                if (line.startsWith("PKT")) extractPacketInfo(line, packages) else Logger.debug { "[Root] nflog: $line" }
             }
-        })
-
-        shell.run("lsof | grep nflog")
-
-        return uids
+        } catch (ignored: IOException) {
+        }
+        val retry = lock.withLock {
+            if (process !== nflog) return
+            process = null
+            wanted && attempts++ < MAX_ATTEMPTS
+        }
+        // Group 58 can still be held by an nflog of an earlier run: a few tries, then logs stay off
+        if (!retry) {
+            Logger.warn("NflogManager: nflog ended, connection logs are off")
+            return
+        }
+        delay(1000L * attempts)
+        lock.withLock { if (wanted && process == null) launchLog(packages) }
     }
-
-
 
     suspend fun stop() {
-        Logger.debug { "[Root] NFLOG stop pid=$PID" }
-        killService(PID)
+        lock.withLock {
+            Logger.debug { "[Root] NFLOG stop running=${process != null}" }
+            wanted = false
+            process?.destroy()
+            process = null
+            killOwn()
+        }
     }
 
-    fun extractPidFromOutput(outputLine: String): Int? {
-        return try {
-            val regex = "Process ID \\(PID\\): (\\d+)".toRegex()
-            val matchResult = regex.find(outputLine)
-
-            matchResult?.groups?.get(1)?.value?.toIntOrNull()
-        } catch (e: Exception) {
-            null
+    // Only our own binary: a pid from an earlier boot can be any process by now
+    private suspend fun killOwn(oldPid: Int = 0) {
+        val own = "case \"\$(tr '\\000' ' ' 2>/dev/null < /proc/\$p/cmdline)\" in *${context.packageName}*/libnflog.so*) kill \$p;; esac"
+        RootShell.run("p=\$(cat $pidFile 2>/dev/null); [ -n \"\$p\" ] && { $own; }; rm -f $pidFile")
+        if (oldPid != 0) {
+            RootShell.run("p=$oldPid; $own")
+            preferencesUseCases.updateSettings.execute { it.copy(PID = 0) }
         }
+    }
+
+    private fun isRunning(process: Process) = try {
+        process.exitValue(); false
+    } catch (e: IllegalThreadStateException) {
+        true
     }
 
     fun extractPacketInfo(outputLine: String, packages: List<Application>) {
@@ -195,5 +167,10 @@ class NflogManager @Inject constructor(
         CoroutineScope(Dispatchers.IO).launch {
             logUseCases.addLog.execute(log)
         }
+    }
+
+    private companion object {
+        const val GROUP = AppConstants.NetworkConstants.NFLOG_GROUP_ID
+        const val MAX_ATTEMPTS = 3
     }
 }

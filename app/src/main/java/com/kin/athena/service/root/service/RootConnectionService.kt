@@ -370,7 +370,8 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
 
     suspend fun rootAppRules(allPackages: List<Application>, ips: List<Ip>) = withContext(Dispatchers.IO) {
         setupEasyAppsChain(allPackages, ips)
-        launch { networkLogger.start(allPackages) }
+        // Starts the reader and returns: it must not hold up the hosts step
+        networkLogger.start(allPackages)
     }
 
     suspend fun flushAppRules() = withContext(Dispatchers.IO) {
