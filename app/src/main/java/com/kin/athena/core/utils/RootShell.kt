@@ -71,12 +71,20 @@ object RootShell {
         lock.withLock { drop() }
     }
 
-    // A Magisk prompt can stay up to 60 s; a denial makes su exit at once
+    // The global mount namespace, so a mount (the hosts file) is seen by netd and every app.
+    // A su without --mount-master gets one more try without it
     private fun open(): Shell? {
         shell?.takeIf { it.isAlive() }?.let { return it }
         drop()
+        open("su --mount-master")?.let { return it }
+        if (_access.value != RootAccess.DENIED) return null
+        return open("su")
+    }
+
+    // A Magisk prompt can stay up to 60 s; a denial makes su exit at once
+    private fun open(command: String): Shell? {
         val su = try {
-            Shell("su")
+            Shell(command)
         } catch (e: Shell.NotFoundException) {
             Logger.warn("RootShell: su not found: ${e.cause?.message}")
             _access.value = RootAccess.MISSING
@@ -91,7 +99,7 @@ object RootShell {
             result.exitCode == Shell.Command.Status.TIMEOUT -> RootAccess.TIMEOUT
             else -> RootAccess.DENIED
         }
-        Logger.info("RootShell: root ${_access.value}")
+        Logger.info("RootShell: $command: root ${_access.value}")
         if (_access.value != RootAccess.GRANTED) {
             su.kill()
             return null
