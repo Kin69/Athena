@@ -24,8 +24,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.data.cache.DomainCacheService
+import com.kin.athena.domain.model.HostsStatus
 import com.kin.athena.presentation.screens.settings.subSettings.dns.components.DownloadState
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.RuleDatabase
+import com.kin.athena.presentation.screens.settings.subSettings.dns.root.HostsManager
 import com.kin.athena.service.utils.manager.FirewallManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -43,8 +45,12 @@ class BlockListViewModel @Inject constructor(
     val ruleDatabase: RuleDatabase,
     val firewallManager: FirewallManager,
     private val domainCacheService: DomainCacheService,
+    hostsManager: HostsManager,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
+    // Root mode's hosts file
+    val hostsStatus: StateFlow<HostsStatus> = hostsManager.status
+    
     private val _downloadState = MutableStateFlow<DownloadState?>(null)
     val downloadState: StateFlow<DownloadState?> = _downloadState
     

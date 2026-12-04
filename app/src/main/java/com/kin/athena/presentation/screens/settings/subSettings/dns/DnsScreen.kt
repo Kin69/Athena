@@ -69,6 +69,7 @@ import com.kin.athena.presentation.screens.settings.subSettings.dns.components.D
 import com.kin.athena.presentation.screens.settings.subSettings.dns.components.DownloadState
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.HostState
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.RuleDatabaseUpdateWorker
+import com.kin.athena.domain.model.HostsStatus
 import com.kin.athena.presentation.screens.settings.subSettings.dns.viewModel.BlockListViewModel
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
 import com.kin.athena.service.vpn.network.util.NetworkConstants
@@ -87,6 +88,8 @@ fun DnsScreen(
     val doneNames = RuleDatabaseUpdateWorker.doneNames.collectAsState(initial = emptyList())
     val blockList = blockListViewModel.ruleDatabase.blockedCount.collectAsState()
     val context = LocalContext.current
+    val hostsStatus by blockListViewModel.hostsStatus.collectAsState()
+    val isRootMode = settings.settings.value.useRootMode == true
     val isDomainsLoading by blockListViewModel.isLoading.collectAsState()
     val isDomainsInitialized by blockListViewModel.isInitialized.collectAsState()
     val showDownloadDialog by blockListViewModel.showDownloadDialog.collectAsState()
@@ -296,10 +299,12 @@ fun DnsScreen(
         onBackNavClicked = { navController.navigateUp() }
     ) {
         settingsContainer {
+            // Root mode uses the network's DNS: the server picker is for VPN mode
             SettingsBox(
                 title = stringResource(R.string.dns_set_custom),
-                description = stringResource(R.string.dns_set_custom_desc),
+                description = stringResource(if (isRootMode) R.string.dns_root_server_desc else R.string.dns_set_custom_desc),
                 icon = IconType.VectorIcon(Icons.Rounded.Dns),
+                isUsable = !isRootMode,
                 actionType = SettingType.CUSTOM,
                 customAction = { onExit ->
                     OnDNSClicked(settings, onExit)
@@ -540,7 +545,11 @@ fun DnsScreen(
                 title = stringResource(id = R.string.dns_blocked_domains),
                 description = run {
                     val currentCount = blockList.value
+                    val status = hostsStatus
                     when {
+                        isRootMode && status is HostsStatus.Applied ->
+                            stringResource(R.string.dns_root_hosts_count, java.text.DecimalFormat("#,###").format(status.names))
+                        isRootMode && status is HostsStatus.Failed -> stringResource(R.string.dns_root_hosts_failed, status.reason)
                         currentCount > 0 -> {
                             val formatter = java.text.DecimalFormat("#,###")
                             "${formatter.format(currentCount)} domains blocked"

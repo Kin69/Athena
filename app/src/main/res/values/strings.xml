@@ -246,6 +246,9 @@
     <string name="colors_language">Language</string>
     <string name="colors_system_language">System Language</string>
     <string name="dns_set_custom_desc">Configure custom DNS server</string>
+    <string name="dns_root_server_desc">Root mode uses your network\'s DNS. Set another server with Android\'s Private DNS</string>
+    <string name="dns_root_hosts_count">%1$s domains in the hosts file. Wildcard and regex rules work in VPN mode only</string>
+    <string name="dns_root_hosts_failed">Root ad blocking not available: %1$s</string>
     <string name="dns_malware_protection_desc">Block malware domains</string>
     <string name="dns_ad_protection">Ad Protection</string>
     <string name="dns_ad_blocker_desc">Block advertising domains</string>
