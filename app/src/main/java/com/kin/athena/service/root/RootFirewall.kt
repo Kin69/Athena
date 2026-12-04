@@ -93,7 +93,6 @@ class RootFirewall(
 
     // Set by start and stop in this process; until then Settings decide
     private var wanted: Boolean? = null
-    private var started = false
     private var running = false
     private var logging = false
     private var alwaysOn = false
@@ -102,7 +101,6 @@ class RootFirewall(
 
     fun start() {
         wanted = true
-        started = true
         request("start", 0)
     }
 
@@ -220,11 +218,9 @@ class RootFirewall(
         var ok4 = RootRules.matches(rules4, kernel.v4, kernel.n4)
         var ok6 = RootRules.matches(rules6, kernel.v6, kernel.n6)
         var attempt = 0
-        if (!ok4 || !ok6) {
-            // Before the first write: a crash from here on leaves a trace for the next process
-            if (!settings.rootRulesInstalled) saveInstalled(true, boot)
-            if (_status.value == FirewallStatus.OFFLINE) _status.value = FirewallStatus.LOADING(0.5f)
-        }
+        // Before the first write: a crash from here on leaves a trace for the next process
+        if (!settings.rootRulesInstalled) saveInstalled(true, boot)
+        if ((!ok4 || !ok6) && _status.value == FirewallStatus.OFFLINE) _status.value = FirewallStatus.LOADING(0.5f)
         while ((!ok4 || !ok6) && attempt < ATTEMPTS) {
             if (attempt > 0) delay(RETRY_DELAY_MS shl attempt)
             attempt++
@@ -235,8 +231,8 @@ class RootFirewall(
             ok6 = RootRules.matches(rules6, kernel.v6, kernel.n6)
         }
         watch()
-        if (started) {
-            started = false
+        // With Athena as the Always-on VPN and its lockdown on, Android cuts every app while the VPN is off
+        if (whys.any { it in ASK_ALWAYS_ON }) {
             alwaysOn = RootShell.run("settings get secure always_on_vpn_app").stdout().trim() == context.packageName
         }
         val on = RootRules.hasRules(kernel.v4)
@@ -449,6 +445,7 @@ class RootFirewall(
         const val RETRY_DELAY_MS = 250L
         const val ATTEMPTS = 3
         const val RESTORE_TIMEOUT_S = 60L
+        val ASK_ALWAYS_ON = setOf("start", "attach", "check", "retry")
         val QUIET = setOf("rules", "ips", "network", "profile", "check", "settings", "logs")
     }
 }
