@@ -23,10 +23,13 @@ import androidx.lifecycle.viewModelScope
 import com.kin.athena.R
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.domain.model.CustomDomain
+import com.kin.athena.di.firewall.RulesModule
 import com.kin.athena.domain.repository.CustomDomainRepository
+import com.kin.athena.service.utils.manager.FirewallManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,7 +41,9 @@ import javax.inject.Inject
 @HiltViewModel
 class DomainManagementViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val customDomainRepository: CustomDomainRepository
+    private val customDomainRepository: CustomDomainRepository,
+    private val firewallManager: FirewallManager,
+    @RulesModule.ApplicationScope private val externalScope: CoroutineScope
 ) : ViewModel() {
 
     private val _allowlistDomains = MutableStateFlow<List<CustomDomain>>(emptyList())
@@ -147,6 +152,7 @@ class DomainManagementViewModel @Inject constructor(
                 )
 
                 customDomainRepository.insertDomain(customDomain)
+                updateHosts()
                 loadCounts() // Update counts after adding
                 _errorMessage.value = null
                 Logger.debug { "[UI] Added custom domain $domain to ${if (isAllowlist) "allowlist" else "blocklist"}" }
@@ -164,6 +170,7 @@ class DomainManagementViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 customDomainRepository.deleteDomain(domain)
+                updateHosts()
                 loadCounts() // Update counts after removing
                 Logger.info("Removed domain: ${domain.domain} from ${if (domain.isAllowlist) "allowlist" else "blocklist"}")
                 
@@ -178,6 +185,7 @@ class DomainManagementViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 customDomainRepository.updateDomainEnabled(domain.id, !domain.isEnabled)
+                updateHosts()
                 Logger.debug { "[UI] Custom domain ${domain.domain} id=${domain.id} enabled=${domain.isEnabled}->${!domain.isEnabled}" }
                 Logger.info("Toggled domain enabled state: ${domain.domain}")
                 
@@ -186,6 +194,11 @@ class DomainManagementViewModel @Inject constructor(
                 _errorMessage.value = "Failed to update domain: ${e.message}"
             }
         }
+    }
+
+    // Root mode writes these lists into its hosts file. Not tied to this screen, so leaving it doesn't stop the write
+    private fun updateHosts() {
+        externalScope.launch { firewallManager.updateDomains() }
     }
 
     fun clearError() {
@@ -254,6 +267,7 @@ class DomainManagementViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 customDomainRepository.deleteAllDomainsByType(isAllowlist)
+                updateHosts()
                 loadCounts()
                 Logger.info("Deleted all ${if (isAllowlist) "allowlist" else "blocklist"} domains")
                 
