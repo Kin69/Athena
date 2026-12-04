@@ -94,9 +94,10 @@ object RootRules {
         // Neighbour discovery and MLD
         if (v6) listOf(133, 135, 136, 143).forEach { lines += "-A $MAIN -p ipv6-icmp -m icmp6 --icmpv6-type $it -j RETURN" }
         if (input.blockPort80) lines += "-A $MAIN -p tcp -m tcp --dport 80 -j $REJECT"
-        input.interfaces.forEach { (name, column) -> lines += "-A $MAIN -o $name -j ${target(column)}" }
-        PREFIXES.forEach { (name, column) -> lines += "-A $MAIN -o $name -j ${target(column)}" }
-        lines += "-A $MAIN -j $BOTH"
+        // A goto: the interface's column decides alone, the rules below are not reached after it
+        input.interfaces.forEach { (name, column) -> lines += "-A $MAIN -o $name ${target(column)}" }
+        PREFIXES.forEach { (name, column) -> lines += "-A $MAIN -o $name ${target(column)}" }
+        lines += "-A $MAIN -g $BOTH"
         lines += "-A $BOTH -j $WIFI"
         lines += "-A $BOTH -j $DATA"
         input.ips.filter { isV6(it) == v6 }.forEach { lines += "-A $IPS -d ${if ('/' in it) it else it + if (v6) "/128" else "/32"} -j $REJECT" }
@@ -107,10 +108,10 @@ object RootRules {
     }
 
     private fun target(column: Column) = when (column) {
-        Column.WIFI -> WIFI
-        Column.DATA -> DATA
-        Column.BOTH -> BOTH
-        Column.EXEMPT -> "RETURN"
+        Column.WIFI -> "-g $WIFI"
+        Column.DATA -> "-g $DATA"
+        Column.BOTH -> "-g $BOTH"
+        Column.EXEMPT -> "-j RETURN"
     }
 
     // The chains are flushed and filled again in one table replace: no gap, and the same result every time
@@ -180,6 +181,6 @@ object RootRules {
             else -> p
         }
         return listOf(tokens.getOrNull(1), after("-o"), after("--uid-owner"), proto, after("--dport"), after("--icmpv6-type"),
-            "-d" in tokens, after("-j")).joinToString("|")
+            "-d" in tokens, after("-j") ?: "g:" + after("-g")).joinToString("|")
     }
 }
