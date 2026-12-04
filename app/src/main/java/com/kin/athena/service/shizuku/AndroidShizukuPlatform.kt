@@ -61,7 +61,10 @@ class AndroidShizukuPlatform(
         try {
             val workManager = WorkManager.getInstance(context)
             if (active) {
-                val request = PeriodicWorkRequestBuilder<ShizukuCheckWorker>(CHECK_INTERVAL_MINUTES, TimeUnit.MINUTES).build()
+                // The start applies and reads back by itself: the first check is one interval later
+                val request = PeriodicWorkRequestBuilder<ShizukuCheckWorker>(CHECK_INTERVAL_MINUTES, TimeUnit.MINUTES)
+                    .setInitialDelay(CHECK_INTERVAL_MINUTES, TimeUnit.MINUTES)
+                    .build()
                 workManager.enqueueUniquePeriodicWork(CHECK_WORK, ExistingPeriodicWorkPolicy.KEEP, request)
             } else {
                 workManager.cancelUniqueWork(CHECK_WORK)
