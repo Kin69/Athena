@@ -18,6 +18,7 @@
 package com.kin.athena.di.firewall
 
 import android.content.Context
+import android.os.Build
 import com.kin.athena.data.service.ConnectionStateManager
 import com.kin.athena.data.service.NetworkManager
 import com.kin.athena.domain.usecase.application.ApplicationUseCases
@@ -25,7 +26,11 @@ import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
 import com.kin.athena.service.firewall.handler.RuleHandler
 import com.kin.athena.service.root.nflog.NflogManager
 import com.kin.athena.service.root.service.RootConnectionService
+import com.kin.athena.service.shizuku.AndroidShizukuPlatform
+import com.kin.athena.service.shizuku.AppShizukuRuleStore
+import com.kin.athena.service.shizuku.ShizukuClient
 import com.kin.athena.service.shizuku.ShizukuConnectionService
+import com.kin.athena.service.shizuku.ShizukuFirewallController
 import com.kin.athena.service.utils.manager.FirewallManager
 import com.kin.athena.service.utils.manager.FirewallStateManager
 import com.kin.athena.service.vpn.service.VpnConnectionClient
@@ -36,6 +41,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import javax.inject.Singleton
 
 
@@ -82,12 +88,34 @@ object FirewallModule {
 
     @Provides
     @Singleton
+    fun provideShizukuFirewallController(
+        @ApplicationContext context: Context,
+        applicationUseCases: ApplicationUseCases,
+        preferencesUseCases: PreferencesUseCases,
+        @RulesModule.ApplicationScope scope: CoroutineScope
+    ): ShizukuFirewallController {
+        val platform = AndroidShizukuPlatform(context, applicationUseCases, preferencesUseCases, scope)
+        val controller = ShizukuFirewallController(
+            link = ShizukuClient(context),
+            store = AppShizukuRuleStore(context, applicationUseCases, preferencesUseCases),
+            platform = platform,
+            scope = scope,
+            io = Dispatchers.IO,
+            sdkInt = Build.VERSION.SDK_INT
+        )
+        platform.onPackageChanged = { controller.requestReconcile("package-$it") }
+        return controller
+    }
+
+    @Provides
+    @Singleton
     fun provideShizukuService(
         applicationUseCases: ApplicationUseCases,
         preferencesUseCases: PreferencesUseCases,
         @ApplicationContext context: Context,
         networkFilterUseCases: com.kin.athena.domain.usecase.networkFilter.NetworkFilterUseCases,
-        logUseCases: com.kin.athena.domain.usecase.log.LogUseCases
+        logUseCases: com.kin.athena.domain.usecase.log.LogUseCases,
+        shizukuController: ShizukuFirewallController
     ): ShizukuConnectionService {
         return ShizukuConnectionService().apply {
             this.applicationUseCases = applicationUseCases
@@ -95,6 +123,7 @@ object FirewallModule {
             this.appContext = context
             this.networkFilterUseCases = networkFilterUseCases
             this.logUseCases = logUseCases
+            this.shizukuController = shizukuController
         }
     }
 
@@ -107,10 +136,11 @@ object FirewallModule {
         rootService: RootConnectionService,
         vpnService: VpnConnectionServer,
         shizukuService: ShizukuConnectionService,
+        shizukuController: ShizukuFirewallController,
         preferencesUseCases: PreferencesUseCases,
         @RulesModule.ApplicationScope externalScope: CoroutineScope
     ): FirewallManager {
-        val firewallManager = FirewallManager(firewallStateManager, context, rootService, vpnService, shizukuService, preferencesUseCases, externalScope)
+        val firewallManager = FirewallManager(firewallStateManager, context, rootService, vpnService, shizukuService, shizukuController, preferencesUseCases, externalScope)
         shizukuService.firewallManager = firewallManager
         return firewallManager
     }

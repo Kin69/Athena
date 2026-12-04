@@ -17,188 +17,192 @@
 
 package com.kin.athena.service.shizuku
 
+import android.os.Bundle
+import android.os.DeadObjectException
+import android.os.IBinder
+import android.os.SystemClock
 import com.kin.athena.core.logging.Logger
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.lang.reflect.Method
 
+/**
+ * Runs in its own process that Shizuku starts as the shell user (or root), where hidden framework APIs can be called
+ * directly. The firewall work is binder calls to ConnectivityService, one AIDL call per batch.
+ */
 class ShizukuFirewallUserService : IShizukuFirewallService.Stub() {
+
+    // One batch at a time: a stop never runs in the middle of an apply
+    private val lock = Any()
+
+    private val chain = ChainSync(
+        connect = { ConnectivityChain.connect() },
+        users = { UserIds.get() },
+        dump = { run(listOf("dumpsys", "connectivity", "trafficcontroller"))?.takeIf { it.second == 0 }?.first },
+        isDeadObject = { it is DeadObjectException || it.cause is DeadObjectException }
+    )
 
     override fun destroy() {
         Logger.info("ShizukuFirewallUserService: destroy() called")
         System.exit(0)
     }
 
-    override fun enableFirewallChain(): Boolean {
-        Logger.info("ShizukuFirewallUserService: enableFirewallChain() called")
-        
-        return try {
-            val command = "cmd connectivity set-chain3-enabled true"
-            Logger.debug("Executing command: $command")
-            val result = executeCommand(command)
-            Logger.debug("Command result: $result")
-            
-            val success = !result.contains("error") && !result.contains("failed") && !result.contains("Unknown command")
-            Logger.info("ShizukuFirewallUserService: enableFirewallChain() result: $success")
-            success
-        } catch (e: Exception) {
-            Logger.error("ShizukuFirewallUserService: enableFirewallChain() failed: ${e.message}")
-            false
+    override fun sync(denyAppIds: IntArray, releaseAppIds: IntArray, enableChain: Boolean): Bundle = synchronized(lock) {
+        val result = chain.sync(denyAppIds, releaseAppIds, enableChain)
+        Bundle().apply {
+            putIntArray(KEY_USERS, result.users)
+            putInt(KEY_CHAIN_BEFORE, result.chainBefore)
+            putIntArray(KEY_FAILED_UIDS, result.failed.keys.toIntArray())
+            putStringArray(KEY_FAILED_WHY, result.failed.values.toTypedArray())
+            putString(KEY_CHAIN_ERROR, result.chainError)
+            putString(KEY_ERROR, result.error)
         }
     }
 
-    override fun disableFirewallChain(): Boolean {
-        Logger.info("ShizukuFirewallUserService: disableFirewallChain() called")
-        
-        return try {
-            // First disable the firewall chain to immediately stop blocking
-            Logger.debug("Disabling firewall chain first...")
-            val disableCommand = "cmd connectivity set-chain3-enabled false"
-            Logger.debug("Executing command: $disableCommand")
-            val disableResult = executeCommand(disableCommand)
-            Logger.debug("Disable command result: $disableResult")
-            
-            // Then unblock all previously blocked apps by enabling networking for all packages
-            Logger.debug("Unblocking all apps after disabling firewall chain...")
-            unblockAllApps()
-            
-            val success = !disableResult.contains("error") && !disableResult.contains("failed") && !disableResult.contains("Unknown command")
-            Logger.info("ShizukuFirewallUserService: disableFirewallChain() result: $success")
-            success
-        } catch (e: Exception) {
-            Logger.error("ShizukuFirewallUserService: disableFirewallChain() failed: ${e.message}")
-            false
+    override fun snapshot(appIds: IntArray, listAll: Boolean): Bundle = synchronized(lock) {
+        val result = chain.snapshot(appIds, listAll)
+        Bundle().apply {
+            putIntArray(KEY_USERS, result.users)
+            putInt(KEY_CHAIN, result.chain)
+            putIntArray(KEY_UIDS, result.uids)
+            putIntArray(KEY_RULES, result.rules)
+            putIntArray(KEY_DENIED, result.denied)
+            putString(KEY_VERIFY, result.verify)
+            putString(KEY_ERROR, result.error)
         }
     }
 
-    private fun unblockAllApps() {
-        try {
-            Logger.debug("Getting list of all installed packages...")
-            val listPackagesCommand = "pm list packages"
-            val packagesResult = executeCommand(listPackagesCommand)
-            
-            if (packagesResult.isNotEmpty()) {
-                val packages = packagesResult.lines()
-                    .filter { it.startsWith("package:") && it.length > 8 }
-                    .map { it.substring(8).trim() } // Remove "package:" prefix and trim whitespace
-                    .filter { it.isNotBlank() }
-                
-                Logger.info("Found ${packages.size} packages, unblocking all...")
-                
-                var successCount = 0
-                var errorCount = 0
-                
-                packages.forEach { packageName ->
-                    try {
-                        val unblockCommand = "cmd connectivity set-package-networking-enabled true $packageName"
-                        val result = executeCommand(unblockCommand)
-                        
-                        if (result.contains("Enabled networking") || result.isEmpty()) {
-                            successCount++
-                            Logger.debug("✓ Unblocked $packageName")
-                        } else {
-                            errorCount++
-                            Logger.debug("✗ Failed to unblock $packageName: $result")
-                        }
-                    } catch (e: Exception) {
-                        errorCount++
-                        Logger.debug("✗ Exception unblocking $packageName: ${e.message}")
-                    }
-                }
-                
-                Logger.info("Finished unblocking packages: $successCount successful, $errorCount failed")
-            } else {
-                Logger.warn("No packages found to unblock")
-            }
-        } catch (e: Exception) {
-            Logger.error("Failed to unblock all apps: ${e.message}")
-        }
-    }
-
-    override fun isFirewallChainEnabled(): Boolean {
-        Logger.debug("ShizukuFirewallUserService: isFirewallChainEnabled() called")
-        
-        return try {
-            val command = "cmd connectivity get-chain3-enabled"
-            Logger.debug("Executing command: $command")
-            val result = executeCommand(command)
-            Logger.debug("Command result: $result")
-            
-            val enabled = result.contains("true") && !result.contains("Unknown command")
-            Logger.debug("ShizukuFirewallUserService: isFirewallChainEnabled() result: $enabled")
-            enabled
-        } catch (e: Exception) {
-            Logger.error("ShizukuFirewallUserService: isFirewallChainEnabled() failed: ${e.message}")
-            false
-        }
-    }
-
-    override fun setPackageNetworking(packageName: String, enabled: Boolean): Boolean {
-        Logger.info("ShizukuFirewallUserService: setPackageNetworking($packageName, $enabled) called")
-        
-        return try {
-            val command = "cmd connectivity set-package-networking-enabled $enabled $packageName"
-            Logger.debug("Executing command: $command")
-            val result = executeCommand(command)
-            Logger.debug("Command result: $result")
-            
-            val success = !result.contains("error") && !result.contains("failed") && !result.contains("Unknown command")
-            Logger.info("ShizukuFirewallUserService: setPackageNetworking($packageName, $enabled) result: $success")
-            success
-        } catch (e: Exception) {
-            Logger.error("ShizukuFirewallUserService: setPackageNetworking($packageName, $enabled) failed: ${e.message}")
-            false
-        }
-    }
-
-    override fun getPackageNetworking(packageName: String): Boolean {
-        Logger.debug("ShizukuFirewallUserService: getPackageNetworking($packageName) called")
-        
-        return try {
-            val command = "cmd connectivity get-package-networking-enabled $packageName"
-            Logger.debug("Executing command: $command")
-            val result = executeCommand(command)
-            Logger.debug("Command result: $result")
-            
-            val enabled = result.contains("true") && !result.contains("Unknown command")
-            Logger.debug("ShizukuFirewallUserService: getPackageNetworking($packageName) result: $enabled")
-            enabled
-        } catch (e: Exception) {
-            Logger.error("ShizukuFirewallUserService: getPackageNetworking($packageName) failed: ${e.message}")
-            true // Default to enabled on error
-        }
+    override fun setChainEnabled(enabled: Boolean): String? = synchronized(lock) {
+        chain.setChainEnabled(enabled)
     }
 
     override fun executeCommand(command: String): String {
-        Logger.debug("ShizukuFirewallUserService: executeCommand($command) called")
-        
         return try {
-            val process = Runtime.getRuntime().exec(command)
-            val reader = BufferedReader(InputStreamReader(process.inputStream))
-            val errorReader = BufferedReader(InputStreamReader(process.errorStream))
-            
-            val output = StringBuilder()
-            var line: String?
-            
-            // Read stdout
-            while (reader.readLine().also { line = it } != null) {
-                output.append(line).append("\n")
-            }
-            
-            // Read stderr
-            while (errorReader.readLine().also { line = it } != null) {
-                output.append(line).append("\n")
-            }
-            
-            val exitCode = process.waitFor()
-            reader.close()
-            errorReader.close()
-            
-            val result = output.toString().trim()
-            Logger.debug("ShizukuFirewallUserService: executeCommand result (exit: $exitCode): $result")
-            result
+            val parts = command.trim().split(Regex("\\s+"))
+            run(parts)?.first?.trim() ?: ""
         } catch (e: Exception) {
             Logger.error("ShizukuFirewallUserService: executeCommand failed: ${e.message}")
             ""
         }
     }
+
+    companion object {
+        const val KEY_USERS = "users"
+        const val KEY_CHAIN_BEFORE = "chainBefore"
+        const val KEY_FAILED_UIDS = "failedUids"
+        const val KEY_FAILED_WHY = "failedWhy"
+        const val KEY_CHAIN_ERROR = "chainError"
+        const val KEY_ERROR = "error"
+        const val KEY_CHAIN = "chain"
+        const val KEY_UIDS = "uids"
+        const val KEY_RULES = "rules"
+        const val KEY_DENIED = "denied"
+        const val KEY_VERIFY = "verify"
+
+        /**
+         * Runs [command] with stdout and stderr in one stream (two separate pipes can deadlock when the one read
+         * second fills up). Returns the output and the exit code, null if it could not run.
+         */
+        fun run(command: List<String>): Pair<String, Int>? {
+            return try {
+                val process = ProcessBuilder(command).redirectErrorStream(true).start()
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                output to process.waitFor()
+            } catch (e: Exception) {
+                Logger.error("ShizukuFirewallUserService: ${command.firstOrNull()} failed: ${e.message}")
+                null
+            }
+        }
+    }
 }
+
+/** ConnectivityService through its hidden AIDL interface, looked up by name: no transaction numbers, no SDK checks. */
+private class ConnectivityChain(
+    private val service: Any,
+    private val setUidFirewallRule: Method,
+    private val setFirewallChainEnabled: Method,
+    private val getFirewallChainEnabled: Method?,
+    private val getUidFirewallRule: Method?
+) : ChainApi {
+
+    override val hasGetters: Boolean = getFirewallChainEnabled != null && getUidFirewallRule != null
+
+    override fun setUidRule(uid: Int, rule: Int) {
+        setUidFirewallRule.invoke(service, FirewallChain.OEM_DENY_3, uid, rule)
+    }
+
+    override fun setChainEnabled(enabled: Boolean) {
+        setFirewallChainEnabled.invoke(service, FirewallChain.OEM_DENY_3, enabled)
+    }
+
+    override fun isChainEnabled(): Boolean =
+        getFirewallChainEnabled!!.invoke(service, FirewallChain.OEM_DENY_3) as Boolean
+
+    override fun uidRule(uid: Int): Int = getUidFirewallRule!!.invoke(service, FirewallChain.OEM_DENY_3, uid) as Int
+
+    companion object {
+        private val INT = Int::class.javaPrimitiveType
+        private val BOOLEAN = Boolean::class.javaPrimitiveType
+
+        /** A fresh connection: after a system_server restart the old binder is dead. Throws if the API is missing. */
+        fun connect(): ConnectivityChain {
+            val binder = systemService("connectivity")
+            val service = Class.forName("android.net.IConnectivityManager\$Stub")
+                .getMethod("asInterface", IBinder::class.java)
+                .invoke(null, binder)
+                ?: throw IllegalStateException("No connectivity service")
+            val type = service.javaClass
+            return ConnectivityChain(
+                service,
+                type.getMethod("setUidFirewallRule", INT, INT, INT),
+                type.getMethod("setFirewallChainEnabled", INT, BOOLEAN),
+                type.methodOrNull("getFirewallChainEnabled", INT),
+                type.methodOrNull("getUidFirewallRule", INT, INT)
+            )
+        }
+
+        private fun Class<*>.methodOrNull(name: String, vararg types: Class<*>?): Method? =
+            try { getMethod(name, *types) } catch (e: NoSuchMethodException) { null }
+    }
+}
+
+/** The ids of every user on the device (owner, work profile, clone, private space, ...), cached for 30 s. */
+private object UserIds {
+    private var cached: IntArray? = null
+    private var cachedAt = 0L
+
+    @Synchronized
+    fun get(): IntArray {
+        val now = SystemClock.elapsedRealtime()
+        cached?.takeIf { now - cachedAt < CACHE_MS }?.let { return it }
+        val ids = fromUserManager() ?: fromShell() ?: intArrayOf(0)
+        cached = ids
+        cachedAt = now
+        return ids
+    }
+
+    private fun fromUserManager(): IntArray? = try {
+        val service = Class.forName("android.os.IUserManager\$Stub")
+            .getMethod("asInterface", IBinder::class.java)
+            .invoke(null, systemService("user"))
+            ?: throw IllegalStateException("No user service")
+        // getUsers(excludeDying) up to Q, getUsers(excludePartial, excludeDying, excludePreCreated) from R
+        val method = service.javaClass.methods.first { m ->
+            m.name == "getUsers" && m.parameterTypes.isNotEmpty() && m.parameterTypes.all { it == Boolean::class.javaPrimitiveType }
+        }
+        val users = method.invoke(service, *Array(method.parameterTypes.size) { true }) as List<*>
+        users.mapNotNull { user -> user?.javaClass?.getField("id")?.getInt(user) }.distinct().sorted().toIntArray()
+            .takeIf { it.isNotEmpty() }
+    } catch (e: Throwable) {
+        Logger.warn("[Shizuku] Users not readable from the user service, trying pm: $e")
+        null
+    }
+
+    private fun fromShell(): IntArray? =
+        ShizukuFirewallUserService.run(listOf("pm", "list", "users"))?.first?.let { UserListOutput.parse(it) }
+            ?.takeIf { it.isNotEmpty() }
+
+    private const val CACHE_MS = 30_000L
+}
+
+private fun systemService(name: String): IBinder =
+    Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, name) as? IBinder
+        ?: throw IllegalStateException("No $name service")

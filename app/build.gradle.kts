@@ -101,6 +101,8 @@ android {
     testOptions {
         // AGP 9's Compose Preview task refuses to configure without this.
         unitTests.isIncludeAndroidResources = true
+        // Logger calls android.util.Log, which does nothing in unit tests
+        unitTests.isReturnDefaultValues = true
     }
     packaging {
         resources {
@@ -241,4 +243,8 @@ dependencies {
     // Shizuku
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
+
+    // Unit tests
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

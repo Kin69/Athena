@@ -3,8 +3,6 @@ package com.kin.athena.service.shizuku
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.ComponentName
-import android.content.ServiceConnection
 import android.os.Binder
 import android.os.IBinder
 import com.kin.athena.core.logging.Logger
@@ -15,7 +13,6 @@ import com.kin.athena.domain.usecase.networkFilter.NetworkFilterUseCases
 import com.kin.athena.domain.usecase.log.LogUseCases
 import com.kin.athena.domain.model.Log
 import com.kin.athena.service.firewall.model.FirewallResult
-import com.kin.athena.service.firewall.utils.FirewallStatus
 import com.kin.athena.service.utils.manager.FirewallManager
 import com.kin.athena.service.utils.manager.FirewallService
 import com.kin.athena.service.utils.notifications.showStartNotification
@@ -24,9 +21,10 @@ import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import rikka.shizuku.Shizuku
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -38,6 +36,7 @@ class ShizukuConnectionService : Service(), CoroutineScope by CoroutineScope(Dis
     @Inject lateinit var logUseCases: LogUseCases
     @Inject lateinit var firewallManager: FirewallManager
     @Inject @ApplicationContext lateinit var appContext: Context
+    @Inject lateinit var shizukuController: ShizukuFirewallController
 
     private var installedApplications: List<Application>? = null
     private var isLoggingEnabled = false
@@ -49,43 +48,8 @@ class ShizukuConnectionService : Service(), CoroutineScope by CoroutineScope(Dis
 
     private val binder = LocalBinder()
 
-    // The AIDL-bound interface to your user service
-    private var shizukuFirewallService: IShizukuFirewallService? = null
-    private var isServiceBound = false
-
-    private val serviceArgs by lazy {
-        Shizuku.UserServiceArgs(
-            ComponentName(appContext.packageName, ShizukuFirewallUserService::class.java.name)
-        )
-            .processNameSuffix("firewall_service")
-            .debuggable(true)
-        // version etc if needed
-    }
-
-    private val connection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName, service: IBinder) {
-            Logger.debug("ShizukuConnectionService: Shizuku user service connected")
-            shizukuFirewallService = IShizukuFirewallService.Stub.asInterface(service)
-            isServiceBound = true
-
-            // Once bound, ensure the firewall chain is enabled
-            enableFirewallChainSafely()
-            
-            // Start logging if it was enabled before service was bound
-            if (isLoggingEnabled) {
-                Logger.debug("ShizukuConnectionService: Starting deferred packet logging")
-                startPacketLogging()
-            }
-        }
-
-        override fun onServiceDisconnected(name: ComponentName) {
-            Logger.warn("ShizukuConnectionService: Shizuku user service disconnected")
-            shizukuFirewallService = null
-            isServiceBound = false
-            // Stop logging jobs since service is disconnected
-            stopPacketLogging()
-        }
-    }
+    // Waits for the first time the rules are in force after a start, then posts the notification and starts the log
+    private var onlineJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder = binder
 
@@ -101,46 +65,41 @@ class ShizukuConnectionService : Service(), CoroutineScope by CoroutineScope(Dis
         // Log to verify dependencies are injected
         Logger.debug("ShizukuConnectionService: logUseCases initialized: ${::logUseCases.isInitialized}")
         Logger.debug("ShizukuConnectionService: firewallManager initialized: ${::firewallManager.isInitialized}")
-        firewallManager.update(FirewallStatus.OFFLINE)
     }
 
     override fun onDestroy() {
         super.onDestroy()
         Logger.info("ShizukuConnectionService: onDestroy")
-        firewallManager.update(FirewallStatus.OFFLINE)
-        unbindUserService()
     }
 
+    // The status comes from the controller, which reads the rules back from the kernel
     override fun startService(context: Context) {
         Logger.info("ShizukuConnectionService: startService called")
-        firewallManager.update(FirewallStatus.LOADING(0f))
-        context.startService(Intent(context, ShizukuConnectionService::class.java))
-        launch {
-            bindUserService()
+        shizukuController.setWanted(true)
+        try {
+            context.startService(Intent(context, ShizukuConnectionService::class.java))
+        } catch (e: IllegalStateException) {
+            Logger.warn("ShizukuConnectionService: start refused in the background: ${e.message}")
+        }
+        onlineJob?.cancel()
+        onlineJob = launch {
+            shizukuController.state.first { it is ShizukuState.Enforced || it is ShizukuState.Partial }
+            loadApplications()
         }
     }
 
+    // The controller releases Athena's blocks and only then unbinds the user service
     override fun stopService(context: Context) {
         Logger.info("ShizukuConnectionService: stopService called")
-        
+        onlineJob?.cancel()
         stopPacketLogging()
-        
-        launch {
-            disableFirewallChainSafely()
-        }
-        
-        firewallManager.update(FirewallStatus.OFFLINE)
-        unbindUserService()
+        shizukuController.setWanted(false)
         context.stopService(Intent(context, ShizukuConnectionService::class.java))
     }
 
     override fun updateRules(application: Application?) {
-        Logger.debug { "[Shizuku] updateRules ${application?.packageID ?: "all (ignored)"} wifi=${application?.internetAccess} cell=${application?.cellularAccess}" }
-        application?.let { app ->
-            launch {
-                setAppNetworking(app)
-            }
-        }
+        Logger.debug { "[Shizuku] updateRules ${application?.packageID ?: "all"} wifi=${application?.internetAccess} cell=${application?.cellularAccess}" }
+        shizukuController.requestReconcile("rules")
     }
 
     override fun updateLogs(enabled: Boolean) {
@@ -176,82 +135,6 @@ class ShizukuConnectionService : Service(), CoroutineScope by CoroutineScope(Dis
         return false
     }
 
-    private fun bindUserService() {
-        if (!Shizuku.pingBinder()) {
-            Logger.warn("ShizukuConnectionService: Shizuku not available yet")
-            return
-        }
-        try {
-            Shizuku.bindUserService(serviceArgs, connection)
-            Logger.debug("ShizukuConnectionService: binding user service")
-        } catch (e: Exception) {
-            Logger.error("ShizukuConnectionService: failed to bind user service: ${e.message}")
-        }
-    }
-
-    private fun unbindUserService() {
-        if (isServiceBound) {
-            try {
-                Shizuku.unbindUserService(serviceArgs, connection, true)
-                Logger.debug("ShizukuConnectionService: unbound user service")
-            } catch (e: Exception) {
-                Logger.error("ShizukuConnectionService: error unbinding: ${e.message}")
-            } finally {
-                isServiceBound = false
-                shizukuFirewallService = null
-            }
-        }
-    }
-
-    private fun enableFirewallChainSafely() {
-        val svc = shizukuFirewallService
-        if (svc != null) {
-            try {
-                Logger.debug("ShizukuConnectionService: calling enableFirewallChain() on user service...")
-                val result = svc.enableFirewallChain()
-                Logger.debug("ShizukuConnectionService: enableFirewallChain() returned: $result")
-                
-                if (result) {
-                    Logger.info("ShizukuConnectionService: firewall chain enabled")
-                    // continue loading apps, etc.
-                    firewallManager.update(FirewallStatus.LOADING(0.5f))
-                    launch {
-                        loadApplications()
-                    }
-                } else {
-                    Logger.warn("ShizukuConnectionService: enableFirewallChain returned false")
-                    firewallManager.update(FirewallStatus.OFFLINE)  // or error
-                }
-            } catch (e: Exception) {
-                Logger.error("ShizukuConnectionService: exception enabling firewall chain: ${e.message}")
-                firewallManager.update(FirewallStatus.OFFLINE)
-            }
-        } else {
-            Logger.warn("ShizukuConnectionService: cannot enable chain — user service not bound yet")
-        }
-    }
-
-    private fun disableFirewallChainSafely() {
-        val svc = shizukuFirewallService
-        if (svc != null) {
-            try {
-                Logger.debug("ShizukuConnectionService: calling disableFirewallChain() on user service...")
-                val result = svc.disableFirewallChain()
-                Logger.debug("ShizukuConnectionService: disableFirewallChain() returned: $result")
-                
-                if (result) {
-                    Logger.info("ShizukuConnectionService: firewall chain disabled successfully")
-                } else {
-                    Logger.warn("ShizukuConnectionService: disableFirewallChain returned false")
-                }
-            } catch (e: Exception) {
-                Logger.error("ShizukuConnectionService: exception disabling firewall chain: ${e.message}")
-            }
-        } else {
-            Logger.warn("ShizukuConnectionService: cannot disable chain — user service not bound")
-        }
-    }
-
     private suspend fun loadApplications() {
         runBlocking {
             applicationUseCases.getApplications.execute().fold(
@@ -263,12 +146,9 @@ class ShizukuConnectionService : Service(), CoroutineScope by CoroutineScope(Dis
                 }
             )
         }
-        firewallManager.update(FirewallStatus.LOADING(0.5f))
         installedApplications?.let { apps ->
             showStartNotification(apps, preferencesUseCases, appContext)
         }
-        // mark fully online
-        firewallManager.update(FirewallStatus.ONLINE)
         
         // Start logging automatically like root service does
         installedApplications?.let {
@@ -291,7 +171,7 @@ class ShizukuConnectionService : Service(), CoroutineScope by CoroutineScope(Dis
         stopPacketLogging()
         
         // Check if service is bound before starting
-        if (!isServiceBound || shizukuFirewallService == null) {
+        if (shizukuController.userService() == null) {
             Logger.warn("Cannot start packet logging: Shizuku service not bound yet")
             return
         }
@@ -325,9 +205,9 @@ class ShizukuConnectionService : Service(), CoroutineScope by CoroutineScope(Dis
     }
     
     private suspend fun monitorNetworkConnections(protocol: String) {
-        while (isLoggingEnabled && isServiceBound) {
+        while (isLoggingEnabled) {
             try {
-                val svc = shizukuFirewallService
+                val svc = shizukuController.userService()
                 if (svc == null) {
                     Logger.warn("Shizuku service became null during $protocol monitoring")
                     kotlinx.coroutines.delay(1000)
@@ -446,25 +326,6 @@ class ShizukuConnectionService : Service(), CoroutineScope by CoroutineScope(Dis
             return bytes.joinToString(".") { (it.toInt() and 0xFF).toString() }
         } catch (e: Exception) {
             return "0.0.0.0"
-        }
-    }
-
-    private suspend fun setAppNetworking(app: Application) {
-        val allow = app.internetAccess && app.cellularAccess
-        val svc = shizukuFirewallService
-        if (svc != null && isServiceBound) {
-            try {
-                val success = svc.setPackageNetworking(app.packageID, allow)
-                if (success) {
-                    Logger.debug("ShizukuConnectionService: setPackageNetworking for ${app.packageID} = $allow succeeded")
-                } else {
-                    Logger.warn("ShizukuConnectionService: setPackageNetworking for ${app.packageID} = $allow failed")
-                }
-            } catch (e: Exception) {
-                Logger.error("ShizukuConnectionService: exception setting package networking: ${e.message}")
-            }
-        } else {
-            Logger.warn("ShizukuConnectionService: cannot set package networking — service not bound")
         }
     }
 

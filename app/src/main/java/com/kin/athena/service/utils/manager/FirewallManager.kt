@@ -35,6 +35,7 @@ import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
 import com.kin.athena.service.firewall.utils.FirewallStatus
 import com.kin.athena.service.root.service.RootConnectionService
 import com.kin.athena.service.shizuku.ShizukuConnectionService
+import com.kin.athena.service.shizuku.ShizukuFirewallController
 import com.kin.athena.service.vpn.network.util.NetworkConstants
 import com.kin.athena.service.vpn.service.VpnConnectionClient
 import com.kin.athena.service.vpn.service.VpnConnectionServer
@@ -97,6 +98,7 @@ class FirewallManager @Inject constructor(
     private val rootService: FirewallService,
     private val vpnService: FirewallService,
     private val shizukuService: FirewallService,
+    private val shizukuController: ShizukuFirewallController,
     private val preferencesUseCases: PreferencesUseCases,
     private val externalScope: CoroutineScope
 ) {
@@ -111,6 +113,24 @@ class FirewallManager @Inject constructor(
     init {
         updateService()
         bindService()
+        followShizuku()
+    }
+
+    /**
+     * In Shizuku mode the shield shows what the kernel enforces, as the Shizuku controller reads it back. Also after a
+     * process start, when the mode would otherwise be the default (VPN) until the user taps the shield.
+     */
+    private fun followShizuku() {
+        externalScope.launch {
+            shizukuController.state.collect { state ->
+                if (shizukuController.wanted.value && firewallStateManager.mode != FirewallMode.SHIZUKU) {
+                    Logger.debug { "[Fw] Shizuku firewall wanted, mode ${firewallStateManager.mode} -> SHIZUKU" }
+                    firewallStateManager.mode = FirewallMode.SHIZUKU
+                    updateService()
+                }
+                if (firewallStateManager.mode == FirewallMode.SHIZUKU) update(state.toFirewallStatus())
+            }
+        }
     }
 
     private fun updateService() {
@@ -200,7 +220,10 @@ class FirewallManager @Inject constructor(
 
     fun updateFirewallRules(application: Application?) {
         Logger.debug { "[Fw] updateFirewallRules ${application?.packageID ?: "all"} bound=$isServiceBound by ${Logger.caller()}" }
-        if (isServiceBound) {
+        if (firewallStateManager.mode == FirewallMode.SHIZUKU) {
+            // The controller applies the whole app list, whether or not the firewall is on yet
+            shizukuController.requestReconcile("rules")
+        } else if (isServiceBound) {
             // In VPN mode the running server reloads the rules and then resets the changed app's connections
             val service = if (firewallStateManager.mode == FirewallMode.VPN) boundVpnServer ?: currentService.value else currentService.value
             service?.updateRules(application) ?: Logger.warn("Cannot update rules: Service is not bound.")
