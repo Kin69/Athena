@@ -127,13 +127,13 @@ class ShizukuFirewallControllerTest {
     }
     private var ownedAtSync: Set<Int>? = null
 
-    private fun TestScope.controller(sdk: Int = 35): ShizukuFirewallController {
+    private fun TestScope.controller(sdk: Int = 35, watchdogMs: Long = 15_000L): ShizukuFirewallController {
         val dispatcher = StandardTestDispatcher(testScheduler)
         // Not backgroundScope: advanceUntilIdle does not run background work
         val scope = CoroutineScope(dispatcher + SupervisorJob())
         return ShizukuFirewallController(
             link, store, platform, scope, dispatcher, sdk,
-            ShizukuFirewallController.Timing(now = { testScheduler.currentTime })
+            ShizukuFirewallController.Timing(watchdogMs = watchdogMs, now = { testScheduler.currentTime })
         )
     }
 
@@ -261,6 +261,19 @@ class ShizukuFirewallControllerTest {
         advanceUntilIdle()
         assertEquals(ShizukuState.Failed(ShizukuState.FailReason.SERVICE_TIMEOUT, null), c.state.value)
         assertEquals(FirewallStatus.OFFLINE, c.state.value.toFirewallStatus())
+    }
+
+    @Test
+    fun `a Shizuku that does not answer is shown before the bind gives up`() = runTest {
+        rules("pb")
+        bindWorks = false
+        val c = controller(watchdogMs = 4_000L)
+        c.attach()
+        c.setWanted(true)
+        advanceTimeBy(5_000)
+        assertEquals(ShizukuState.Failed(ShizukuState.FailReason.NOT_RESPONDING, null), c.state.value)
+        advanceUntilIdle()
+        assertEquals(ShizukuState.Failed(ShizukuState.FailReason.SERVICE_TIMEOUT, null), c.state.value)
     }
 
     @Test
