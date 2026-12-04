@@ -325,6 +325,21 @@ class ShizukuFirewallControllerTest {
     }
 
     @Test
+    fun `stop with no app blocked still turns the chain off`() = runTest {
+        rules()
+        val c = controller()
+        c.attach()
+        c.setWanted(true)
+        advanceUntilIdle()
+        assertTrue(chain.chainOn)
+        c.setWanted(false)
+        advanceUntilIdle()
+        assertFalse(chain.chainOn)
+        assertEquals(ShizukuState.Off, c.state.value)
+        assertEquals(null, link.backend)
+    }
+
+    @Test
     fun `stop while Shizuku is gone waits for it, then releases`() = runTest {
         rules("pb")
         val c = controller()

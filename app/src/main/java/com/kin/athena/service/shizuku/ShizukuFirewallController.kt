@@ -185,6 +185,10 @@ class ShizukuFirewallController(
     private var active = false
     private var partialRetried = false
 
+    // A stop in this process not finished yet: it also turns off the chain Athena turned on, even with no app denied
+    @Volatile
+    private var stopPending = false
+
     // Main thread: when the user service went away without Athena asking, so one that keeps dying is not rebound forever
     private val serviceLosses = ArrayDeque<Long>()
     @Volatile
@@ -219,6 +223,7 @@ class ShizukuFirewallController(
         Logger.debug { "[Shizuku] wanted=$on by ${Logger.caller()}" }
         wantedOverride = on
         _wanted.value = on
+        stopPending = !on
         serviceCrashing = false
         requestReconcile(if (on) "start" else "stop")
     }
@@ -315,7 +320,9 @@ class ShizukuFirewallController(
         val owned = stored.owned.orEmpty()
         setActive(wanted || owned.isNotEmpty())
         if (!wanted && owned.isEmpty()) {
-            off()
+            // Nothing to release; the chain is turned off only through a user service that is still bound
+            val bound = link.connected()
+            if (stopPending && bound != null && link.isBinderAlive()) release(bound, stored, why, attempt) else off()
             return
         }
         val backend = prepare(wanted) ?: return
@@ -506,6 +513,7 @@ class ShizukuFirewallController(
     }
 
     private fun off() {
+        stopPending = false
         _appStatus.value = emptyMap()
         partialRetried = false
         if (link.connected() != null) link.disconnect()
