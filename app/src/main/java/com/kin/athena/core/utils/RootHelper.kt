@@ -20,16 +20,9 @@ package com.kin.athena.core.utils
 import android.content.Context
 import android.content.pm.PackageManager
 import com.kin.athena.core.logging.Logger
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.io.BufferedReader
-import java.io.BufferedWriter
 import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
-import java.io.InputStreamReader
-import java.io.OutputStreamWriter
-import java.util.concurrent.TimeoutException
 
 fun checkForSuBinary(): Boolean {
     val paths = arrayOf(
@@ -107,37 +100,9 @@ fun isDeviceRooted(context: Context): Boolean {
     return checkForSuBinary() || checkForRootManagementApps(context.packageManager) || canAccessRestrictedAreas() || checkForDangerousProps()
 }
 
-suspend fun grantRootAccess(): Boolean {
-    return withContext(Dispatchers.IO) {
-        try {
-            val process = Runtime.getRuntime().exec("su")
-            val writer = BufferedWriter(OutputStreamWriter(process.outputStream))
-            writer.write("exit\n")
-            writer.flush()
-            writer.close()
-            val exitCode = process.waitFor()
-            exitCode == 0
-        } catch (e: IOException) {
-            Logger.error("Failed to request root access", e)
-            false
-        } catch (e: Exception) {
-            Logger.error("Failed to request root access", e)
-            false
-        }
-    }
-}
+suspend fun grantRootAccess(): Boolean = RootShell.check() == RootAccess.GRANTED
 
-suspend fun isRootGranted(): Boolean {
-    return withContext(Dispatchers.IO) {
-        try {
-            val process = Runtime.getRuntime().exec(arrayOf("su", "-c", "which su"))
-            val exitCode = process.waitFor()
-            exitCode == 0
-        } catch (e: Exception) {
-            false
-        }
-    }
-}
+suspend fun isRootGranted(): Boolean = RootShell.check() == RootAccess.GRANTED
 
 fun runRootCommand(commands: String){
     try {

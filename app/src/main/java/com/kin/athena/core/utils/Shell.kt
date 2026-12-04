@@ -245,6 +245,9 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(
 
         stdoutReader.onComplete = onComplete
         stderrReader.onComplete = onComplete
+        // The shell exited (su denied or killed): no marker will come
+        stdoutReader.onEnd = { watchdog.abort() }
+        stderrReader.onEnd = { watchdog.abort() }
         stdoutReader.onReadLine = onLine(stdout, onStdOutListeners, config.onStdOut)
         stderrReader.onReadLine = when (config.redirectStdErr) {
             true -> onLine(stdout, onStdOutListeners, config.onStdOut)
@@ -255,9 +258,9 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(
         try {
             state = State.Running
             // Write the command and command end marker to stdin.
-            write(command, "echo '$uuid' $?", "echo '$uuid' >&2")
-            // Wait for the result with a timeout, if provided.
-            if (!watchdog.await(config.timeout)) {
+            if (!isAlive() || !stdoutReader.isAlive || !stderrReader.isAlive || !write(command, "echo '$uuid' $?", "echo '$uuid' >&2")) {
+                exitCode = Command.Status.TERMINATED
+            } else if (!watchdog.await(config.timeout)) {
                 exitCode = Command.Status.TIMEOUT
                 config.onTimeout()
             }
@@ -318,10 +321,19 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(
         }
     }
 
+    // For a stuck or dead shell: shutdown() would wait for the running command
+    fun kill() {
+        state = State.Shutdown
+        stdin.closeQuietly()
+        process.destroy()
+    }
+
     private fun write(vararg commands: String) = try {
         commands.forEach { command -> stdin.write(command) }
         stdin.flush()
+        true
     } catch (ignored: IOException) {
+        false
     }
 
     private fun DataOutputStream.closeQuietly() = try {
@@ -463,7 +475,7 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(
                 var onStdErr: (line: String) -> Unit = {}
                 var onCancelled: () -> Unit = {}
                 var onTimeout: () -> Unit = {}
-                var timeout: Timeout? = null
+                var timeout: Timeout? = Timeout(30, TimeUnit.SECONDS)
                 var notify = true
 
                 /**
@@ -682,31 +694,45 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(
          */
         var onComplete: (marker: Command.Marker) -> Unit = {}
 
-        override fun run() = BufferedReader(InputStreamReader(stream)).forEachLine { line ->
-            pattern.matcher(line).let { matcher ->
-                if (matcher.matches()) {
-                    val uuid = UUID.fromString(matcher.group(GROUP_UUID))
-                    onComplete(
-                        when (val exitCode = matcher.group(GROUP_CODE)) {
-                            null -> Command.Marker(uuid, Command.Status.INVALID)
-                            else -> Command.Marker(uuid, exitCode.toInt())
+        var onEnd: () -> Unit = {}
+
+        override fun run() {
+            try {
+                BufferedReader(InputStreamReader(stream)).forEachLine { line ->
+                    pattern.matcher(line).let { matcher ->
+                        if (matcher.matches()) {
+                            // Output without a final newline ends up in front of the marker
+                            matcher.group(GROUP_TEXT).takeIf { it.isNotEmpty() }?.let(onReadLine)
+                            val uuid = UUID.fromString(matcher.group(GROUP_UUID))
+                            onComplete(
+                                when (val exitCode = matcher.group(GROUP_CODE)) {
+                                    null -> Command.Marker(uuid, Command.Status.INVALID)
+                                    else -> Command.Marker(uuid, exitCode.toInt())
+                                }
+                            )
+                        } else {
+                            onReadLine(line)
                         }
-                    )
-                } else {
-                    onReadLine(line)
+                    }
                 }
+            } catch (ignored: IOException) {
+                // Stream closed by kill()
+            } finally {
+                onEnd()
             }
         }
 
         companion object {
 
-            private const val GROUP_UUID = 1
+            private const val GROUP_TEXT = 1
 
-            private const val GROUP_CODE = 2
+            private const val GROUP_UUID = 2
 
-            // <UUID><optional space><optional exit status>
+            private const val GROUP_CODE = 3
+
+            // <text><UUID><optional space><optional exit status>
             private val pattern: Pattern = Pattern.compile(
-                "^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\\s?([0-9]{1,3})?$",
+                "^(.*?)([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\\s?([0-9]{1,3})?$",
                 Pattern.CASE_INSENSITIVE
             )
 
