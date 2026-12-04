@@ -29,6 +29,7 @@ import com.kin.athena.core.logging.Logger
 import com.kin.athena.data.cache.DomainCacheService
 import com.kin.athena.data.service.PackageScanner
 import com.kin.athena.presentation.screens.settings.subSettings.dns.AutoUpdateManager
+import com.kin.athena.service.root.RootFirewall
 import com.kin.athena.service.shizuku.ShizukuFirewallController
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
@@ -48,6 +49,9 @@ class App : Application(), Configuration.Provider {
     @Inject
     lateinit var shizukuController: ShizukuFirewallController
 
+    @Inject
+    lateinit var rootFirewall: RootFirewall
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -66,9 +70,11 @@ class App : Application(), Configuration.Provider {
         // In the background: on a first start the app list fills while the splash screen is shown
         packageScanner.startIfEmpty()
 
-        // Shizuku mode: applies the app list whenever Shizuku comes up, also when Shizuku started this process
+        // Shizuku mode: applies the app list whenever Shizuku comes up, also when Shizuku started this process. Root
+        // mode: the rules a killed process left are kept or removed, as Settings say
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || getProcessName() == packageName) {
             shizukuController.attach()
+            rootFirewall.attach()
         }
 
         // Initialize auto-update on app startup

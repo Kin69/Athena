@@ -215,15 +215,19 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    // firewallRunning and vpnRestartTimes are written by the firewall services: keep their stored values, not this copy
+    // firewallRunning, vpnRestartTimes and the root and Shizuku fields are written by the firewalls: keep their stored values, not this copy
     private suspend fun save(settings: Settings) = preferenceUseCases.updateSettings.execute { stored ->
         settings.copy(
             firewallRunning = stored.firewallRunning,
             vpnRestartTimes = stored.vpnRestartTimes,
+            rootRulesInstalled = stored.rootRulesInstalled,
+            rootBootId = stored.rootBootId,
             shizukuOwnedAppIds = stored.shizukuOwnedAppIds,
             shizukuChainFoundOff = stored.shizukuChainFoundOff
         )
     }
+
+    fun clearRootRules() = firewallManager.clearRoot()
 
     fun update(newSettings: Settings, onSuccess: (() -> Unit)? = null) {
         val oldSettings = _settings.value

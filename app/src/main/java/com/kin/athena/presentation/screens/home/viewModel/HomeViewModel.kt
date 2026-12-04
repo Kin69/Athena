@@ -45,7 +45,7 @@ import com.kin.athena.service.utils.receiver.AppChangeCallback
 import com.kin.athena.service.utils.receiver.AppChangeReceiver
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
 import com.kin.athena.service.firewall.utils.FirewallStatus
-import com.kin.athena.service.root.service.RootConnectionService
+import com.kin.athena.service.root.RootFirewall
 import com.kin.athena.service.shizuku.ShizukuFirewallController
 import com.kin.athena.service.utils.manager.FirewallManager
 import com.kin.athena.service.utils.manager.FirewallMode
@@ -66,7 +66,8 @@ class HomeViewModel @Inject constructor(
     private val applicationUseCases: ApplicationUseCases,
     private val packageScanner: PackageScanner,
     val firewallManager: FirewallManager,
-    val shizukuController: ShizukuFirewallController
+    val shizukuController: ShizukuFirewallController,
+    val rootFirewall: RootFirewall
 ) : ViewModel() {
     
     // Professional state management
@@ -132,11 +133,7 @@ class HomeViewModel @Inject constructor(
     private val _firewallClicked = mutableStateOf(false)
     val firewallClicked: State<Boolean> get() = _firewallClicked
 
-    private val _rootUncleaned = mutableStateOf(false)
-    val rootUncleaned: State<Boolean> get() = _rootUncleaned
-
     val rootAccess: StateFlow<RootAccess> = RootShell.access
-    private var rootChecked = false
 
     private val _magiskError = mutableStateOf(false)
     val magiskError: State<Boolean> get() = _magiskError
@@ -160,10 +157,6 @@ class HomeViewModel @Inject constructor(
     val showSplashScreen: State<Boolean> = _showSplashScreen
 
     private var appChangeReceiver: AppChangeReceiver? = null
-
-    fun setRootUncleaned(value: Boolean) {
-        _rootUncleaned.value = value
-    }
 
     fun updateMagiskError(value: Boolean) {
         _magiskError.value = value
@@ -642,28 +635,9 @@ class HomeViewModel @Inject constructor(
     }
 
 
-    // Once, not on every redraw: rules left by a crash or a kill show up as "Firewall Terminated"
-    fun checkIfCleanedUp() {
-        if (rootChecked) return
-        rootChecked = true
-        viewModelScope.launch {
-            val result = RootShell.run("iptables -w -S OUTPUT; ip6tables -w -S OUTPUT")
-            if (result.stdout().contains("-j EasyApps")) {
-                Logger.debug { "[UI] Leftover root rules found" }
-                setRootUncleaned(true)
-            }
-            if (firewallManager.rulesLoaded.value == FirewallStatus.OFFLINE) RootShell.close()
-        }
-    }
-
     fun retryRoot() {
-        viewModelScope.launch { RootShell.check() }
-    }
-
-    fun cleanRoot() {
-        Logger.debug { "[UI] Removing leftover iptables rules (root clean-up)" }
-        // Same clean-up as a stop, in the service
-        RootConnectionService.stop(context)
+        // Rules that could not be applied or removed are tried again; a refused su is asked again
+        if (rootFirewall.message.value != null) rootFirewall.retry() else viewModelScope.launch { RootShell.check() }
     }
     
     override fun onCleared() {

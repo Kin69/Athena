@@ -27,6 +27,9 @@ data class Settings(
     // it back) and its restarts after process death (elapsedRealtime, comma separated)
     val firewallRunning: Boolean = false,
     val vpnRestartTimes: String = "",
+    // Written by the root firewall: its rules may be in the kernel, and the boot (BOOT_COUNT) they were applied in
+    val rootRulesInstalled: Boolean = false,
+    val rootBootId: String = "",
 
     //Privacy
     var screenProtection: Boolean = false,

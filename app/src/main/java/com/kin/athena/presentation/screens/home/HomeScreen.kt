@@ -26,6 +26,7 @@ import androidx.core.content.ContextCompat
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -131,6 +132,7 @@ import com.kin.athena.presentation.screens.settings.components.SettingType
 import com.kin.athena.presentation.screens.settings.components.SettingsBox
 import com.kin.athena.presentation.components.material.MaterialText
 import com.kin.athena.presentation.screens.home.components.RootStatusLine
+import com.kin.athena.presentation.screens.home.components.message
 import com.kin.athena.presentation.screens.home.components.ShizukuStatusLine
 import com.kin.athena.service.shizuku.ShizukuState
 import com.kin.athena.presentation.components.CircleWrapper
@@ -180,14 +182,16 @@ fun HomeScreen(
     onSettingsClicked: () -> Unit,
     onApplicationClicked: (String) -> Unit,
 ) {
-    val rootState = rememberModalBottomSheetState()
     val sheetState = rememberModalBottomSheetState()
     val disableState = rememberModalBottomSheetState()
     val scope = rememberCoroutineScope()
     val isFirewallManager = homeViewModel.firewallManager.rulesLoaded.collectAsState()
     val shizukuState = homeViewModel.shizukuController.state.collectAsState()
     val rootAccess = homeViewModel.rootAccess.collectAsState()
+    val rootMessage = homeViewModel.rootFirewall.message.collectAsState()
+    val rootNotBlockable = homeViewModel.rootFirewall.notBlockable.collectAsState()
     val isShizukuMode = settingsViewModel.settings.value.useShizukuMode == true
+    val isRootMode = settingsViewModel.settings.value.useRootMode == true
     val context = LocalContext.current
     
     // Track security icon position for onboarding
@@ -206,6 +210,8 @@ fun HomeScreen(
             val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
                 if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                     homeViewModel.refreshVisibleApplications()
+                    // Another app may have changed the rules meanwhile
+                    if (settingsViewModel.settings.value.useRootMode == true) homeViewModel.rootFirewall.check()
                 }
             }
             lifecycle.addObserver(observer)
@@ -277,8 +283,8 @@ fun HomeScreen(
                 },
                 onFirewallClicked = {
                     settingsViewModel.update(settingsViewModel.settings.value.copy(dontShowHelp = true))
-                    // Shizuku mode: anything but OFF can hold blocks in the kernel (applying, Shizuku away, stopping)
-                    val isOn = if (isShizukuMode) isFirewallManager.value.name() != FirewallStatus.OFFLINE.name() else isFirewallManager.value == FirewallStatus.ONLINE
+                    // Shizuku and root mode: anything but OFF can hold blocks in the kernel (applying, stopping)
+                    val isOn = if (isShizukuMode || isRootMode) isFirewallManager.value.name() != FirewallStatus.OFFLINE.name() else isFirewallManager.value == FirewallStatus.ONLINE
                     if (isOn) {
                         homeViewModel.setFirewallClicked(true)
                     } else {
@@ -292,48 +298,11 @@ fun HomeScreen(
             )
         },
         content = {
-            if (isFirewallManager.value.name() == FirewallStatus.OFFLINE.name()) {
-                if (settingsViewModel.settings.value.useRootMode == true) {
-                    LaunchedEffect(Unit) { homeViewModel.checkIfCleanedUp() }
-                    if (homeViewModel.rootUncleaned.value) {
-                        fun onClick() {
-                            scope.launch {
-                                rootState.hide()
-                            }.invokeOnCompletion {
-                                if (!sheetState.isVisible) {
-                                    homeViewModel.setRootUncleaned(false)
-                                }
-                            }
-                        }
-                        PermissionModal(
-                            permissionName = stringResource(id = R.string.home_firewall_terminated),
-                            permissionDescription = stringResource(id = R.string.firewall_terminated_description),
-                            permissionRequest = stringResource(id = R.string.common_clear),
-                            onDismiss = {
-                                onClick()
-                            },
-                            onPermissionRequest = {
-                                homeViewModel.cleanRoot()
-                                onClick()
-                            },
-                            sheetState = rootState,
-                            permissionAlternative = stringResource(id = R.string.common_cancel),
-                            onPermissionAlternativeRequest = {
-                                onClick()
-                            }
-                        )
-                    }
-                }
-            }
-
             if (homeViewModel.firewallClicked.value) {
                 fun onClick() {
                     scope.launch {
                         disableState.hide()
                     }.invokeOnCompletion {
-                        if (!sheetState.isVisible) {
-                            homeViewModel.setRootUncleaned(false)
-                        }
                         homeViewModel.setFirewallClicked(false)
                     }
                 }
@@ -372,9 +341,15 @@ fun HomeScreen(
                         HomeScreenContent(settingsViewModel, homeViewModel, context, onApplicationClicked)
                     }
                 }
-            } else if (settingsViewModel.settings.value.useRootMode == true) {
+            } else if (isRootMode) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    RootStatusLine(rootAccess.value) { homeViewModel.retryRoot() }
+                    RootStatusLine(rootMessage.value ?: rootAccess.value.message(), rootNotBlockable.value) {
+                        if (rootMessage.value == R.string.home_root_always_on) {
+                            context.startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } else {
+                            homeViewModel.retryRoot()
+                        }
+                    }
                     Box(modifier = Modifier.weight(1f)) {
                         HomeScreenContent(settingsViewModel, homeViewModel, context, onApplicationClicked)
                     }
@@ -385,8 +360,8 @@ fun HomeScreen(
         }
     )
 
-    // Progress dialog overlay - appears on top of everything (but not in Shizuku mode)
-    if (isFirewallManager.value.name() == FirewallStatus.LOADING().name() && !isShizukuMode) {
+    // Progress dialog overlay - appears on top of everything (but not in Shizuku or root mode, which apply in a moment)
+    if (isFirewallManager.value.name() == FirewallStatus.LOADING().name() && !isShizukuMode && !isRootMode) {
         MaterialYouProgressDialog(
             progress = isFirewallManager.value.getRulesLoaded(),
             onDismiss = { /* Cannot dismiss during loading */ }

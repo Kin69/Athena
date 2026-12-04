@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.kin.athena.R
@@ -37,15 +38,25 @@ fun RootAccess.message(): Int? = when (this) {
 }
 
 @Composable
-fun RootStatusLine(access: RootAccess, onRetry: () -> Unit) {
-    val message = access.message() ?: return
-    Text(
-        text = stringResource(message),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.error,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onRetry)
-            .padding(horizontal = 24.dp, vertical = 6.dp)
-    )
+fun RootStatusLine(message: Int?, notBlockable: Int, onClick: () -> Unit) {
+    if (message != null) {
+        Text(
+            text = stringResource(message),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 24.dp, vertical = 6.dp)
+        )
+    } else if (notBlockable > 0) {
+        Text(
+            text = pluralStringResource(R.plurals.home_root_not_blockable, notBlockable, notBlockable),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 6.dp)
+        )
+    }
 }

@@ -33,6 +33,7 @@ import com.kin.athena.core.logging.Logger
 import com.kin.athena.domain.model.Application
 import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
 import com.kin.athena.service.firewall.utils.FirewallStatus
+import com.kin.athena.service.root.RootFirewall
 import com.kin.athena.service.root.service.RootConnectionService
 import com.kin.athena.service.shizuku.ShizukuConnectionService
 import com.kin.athena.service.shizuku.ShizukuFirewallController
@@ -95,7 +96,7 @@ class FirewallStateManager @Inject constructor() {
 class FirewallManager @Inject constructor(
     private val firewallStateManager: FirewallStateManager,
     @ApplicationContext private val context: Context,
-    private val rootService: FirewallService,
+    private val rootFirewall: RootFirewall,
     private val vpnService: FirewallService,
     private val shizukuService: FirewallService,
     private val shizukuController: ShizukuFirewallController,
@@ -114,6 +115,25 @@ class FirewallManager @Inject constructor(
         updateService()
         bindService()
         followShizuku()
+        followRoot()
+    }
+
+    // In root mode the shield shows what the kernel holds, as RootFirewall reads it back. After process death the mode
+    // comes from Settings, not from the default (VPN).
+    private fun followRoot() {
+        externalScope.launch {
+            preferencesUseCases.loadSettings.execute().fold(
+                ifSuccess = { settings ->
+                    if (settings.useRootMode == true && firewallStateManager.mode == FirewallMode.VPN) {
+                        Logger.debug { "[Fw] Root mode in Settings, mode ${firewallStateManager.mode} -> ROOT" }
+                        firewallStateManager.mode = FirewallMode.ROOT
+                        updateService()
+                    }
+                },
+                ifFailure = {}
+            )
+            rootFirewall.status.collect { if (firewallStateManager.mode == FirewallMode.ROOT) update(it) }
+        }
     }
 
     /**
@@ -135,7 +155,7 @@ class FirewallManager @Inject constructor(
 
     private fun updateService() {
         currentService.value = when(firewallStateManager.mode) {
-            FirewallMode.ROOT -> boundRootService ?: rootService
+            FirewallMode.ROOT -> rootFirewall
             FirewallMode.VPN -> vpnService
             FirewallMode.SHIZUKU -> shizukuService
         }
@@ -148,19 +168,10 @@ class FirewallManager @Inject constructor(
     @Volatile
     private var boundVpnServer: VpnConnectionServer? = null
 
-    // The same for root: the module's RootConnectionService is never started, so it does nothing
-    @Volatile
-    private var boundRootService: RootConnectionService? = null
-
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(className: ComponentName, service: IBinder) {
             Logger.debug { "[Fw] Bound to ${className.shortClassName} mode=${firewallStateManager.mode}" }
-            boundRootService = (service as? RootConnectionService.RootBinder)?.service
-            currentService.value = when (firewallStateManager.mode) {
-                FirewallMode.ROOT -> boundRootService ?: rootService
-                FirewallMode.VPN -> vpnService
-                FirewallMode.SHIZUKU -> shizukuService
-            }
+            updateService()
             boundVpnServer = (service as? VpnConnectionServer.VpnConnection)?.service
             isServiceBound = true
         }
@@ -168,7 +179,6 @@ class FirewallManager @Inject constructor(
         override fun onServiceDisconnected(componentName: ComponentName) {
             Logger.debug { "[Fw] Service ${componentName.shortClassName} disconnected (process died?)" }
             boundVpnServer = null
-            boundRootService = null
             isServiceBound = false
         }
     }
@@ -204,7 +214,8 @@ class FirewallManager @Inject constructor(
     private fun bindService() {
         try {
             val intent = when (firewallStateManager.mode) {
-                FirewallMode.ROOT -> Intent(context, RootConnectionService::class.java)
+                // RootFirewall is in this process: nothing to bind
+                FirewallMode.ROOT -> return
                 FirewallMode.VPN -> Intent(context, VpnConnectionServer::class.java)
                 FirewallMode.SHIZUKU -> Intent(context, ShizukuConnectionService::class.java)
             }
@@ -220,7 +231,6 @@ class FirewallManager @Inject constructor(
         if (isServiceBound) {
             context.unbindService(serviceConnection)
             boundVpnServer = null
-            boundRootService = null
             isServiceBound = false
         }
     }
@@ -230,6 +240,8 @@ class FirewallManager @Inject constructor(
         if (firewallStateManager.mode == FirewallMode.SHIZUKU) {
             // The controller applies the whole app list, whether or not the firewall is on yet
             shizukuController.requestReconcile("rules")
+        } else if (firewallStateManager.mode == FirewallMode.ROOT) {
+            rootFirewall.updateRules(application)
         } else if (isServiceBound) {
             // In VPN mode the running server reloads the rules and then resets the changed app's connections
             val service = if (firewallStateManager.mode == FirewallMode.VPN) boundVpnServer ?: currentService.value else currentService.value
@@ -243,8 +255,19 @@ class FirewallManager @Inject constructor(
         Logger.debug { "[Fw] setFirewallMode ${firewallStateManager.mode} -> $mode" }
         // Another mode takes over: the Shizuku firewall removes its blocks, which would stay under it
         if (mode != FirewallMode.SHIZUKU && shizukuController.wanted.value) shizukuController.setWanted(false)
-        updateService()
+        // The same for root: its rules would stay under the other mode
+        if (mode != FirewallMode.ROOT && firewallStateManager.mode == FirewallMode.ROOT) rootFirewall.leave()
         firewallStateManager.mode = mode
+        updateService()
+    }
+
+    /** Root mode was turned off in Settings: its rules go, whatever the shield shows. */
+    fun leaveRoot() = rootFirewall.leave()
+
+    /** Debug: removes Athena's root rules, also any an earlier version left. */
+    fun clearRoot() {
+        setRunning(false)
+        rootFirewall.clear()
     }
 
     /**
@@ -384,7 +407,7 @@ class FirewallManager @Inject constructor(
 
     fun setDnsBlocking(enabled: Boolean) {
         Logger.debug { "[Fw] setDnsBlocking enabled=$enabled bound=$isServiceBound" }
-        if (isServiceBound) {
+        if (isServiceBound || firewallStateManager.mode == FirewallMode.ROOT) {
             currentService.value?.setDnsBlocking(enabled) ?: Logger.warn("Cannot set DNS blocking: Service is not bound.")
         } else {
             Logger.warn("Cannot set DNS blocking: Service is not bound.")
@@ -392,7 +415,7 @@ class FirewallManager @Inject constructor(
     }
     
     fun isDnsBlockingEnabled(): Boolean {
-        return if (isServiceBound) {
+        return if (isServiceBound || firewallStateManager.mode == FirewallMode.ROOT) {
             currentService.value?.isDnsBlockingEnabled() ?: false
         } else {
             Logger.warn("Cannot get DNS blocking status: Service is not bound.")

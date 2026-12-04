@@ -138,6 +138,15 @@
     <string name="home_root_timeout">The root request was not answered. Tap to retry</string>
     <string name="root_not_started">Root firewall not started: no root access. Allow Athena in your root manager</string>
     <string name="root_cleanup_failed">Some firewall rules could not be removed. Restart the phone to remove them</string>
+    <string name="home_root_apply_failed">Could not apply the rules. Tap to retry</string>
+    <string name="home_root_ipv6_failed">IPv6 rules could not be applied. Apps can still use IPv6. Tap to retry</string>
+    <string name="home_root_stop_failed">Some blocks could not be removed. Tap to retry</string>
+    <string name="home_root_always_on">Athena is the Always-on VPN. Turn it off in Settings > VPN, or apps lose internet in root mode</string>
+    <string name="home_root_netd_missing">An older Athena version removed Android\'s own network rules. Restart the phone to restore Data Saver and data limits</string>
+    <plurals name="home_root_not_blockable">
+        <item quantity="one">%d system app can\'t be blocked in root mode</item>
+        <item quantity="other">%d system apps can\'t be blocked in root mode</item>
+    </plurals>
     <string name="home_shizuku_waiting">Start or restart Shizuku to turn the firewall on</string>
     <string name="home_shizuku_permission">Allow Athena in Shizuku. Tap to ask</string>
     <string name="home_shizuku_applying">Applying rules…</string>

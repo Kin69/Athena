@@ -35,7 +35,6 @@ import com.kin.athena.presentation.screens.settings.components.SettingsScaffold
 import com.kin.athena.presentation.screens.settings.components.settingsContainer
 import com.kin.athena.presentation.screens.settings.subSettings.dns.root.HostsManager
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
-import com.kin.athena.service.root.service.RootConnectionService
 
 @Composable
 fun DebugScreen(
@@ -54,7 +53,7 @@ fun DebugScreen(
                   title = stringResource(R.string.debug_delete_iptables),
                   actionType = SettingType.CUSTOM,
                   customAction = { onExit ->
-                        ClearChainSheet(onExit)
+                        ClearChainSheet(settingsViewModel, onExit)
                   }
               )
               SettingsBox(
@@ -70,9 +69,8 @@ fun DebugScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ClearChainSheet(onExit: () -> Unit) {
+fun ClearChainSheet(settingsViewModel: SettingsViewModel, onExit: () -> Unit) {
     val disableState = rememberModalBottomSheetState()
-    val context = LocalContext.current
 
 
     PermissionModal(
@@ -83,8 +81,8 @@ fun ClearChainSheet(onExit: () -> Unit) {
             onExit()
         },
         onPermissionRequest = {
-            // Same clean-up as a stop, in the service
-            RootConnectionService.stop(context)
+            // Athena's own rules only, both families
+            settingsViewModel.clearRootRules()
             onExit()
         },
         sheetState = disableState,

@@ -22,10 +22,11 @@ import android.os.Build
 import com.kin.athena.data.service.ConnectionStateManager
 import com.kin.athena.data.service.NetworkManager
 import com.kin.athena.domain.usecase.application.ApplicationUseCases
+import com.kin.athena.domain.usecase.networkFilter.NetworkFilterUseCases
 import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
 import com.kin.athena.service.firewall.handler.RuleHandler
 import com.kin.athena.service.root.nflog.NflogManager
-import com.kin.athena.service.root.service.RootConnectionService
+import com.kin.athena.service.root.RootFirewall
 import com.kin.athena.service.shizuku.AndroidShizukuPlatform
 import com.kin.athena.service.shizuku.AppShizukuRuleStore
 import com.kin.athena.service.shizuku.ShizukuClient
@@ -56,20 +57,16 @@ object FirewallModule {
 
     @Provides
     @Singleton
-    fun provideRootConnectionService(
-        ruleHandler: RuleHandler,
-        packageUseCases: ApplicationUseCases,
-        networkLogger: NflogManager,
-        preferencesUseCases: PreferencesUseCases,
+    fun provideRootFirewall(
         @ApplicationContext context: Context,
-        ): RootConnectionService {
-        return RootConnectionService().apply {
-            this.firewallRulesHandler = ruleHandler
-            this.packageManager = packageUseCases
-            this.networkLogger = networkLogger
-            this.preferencesUseCases = preferencesUseCases
-            appContext = context
-        }
+        applicationUseCases: ApplicationUseCases,
+        preferencesUseCases: PreferencesUseCases,
+        networkFilterUseCases: NetworkFilterUseCases,
+        networkLogger: NflogManager,
+        ruleHandler: RuleHandler,
+        @RulesModule.ApplicationScope scope: CoroutineScope
+    ): RootFirewall {
+        return RootFirewall(context, applicationUseCases, preferencesUseCases, networkFilterUseCases, networkLogger, ruleHandler, scope)
     }
 
     @Provides
@@ -135,14 +132,14 @@ object FirewallModule {
     fun provideFirewallManager(
         firewallStateManager: FirewallStateManager,
         @ApplicationContext context: Context,
-        rootService: RootConnectionService,
+        rootFirewall: RootFirewall,
         vpnService: VpnConnectionServer,
         shizukuService: ShizukuConnectionService,
         shizukuController: ShizukuFirewallController,
         preferencesUseCases: PreferencesUseCases,
         @RulesModule.ApplicationScope externalScope: CoroutineScope
     ): FirewallManager {
-        val firewallManager = FirewallManager(firewallStateManager, context, rootService, vpnService, shizukuService, shizukuController, preferencesUseCases, externalScope)
+        val firewallManager = FirewallManager(firewallStateManager, context, rootFirewall, vpnService, shizukuService, shizukuController, preferencesUseCases, externalScope)
         shizukuService.firewallManager = firewallManager
         return firewallManager
     }
