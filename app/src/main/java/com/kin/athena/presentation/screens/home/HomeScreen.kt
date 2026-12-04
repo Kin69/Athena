@@ -130,6 +130,7 @@ import com.kin.athena.presentation.screens.settings.components.SettingDialog
 import com.kin.athena.presentation.screens.settings.components.SettingType
 import com.kin.athena.presentation.screens.settings.components.SettingsBox
 import com.kin.athena.presentation.components.material.MaterialText
+import com.kin.athena.presentation.screens.home.components.RootStatusLine
 import com.kin.athena.presentation.screens.home.components.ShizukuStatusLine
 import com.kin.athena.service.shizuku.ShizukuState
 import com.kin.athena.presentation.components.CircleWrapper
@@ -185,6 +186,7 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val isFirewallManager = homeViewModel.firewallManager.rulesLoaded.collectAsState()
     val shizukuState = homeViewModel.shizukuController.state.collectAsState()
+    val rootAccess = homeViewModel.rootAccess.collectAsState()
     val isShizukuMode = settingsViewModel.settings.value.useShizukuMode == true
     val context = LocalContext.current
     
@@ -366,6 +368,13 @@ fun HomeScreen(
                         onRetry = { homeViewModel.shizukuController.requestReconcile("retry") },
                         onRequestPermission = { homeViewModel.shizukuController.requestPermission() }
                     )
+                    Box(modifier = Modifier.weight(1f)) {
+                        HomeScreenContent(settingsViewModel, homeViewModel, context, onApplicationClicked)
+                    }
+                }
+            } else if (settingsViewModel.settings.value.useRootMode == true) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    RootStatusLine(rootAccess.value) { homeViewModel.retryRoot() }
                     Box(modifier = Modifier.weight(1f)) {
                         HomeScreenContent(settingsViewModel, homeViewModel, context, onApplicationClicked)
                     }
@@ -782,15 +791,16 @@ private fun handleFirewallClick(homeViewModel: HomeViewModel, context: Context, 
         }
         settings.useRootMode == true -> {
             CoroutineScope(Dispatchers.IO).launch {
-                if (isRootGranted()) {
+                // Turning off never waits for a grant; a refused grant shows under the search bar
+                if (isFirewallManager.not().name() == FirewallStatus.OFFLINE.name()) {
+                    homeViewModel.updateFirewallStatus(FirewallStatus.OFFLINE, FirewallMode.ROOT)
+                } else if (isRootGranted()) {
                     val hostManager = HostsManager(context, emptyList()).isHostsWritable()
                     if (config.hosts.items.isNotEmpty() && !hostManager.first)  {
                         homeViewModel.updateMagiskError(true)
                     } else {
                         homeViewModel.updateFirewallStatus(isFirewallManager.not(), FirewallMode.ROOT)
                     }
-                } else {
-                    settingsViewModel.update(settingsViewModel.settings.value.copy(useRootMode = false))
                 }
             }
         }

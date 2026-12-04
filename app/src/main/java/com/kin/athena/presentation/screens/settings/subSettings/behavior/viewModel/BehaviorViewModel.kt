@@ -22,7 +22,9 @@ import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kin.athena.core.logging.Logger
+import com.kin.athena.core.utils.RootAccess
 import com.kin.athena.domain.usecase.application.ApplicationUseCases
+import com.kin.athena.presentation.screens.home.components.message
 import com.kin.athena.service.utils.manager.FirewallManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -66,6 +68,14 @@ class BehaviorViewModel @Inject constructor(
         }
     }
     
+    fun showRootMessage(access: RootAccess) {
+        Toast.makeText(
+            context,
+            context.getString(access.message() ?: com.kin.athena.R.string.home_root_denied),
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
     fun showRootDisabledMessage() {
         Toast.makeText(
             context, 

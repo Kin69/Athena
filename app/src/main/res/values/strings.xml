@@ -133,6 +133,9 @@
     <string name="home_apps_load_failed">Could not load the app list</string>
     <string name="home_apps_none_shown">No apps to show. System apps and apps without network permission are hidden unless the app list settings show them</string>
     <string name="home_gms_warning">Incoming messages are received by Google Play Services and cannot be blocked by blocking this app</string>
+    <string name="home_root_denied">Root access was denied. Allow Athena in your root manager, then tap to retry</string>
+    <string name="home_root_missing">Root is not available. Allow Athena in your root manager, then tap to retry</string>
+    <string name="home_root_timeout">The root request was not answered. Tap to retry</string>
     <string name="root_not_started">Root firewall not started: no root access. Allow Athena in your root manager</string>
     <string name="root_cleanup_failed">Some firewall rules could not be removed. Restart the phone to remove them</string>
     <string name="home_shizuku_waiting">Start or restart Shizuku to turn the firewall on</string>

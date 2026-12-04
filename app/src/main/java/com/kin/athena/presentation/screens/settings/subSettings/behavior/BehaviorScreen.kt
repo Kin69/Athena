@@ -37,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.kin.athena.R
+import com.kin.athena.core.utils.RootShell
 import com.kin.athena.core.utils.grantRootAccess
 import com.kin.athena.core.utils.ShizukuUtils
 import androidx.compose.material.icons.rounded.Android
@@ -114,12 +115,14 @@ fun BehaviorScreen(
                         behaviorViewModel.showFirewallDisableMessage()
                     } else {
                         if (settings.settings.value.useRootMode == null) {
-                            CoroutineScope(Dispatchers.IO).launch {
+                            CoroutineScope(Dispatchers.Main).launch {
                                 if (grantRootAccess()) {
                                     settings.update(settings.settings.value.copy(
                                         useRootMode = true,
                                         useShizukuMode = null
                                     ))
+                                } else {
+                                    behaviorViewModel.showRootMessage(RootShell.access.value)
                                 }
                             }
                         } else {

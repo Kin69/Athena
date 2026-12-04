@@ -30,6 +30,7 @@ import androidx.lifecycle.viewModelScope
 import com.kin.athena.core.utils.Result
 import com.kin.athena.R
 import com.kin.athena.core.logging.Logger
+import com.kin.athena.core.utils.RootAccess
 import com.kin.athena.core.utils.RootShell
 import com.kin.athena.core.utils.extensions.currentApplication
 import com.kin.athena.core.utils.extensions.getApplicationIcon
@@ -53,6 +54,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -133,6 +135,7 @@ class HomeViewModel @Inject constructor(
     private val _rootUncleaned = mutableStateOf(false)
     val rootUncleaned: State<Boolean> get() = _rootUncleaned
 
+    val rootAccess: StateFlow<RootAccess> = RootShell.access
     private var rootChecked = false
 
     private val _magiskError = mutableStateOf(false)
@@ -647,6 +650,10 @@ class HomeViewModel @Inject constructor(
             }
             if (firewallManager.rulesLoaded.value == FirewallStatus.OFFLINE) RootShell.close()
         }
+    }
+
+    fun retryRoot() {
+        viewModelScope.launch { RootShell.check() }
     }
 
     fun cleanRoot() {
