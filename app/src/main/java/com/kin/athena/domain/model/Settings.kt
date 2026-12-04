@@ -65,6 +65,10 @@ data class Settings(
     
     //Shizuku
     val useShizukuMode: Boolean? = null,
+    // Written by the Shizuku firewall: the app ids it denied on Android's firewall chain (comma separated; null until
+    // its first apply), and whether it found the chain off before turning it on
+    val shizukuOwnedAppIds: String? = null,
+    val shizukuChainFoundOff: Boolean = false,
 
     // Themes
     val automaticTheme: Boolean = true,

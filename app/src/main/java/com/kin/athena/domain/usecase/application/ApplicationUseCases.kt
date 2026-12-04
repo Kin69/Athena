@@ -32,5 +32,7 @@ data class ApplicationUseCases(
     val handlePackageChange: HandlePackageChange,
     val reconcileApplications: ReconcileApplications,
     val setNetworkAccess: SetNetworkAccess,
-    val updateScannedInfo: UpdateScannedInfo
+    val updateScannedInfo: UpdateScannedInfo,
+    val getAccessRows: GetAccessRows,
+    val observeAccessRows: ObserveAccessRows
 )

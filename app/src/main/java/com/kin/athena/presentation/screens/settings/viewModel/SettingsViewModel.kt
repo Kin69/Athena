@@ -217,7 +217,12 @@ class SettingsViewModel @Inject constructor(
 
     // firewallRunning and vpnRestartTimes are written by the firewall services: keep their stored values, not this copy
     private suspend fun save(settings: Settings) = preferenceUseCases.updateSettings.execute { stored ->
-        settings.copy(firewallRunning = stored.firewallRunning, vpnRestartTimes = stored.vpnRestartTimes)
+        settings.copy(
+            firewallRunning = stored.firewallRunning,
+            vpnRestartTimes = stored.vpnRestartTimes,
+            shizukuOwnedAppIds = stored.shizukuOwnedAppIds,
+            shizukuChainFoundOff = stored.shizukuChainFoundOff
+        )
     }
 
     fun update(newSettings: Settings, onSuccess: (() -> Unit)? = null) {

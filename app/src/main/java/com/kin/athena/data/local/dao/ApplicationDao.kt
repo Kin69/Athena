@@ -25,6 +25,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import com.kin.athena.core.utils.constants.AppConstants
+import com.kin.athena.domain.model.AccessRow
 import com.kin.athena.domain.model.Application
 import kotlinx.coroutines.flow.Flow
 
@@ -57,6 +58,12 @@ interface ApplicationDao {
 
     @Query("SELECT package_id FROM applications")
     suspend fun getAllPackageIds(): List<String>
+
+    @Query("SELECT package_id, internet_access, cellular_access FROM applications")
+    suspend fun getAccessRows(): List<AccessRow>
+
+    @Query("SELECT package_id, internet_access, cellular_access FROM applications")
+    fun observeAccessRows(): Flow<List<AccessRow>>
 
     @Query("""
         SELECT * FROM applications

@@ -18,6 +18,7 @@
 package com.kin.athena.data.repository
 
 import com.kin.athena.data.local.provider.DatabaseProvider
+import com.kin.athena.domain.model.AccessRow
 import com.kin.athena.domain.model.AccessType
 import com.kin.athena.domain.model.Application
 import com.kin.athena.domain.repository.ApplicationRepository
@@ -62,6 +63,14 @@ class ApplicationRepositoryImpl @Inject constructor(
 
     override suspend fun getAllPackageIds(): List<String> {
         return provider.applicationDao().getAllPackageIds()
+    }
+
+    override suspend fun getAccessRows(): List<AccessRow> {
+        return provider.applicationDao().getAccessRows()
+    }
+
+    override fun observeAccessRows(): Flow<List<AccessRow>> {
+        return provider.applicationDao().observeAccessRows()
     }
 
     override suspend fun updateScannedInfo(applications: List<Application>) {

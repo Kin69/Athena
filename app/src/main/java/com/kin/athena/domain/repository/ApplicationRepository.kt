@@ -16,6 +16,7 @@
 */
 package com.kin.athena.domain.repository
 
+import com.kin.athena.domain.model.AccessRow
 import com.kin.athena.domain.model.AccessType
 import com.kin.athena.domain.model.Application
 import kotlinx.coroutines.flow.Flow
@@ -40,6 +41,10 @@ interface ApplicationRepository {
     suspend fun isPackageIdExists(packageId: String): Boolean
     
     suspend fun getAllPackageIds(): List<String>
+
+    suspend fun getAccessRows(): List<AccessRow>
+
+    fun observeAccessRows(): Flow<List<AccessRow>>
 
     suspend fun updateScannedInfo(applications: List<Application>)
     
