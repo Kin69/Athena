@@ -63,7 +63,7 @@ sealed class ShizukuState {
 
     data class Summary(val enforced: Int, val unverified: Int, val failed: Int, val notBlockable: Int)
 
-    enum class FailReason { SERVICE_TIMEOUT, SERVICE_STOPPED, NO_PERMISSION, API_MISSING, CHAIN_OFF, ERROR }
+    enum class FailReason { SERVICE_TIMEOUT, SERVICE_STOPPED, NOT_RESPONDING, NO_PERMISSION, API_MISSING, CHAIN_OFF, ERROR }
 
     /** The shield: ON only while the rules are in force, OFF while they are not, LOADING in between */
     fun toFirewallStatus(): FirewallStatus = when (this) {
@@ -150,6 +150,7 @@ class ShizukuFirewallController(
     data class Timing(
         val bindTimeoutMs: Long = 10_000L,
         val retryDelayMs: Long = 2_000L,
+        val watchdogMs: Long = 15_000L,
         val debounceMs: Long = 300L,
         val crashWindowMs: Long = 60_000L,
         val now: () -> Long = { SystemClock.elapsedRealtime() }
@@ -282,12 +283,20 @@ class ShizukuFirewallController(
                 why = reasons.joinToString(",")
                 reasons.clear()
             }
+            // A binder call to a Shizuku that does not answer blocks this coroutine: say so while it waits
+            val watchdog = scope.launch {
+                delay(timing.watchdogMs)
+                Logger.warn("[Shizuku] no answer from Shizuku for ${timing.watchdogMs} ms why=$why")
+                publish(if (_wanted.value) ShizukuState.Failed(ShizukuState.FailReason.NOT_RESPONDING, null) else ShizukuState.StopFailed(null))
+            }
             try {
                 runOnce(why, attempt = 0)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Logger.error("[Shizuku] reconcile why=$why failed: ${e.message}", e)
+            } finally {
+                watchdog.cancel()
             }
             done.value = maxOf(done.value, upTo)
         }

@@ -73,6 +73,7 @@ fun ShizukuStatusLine(state: ShizukuState, onRetry: () -> Unit, onRequestPermiss
             when (state.reason) {
                 ShizukuState.FailReason.SERVICE_TIMEOUT -> stringResource(R.string.home_shizuku_failed_timeout)
                 ShizukuState.FailReason.SERVICE_STOPPED -> stringResource(R.string.home_shizuku_failed_stopped)
+                ShizukuState.FailReason.NOT_RESPONDING -> stringResource(R.string.home_shizuku_not_responding)
                 ShizukuState.FailReason.NO_PERMISSION -> stringResource(R.string.home_shizuku_failed_permission)
                 ShizukuState.FailReason.API_MISSING -> stringResource(R.string.home_shizuku_failed_api)
                 ShizukuState.FailReason.CHAIN_OFF -> stringResource(R.string.home_shizuku_failed_chain)

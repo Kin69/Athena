@@ -155,6 +155,7 @@
     <string name="home_shizuku_frozen">Shizuku stopped. The blocks stay on until the phone restarts, and changes wait until Shizuku runs again</string>
     <string name="home_shizuku_failed_timeout">Shizuku did not start Athena\'s service. Tap to retry</string>
     <string name="home_shizuku_failed_stopped">Athena\'s Shizuku service stopped. Tap to retry</string>
+    <string name="home_shizuku_not_responding">Shizuku is not responding. Tap to retry</string>
     <string name="home_shizuku_failed_permission">Shizuku is not allowed to change the firewall. Tap to retry</string>
     <string name="home_shizuku_failed_api">This Android version can\'t block apps through Shizuku</string>
     <string name="home_shizuku_failed_chain">Android\'s firewall did not turn on. Tap to retry</string>
