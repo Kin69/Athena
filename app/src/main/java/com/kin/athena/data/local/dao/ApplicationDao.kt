@@ -108,10 +108,11 @@ interface ApplicationDao {
     @Query("UPDATE applications SET is_pinned = :isPinned WHERE package_id = :packageId")
     suspend fun updatePinnedStatus(packageId: String, isPinned: Boolean)
 
-    @Query("UPDATE applications SET internet_access = :allowed WHERE package_id = :packageId")
+    // Apps that share a uid share its access
+    @Query("UPDATE applications SET internet_access = :allowed WHERE uid = (SELECT uid FROM applications WHERE package_id = :packageId)")
     suspend fun updateWifiAccess(packageId: String, allowed: Boolean): Int
 
-    @Query("UPDATE applications SET cellular_access = :allowed WHERE package_id = :packageId")
+    @Query("UPDATE applications SET cellular_access = :allowed WHERE uid = (SELECT uid FROM applications WHERE package_id = :packageId)")
     suspend fun updateCellularAccess(packageId: String, allowed: Boolean): Int
 
     @Query("UPDATE applications SET bypass_vpn = :bypassVpn WHERE package_id = :packageId")

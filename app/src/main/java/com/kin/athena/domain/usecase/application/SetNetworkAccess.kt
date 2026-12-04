@@ -27,7 +27,7 @@ import javax.inject.Inject
 class SetNetworkAccess @Inject constructor(
     private val packageRepository: ApplicationRepository
 ) {
-    /** Sets [packageId]'s access on [accessType] to [allowed], only that column, and returns the saved row. */
+    /** Sets [packageId]'s access on [accessType] to [allowed], also for apps sharing its uid, and returns the saved row. */
     suspend fun execute(packageId: String, accessType: AccessType, allowed: Boolean): Result<Application, Error> {
         return try {
             if (packageRepository.updateNetworkAccess(packageId, accessType, allowed) == 0) {

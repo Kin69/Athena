@@ -415,6 +415,10 @@ class HomeViewModel @Inject constructor(
             pendingRows[packageEntity.packageID]?.takeIf { it.row === packageEntity }?.settledAfterRead = readCount
             Logger.info("HomeViewModel: Database updated for ${packageEntity.packageID}")
 
+            // Apps that share the uid got the same access, show them with it
+            val shown = (_applicationState.value as? ApplicationListState.Success)?.applications
+            if (shown?.any { it.uid == packageEntity.uid && it.packageID != packageEntity.packageID } == true) refreshList()
+
             if (firewallManager.rulesLoaded.value == FirewallStatus.ONLINE) {
                 withContext(Dispatchers.IO) {
                     firewallManager.updateFirewallRules(packageEntity)
