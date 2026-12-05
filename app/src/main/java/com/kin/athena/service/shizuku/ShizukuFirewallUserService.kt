@@ -37,7 +37,11 @@ class ShizukuFirewallUserService(context: Context?) : IShizukuFirewallService.St
     constructor() : this(null)
 
     init {
-        stopStaleCopies()
+        // Once this service's binder reached Athena: a stale copy dying first would drop that binder in Shizuku's client
+        Thread {
+            SystemClock.sleep(STALE_DELAY_MS)
+            stopStaleCopies()
+        }.start()
     }
 
     // One batch at a time: a stop never runs in the middle of an apply
@@ -183,6 +187,8 @@ class ShizukuFirewallUserService(context: Context?) : IShizukuFirewallService.St
     }
 
     companion object {
+        private const val STALE_DELAY_MS = 1_500L
+
         const val KEY_USERS = "users"
         const val KEY_CHAIN_BEFORE = "chainBefore"
         const val KEY_FAILED_UIDS = "failedUids"
