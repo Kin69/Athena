@@ -62,6 +62,9 @@ class ShizukuFirewallUserService(context: Context?) : IShizukuFirewallService.St
     @Volatile
     private var wifi = IntArray(0)
 
+    // A new split holds nothing yet: bits on OEM_DENY_3 of an earlier process are released before its first update
+    private var firstSync = true
+
     override fun destroy() {
         Logger.info("ShizukuFirewallUserService: destroy() called")
         try {
@@ -80,7 +83,10 @@ class ShizukuFirewallUserService(context: Context?) : IShizukuFirewallService.St
         wifiAppIds: IntArray,
         enableChain: Boolean
     ): Bundle {
-        // First, so an app moving between the split and OEM_DENY_3 ends with Athena's write on it
+        // Releases, then the split, then denies: an app moving between the split and OEM_DENY_3 ends with the right bit
+        val release = if (firstSync && split != null) (releaseAppIds + wifiAppIds).distinct().toIntArray() else releaseAppIds
+        firstSync = false
+        val released = synchronized(lock) { chain.sync(IntArray(0), release, IntArray(0), meteredReleaseAppIds, false) }
         if (split != null) {
             try {
                 val users = UserIds.get()
@@ -91,7 +97,15 @@ class ShizukuFirewallUserService(context: Context?) : IShizukuFirewallService.St
                 wifi = IntArray(0)
             }
         }
-        val result = synchronized(lock) { chain.sync(denyAppIds, releaseAppIds, meteredAppIds, meteredReleaseAppIds, enableChain) }
+        val denied = synchronized(lock) { chain.sync(denyAppIds, IntArray(0), meteredAppIds, IntArray(0), enableChain) }
+        val result = SyncResult(
+            users = denied.users,
+            chainBefore = released.chainBefore,
+            failed = released.failed + denied.failed,
+            chainError = denied.chainError,
+            error = denied.error ?: released.error?.takeIf { denyAppIds.isEmpty() || released.failed.isEmpty() },
+            meteredFailed = released.meteredFailed + denied.meteredFailed
+        )
         return Bundle().apply {
             putIntArray(KEY_USERS, result.users)
             putInt(KEY_CHAIN_BEFORE, result.chainBefore)

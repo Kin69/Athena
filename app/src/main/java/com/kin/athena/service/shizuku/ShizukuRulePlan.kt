@@ -86,13 +86,14 @@ class ShizukuRulePlan private constructor(
     /**
      * The app ids to release on OEM_DENY_3: what Athena denied there before ([owned]) or held as Wi-Fi only
      * ([ownedWifi]) and no longer wants, and with [seed] (the first apply of this version) every other app, which
-     * clears what earlier versions left behind once. The network split owns the bits of the current Wi-Fi-only apps.
+     * clears what earlier versions left behind once. The network split owns the bits of the apps it already holds; an
+     * app new to it is released first, so the split starts from a clean bit.
      */
     fun releaseFor(owned: Set<Int>, ownedWifi: Set<Int>, seed: Boolean): IntArray {
         val release = (owned + ownedWifi).toMutableSet()
-        if (seed) release += allowedAppIds.toList()
+        if (seed) release += allowedAppIds.toList() + wifi.toList()
         release -= deny.toSet()
-        release -= wifi.toSet()
+        release -= wifi.filter { it in ownedWifi }.toSet()
         return release.sorted().toIntArray()
     }
 
