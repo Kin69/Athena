@@ -50,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.kin.athena.R
+import com.kin.athena.service.shizuku.BlockKind
 import com.kin.athena.core.utils.extensions.getAppNameFromPackage
 import com.kin.athena.core.utils.extensions.getApplicationIcon
 import com.kin.athena.core.utils.extensions.getApplicationName
@@ -190,37 +192,17 @@ private fun PackageDetails(
             }
         }
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center
-            ) {
-                // Check protection mode
-                val isRootMode = settings.settings.value.useRootMode == true
-                val isShizukuMode = settings.settings.value.useShizukuMode == true
+            // Check protection mode
+            val isRootMode = settings.settings.value.useRootMode == true
+            val isShizukuMode = settings.settings.value.useShizukuMode == true
+            val allowed = stringResource(id = R.string.network_allowed)
+            val blocked = stringResource(id = R.string.network_blocked)
 
-                if (isShizukuMode) {
-                    // In Shizuku mode, show only one "Network" button
-                    if (!packageEntity.bypassVpn) {
-                        NetworkOption(
-                            icon = Icons.Rounded.Wifi,
-                            label = stringResource(id = R.string.settings_network),
-                            cornerShape = RoundedCornerShape(32.dp),
-                            onClick = {
-                                // Toggle both WiFi and Cellular access together
-                                val newAccess = !(packageEntity.internetAccess && packageEntity.cellularAccess)
-                                val updated = packageEntity.copy(
-                                    internetAccess = newAccess,
-                                    cellularAccess = newAccess
-                                )
-                                viewModel.updatePackage(updated)
-                                homeViewModel.updatePackage(updated, updateUI = true)
-                            },
-                            color = if (packageEntity.internetAccess && packageEntity.cellularAccess) 
-                                MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                        )
-                    }
-                } else {
-                    // Normal mode - show WiFi and Cellular buttons separately
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center
+                ) {
                     if (!packageEntity.bypassVpn) {
                         // Show WiFi button only if not bypassing VPN
                         NetworkOption(
@@ -232,7 +214,8 @@ private fun PackageDetails(
                                 viewModel.updatePackage(updated)
                                 homeViewModel.updatePackage(updated, updateUI = true)
                             },
-                            color = if (packageEntity.internetAccess) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                            color = if (packageEntity.internetAccess) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                            state = if (packageEntity.internetAccess) allowed else blocked
                         )
                         Spacer(modifier = Modifier.width(1.dp))
                     }
@@ -261,16 +244,39 @@ private fun PackageDetails(
                         Spacer(modifier = Modifier.width(1.dp))
                         NetworkOption(
                             icon = Icons.Rounded.SignalCellularAlt,
-                            label = stringResource(id = R.string.network_cellular),
+                            label = stringResource(id = if (isShizukuMode) R.string.network_cellular_shizuku else R.string.network_cellular),
                             cornerShape = RoundedCornerShape(topEnd = 32.dp, bottomEnd = 32.dp),
                             onClick = {
                                 val updated = packageEntity.copy(cellularAccess = !packageEntity.cellularAccess)
                                 viewModel.updatePackage(updated)
                                 homeViewModel.updatePackage(updated, updateUI = true)
                             },
-                            color = if (packageEntity.cellularAccess) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                            color = if (packageEntity.cellularAccess) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                            state = if (packageEntity.cellularAccess) allowed else blocked
                         )
                     }
+                }
+
+                // What a block on one network does in Shizuku mode
+                val shizukuKind = homeViewModel.shizukuController.appStatus.collectAsState().value[packageEntity.packageID]?.kind
+                val shizukuHint = when {
+                    !isShizukuMode || packageEntity.bypassVpn -> null
+                    // Shares its uid with an app blocked on the other network
+                    shizukuKind == BlockKind.ALL -> null
+                    !packageEntity.cellularAccess && packageEntity.internetAccess -> R.string.details_shizuku_cellular_hint
+                    !packageEntity.internetAccess && packageEntity.cellularAccess -> R.string.details_shizuku_wifi_hint
+                    else -> null
+                }
+                shizukuHint?.let {
+                    Text(
+                        text = stringResource(id = it),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 24.dp, top = 12.dp, end = 24.dp)
+                    )
                 }
             }
         }

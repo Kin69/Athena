@@ -244,11 +244,10 @@ fun BehaviorScreen(
             )
         }
         settingsContainer {
-            // Shizuku mode has one block for every network
-            val shizukuNote = if (settings.settings.value.useShizukuMode == true) ". " + stringResource(id = R.string.behavior_shizuku_networks) else ""
+            val isShizukuMode = settings.settings.value.useShizukuMode == true
             SettingsBox(
                 title = stringResource(id = R.string.behavior_block_wifi_default),
-                description = stringResource(id = R.string.behavior_block_wifi_default_desc) + shizukuNote,
+                description = stringResource(id = if (isShizukuMode) R.string.behavior_block_wifi_default_desc_shizuku else R.string.behavior_block_wifi_default_desc),
                 icon = IconType.VectorIcon(Icons.Rounded.WifiOff),
                 actionType = SettingType.SWITCH,
                 variable = !settings.settings.value.wiFiDefault,
@@ -263,7 +262,7 @@ fun BehaviorScreen(
             )
             SettingsBox(
                 title = stringResource(id = R.string.behavior_block_cellular_default),
-                description = stringResource(id = R.string.behavior_block_cellular_default_desc) + shizukuNote,
+                description = stringResource(id = if (isShizukuMode) R.string.behavior_block_cellular_default_desc_shizuku else R.string.behavior_block_cellular_default_desc),
                 icon = IconType.VectorIcon(Icons.Rounded.SignalCellularOff),
                 actionType = SettingType.SWITCH,
                 variable = !settings.settings.value.cellularDefault,

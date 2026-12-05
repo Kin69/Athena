@@ -35,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -45,7 +47,8 @@ fun NetworkOption(
     cornerShape: RoundedCornerShape,
     onClick: () -> Unit,
     color: Color,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    state: String? = null
 ) {
     val backgroundColor = if (enabled) {
         MaterialTheme.colorScheme.surfaceContainer
@@ -61,6 +64,7 @@ fun NetworkOption(
             .background(backgroundColor)
             .height(84.dp)
             .clickable(enabled = enabled) { onClick() }
+            .semantics { state?.let { stateDescription = it } }
             .width(100.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally

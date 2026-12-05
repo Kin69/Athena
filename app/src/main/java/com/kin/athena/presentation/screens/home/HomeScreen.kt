@@ -138,6 +138,8 @@ import com.kin.athena.presentation.components.CircleWrapper
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import com.kin.athena.core.utils.extensions.toBitmap
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.SnapshotStateMap
@@ -711,44 +713,38 @@ private fun AccessControlButtons(
                 .padding(horizontal = 12.dp)
                 .size(24.dp)
         )
-    } else if (isShizukuMode) {
-        // One icon for Shizuku mode, which can't block Wi-Fi and mobile data apart: allowed only if both are
-        val allowed = wifiAccess && cellularAccess
-        Icon(
-            imageVector = Icons.Rounded.Wifi,
-            contentDescription = null,
-            tint = getAccessControlTint(allowed),
-            modifier = Modifier
-                .padding(horizontal = 12.dp)
-                .size(24.dp)
-                .clickable {
-                    wifiAccess = !allowed
-                    cellularAccess = !allowed
-                    viewModel.updatePackage(packageEntity.copy(internetAccess = !allowed, cellularAccess = !allowed), updateUI = true)
-                }
-        )
     } else {
         // Show normal wifi/cellular controls
+        val wifiState = stringResource(if (wifiAccess) R.string.network_allowed else R.string.network_blocked)
+        val cellularState = stringResource(if (cellularAccess) R.string.network_allowed else R.string.network_blocked)
+        // Shizuku mode blocks mobile data through Android's metered networks, hotspots included
+        val cellularLabel = stringResource(if (isShizukuMode) R.string.network_cellular_shizuku_desc else R.string.network_cellular)
         Row {
-            IconButton(onClick = {
-                wifiAccess = !wifiAccess
-                viewModel.updatePackage(packageEntity.copy(internetAccess = wifiAccess), updateUI = true)
-            }) {
+            IconButton(
+                onClick = {
+                    wifiAccess = !wifiAccess
+                    viewModel.updatePackage(packageEntity.copy(internetAccess = wifiAccess), updateUI = true)
+                },
+                modifier = Modifier.semantics { stateDescription = wifiState }
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.Wifi,
-                    contentDescription = null,
+                    contentDescription = stringResource(R.string.network_wifi),
                     tint = getAccessControlTint(wifiAccess),
                     modifier = Modifier.padding(horizontal = 6.dp)
                 )
             }
 
-            IconButton(onClick = {
-                cellularAccess = !cellularAccess
-                viewModel.updatePackage(packageEntity.copy(cellularAccess = cellularAccess), updateUI = true)
-            }) {
+            IconButton(
+                onClick = {
+                    cellularAccess = !cellularAccess
+                    viewModel.updatePackage(packageEntity.copy(cellularAccess = cellularAccess), updateUI = true)
+                },
+                modifier = Modifier.semantics { stateDescription = cellularState }
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.SignalCellularAlt,
-                    contentDescription = null,
+                    contentDescription = cellularLabel,
                     tint = getAccessControlTint(cellularAccess)
                 )
             }

@@ -21,6 +21,10 @@
     <string name="network_wifi">WiFi</string>
     <string name="network_cellular">Cellular</string>
     <string name="network_bypass_vpn">Bypass VPN</string>
+    <string name="network_cellular_shizuku">Cellular + hotspots</string>
+    <string name="network_cellular_shizuku_desc">Mobile data and metered Wi-Fi (hotspots)</string>
+    <string name="network_allowed">Allowed</string>
+    <string name="network_blocked">Blocked</string>
     <string name="vpn_service_running">Enforcing rules</string>
     <string name="vpn_service_channel_name">VPN Service Notifications</string>
     <string name="vpn_service_channel_description">Notifications for VPN service status and updates</string>
@@ -102,7 +106,8 @@
     <string name="behavior_block_wifi_default_desc">New apps blocked on Wi-Fi by default</string>
     <string name="behavior_block_cellular_default">Block Cellular by default</string>
     <string name="behavior_block_cellular_default_desc">New apps blocked on cellular by default</string>
-    <string name="behavior_shizuku_networks">Shizuku mode can\'t separate Wi-Fi and mobile data: an app blocked on either is blocked on both</string>
+    <string name="behavior_block_wifi_default_desc_shizuku">New apps blocked on Wi-Fi by default. They can be briefly blocked on mobile data while switching networks</string>
+    <string name="behavior_block_cellular_default_desc_shizuku">New apps blocked on mobile data and metered Wi-Fi (hotspots) by default</string>
     <string name="behavior_shizuku_needs_android13">Needs Android 13 or newer</string>
     <string name="behavior_start_on_boot">Start on Boot</string>
     <string name="behavior_start_on_boot_desc">Start firewall when device boots</string>
@@ -118,6 +123,8 @@
     <string name="tile_status_vpn_required">VPN required</string>
     <string name="details_version">Version</string>
     <string name="details_last_updated">Last Updated</string>
+    <string name="details_shizuku_cellular_hint">Blocked on mobile data and on metered Wi-Fi, such as hotspots</string>
+    <string name="details_shizuku_wifi_hint">Can be briefly blocked on mobile data while switching networks, and while a Wi-Fi without internet is connected</string>
     <string name="details_permissions">Permissions</string>
     <string name="details_installed">Installed</string>
     <string name="details_most_connections">Most Established Connections</string>
