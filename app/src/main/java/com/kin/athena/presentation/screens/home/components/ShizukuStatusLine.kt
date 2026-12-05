@@ -28,6 +28,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.kin.athena.R
+import com.kin.athena.service.shizuku.ShizukuFirewallController
 import com.kin.athena.service.shizuku.ShizukuState
 
 /**
@@ -61,7 +62,11 @@ fun ShizukuStatusLine(state: ShizukuState, onRetry: () -> Unit, onRequestPermiss
         is ShizukuState.Partial -> {
             error = true
             action = onRetry
-            pluralStringResource(R.plurals.home_shizuku_partial, state.summary.failed, state.summary.failed)
+            if (state.summary.wifiWatcher == ShizukuFirewallController.WIFI_WATCHER_FAILED) {
+                stringResource(R.string.home_shizuku_watcher_failed)
+            } else {
+                pluralStringResource(R.plurals.home_shizuku_partial, state.summary.failed, state.summary.failed)
+            }
         }
         ShizukuState.Frozen -> {
             error = true
@@ -110,11 +115,22 @@ fun ShizukuStatusLine(state: ShizukuState, onRetry: () -> Unit, onRequestPermiss
 @Composable
 private fun enforcedText(summary: ShizukuState.Summary): String {
     val blocked = summary.enforced + summary.unverified
-    val main = if (summary.unverified > 0) {
-        pluralStringResource(R.plurals.home_shizuku_blocked_unverified, blocked, blocked)
-    } else {
-        pluralStringResource(R.plurals.home_shizuku_blocked, blocked, blocked)
+    val lines = mutableListOf<String>()
+    lines += when {
+        summary.blockedMobile > 0 || summary.blockedWifi > 0 -> {
+            val split = stringResource(R.string.home_shizuku_blocked_split, summary.blockedAll, summary.blockedMobile, summary.blockedWifi)
+            if (summary.unverified > 0) split + " " + stringResource(R.string.home_shizuku_unconfirmed) else split
+        }
+        summary.unverified > 0 -> pluralStringResource(R.plurals.home_shizuku_blocked_unverified, blocked, blocked)
+        else -> pluralStringResource(R.plurals.home_shizuku_blocked, blocked, blocked)
     }
-    if (summary.notBlockable == 0) return main
-    return main + " " + pluralStringResource(R.plurals.home_shizuku_not_blockable, summary.notBlockable, summary.notBlockable)
+    // The Wi-Fi-only blocks follow the network through the watcher in the user service
+    when (summary.wifiWatcher) {
+        ShizukuFirewallController.WIFI_WATCHER_BLOCKING -> lines += stringResource(R.string.home_shizuku_watcher_blocking)
+        ShizukuFirewallController.WIFI_WATCHER_ALLOWING -> lines += stringResource(R.string.home_shizuku_watcher_allowing)
+    }
+    if (summary.notBlockable > 0) {
+        lines += pluralStringResource(R.plurals.home_shizuku_not_blockable, summary.notBlockable, summary.notBlockable)
+    }
+    return lines.joinToString("\n")
 }

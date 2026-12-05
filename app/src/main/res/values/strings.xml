@@ -168,6 +168,11 @@
         <item quantity="one">%d app blocked on Wi-Fi and mobile data (this Android can\'t confirm it)</item>
         <item quantity="other">%d apps blocked on Wi-Fi and mobile data (this Android can\'t confirm it)</item>
     </plurals>
+    <string name="home_shizuku_blocked_split">Apps blocked on all networks: %1$d, on mobile data and hotspots: %2$d, on Wi-Fi: %3$d</string>
+    <string name="home_shizuku_unconfirmed">(this Android can\'t confirm it)</string>
+    <string name="home_shizuku_watcher_blocking">Wi-Fi blocks are on</string>
+    <string name="home_shizuku_watcher_allowing">Wi-Fi blocks are paused on mobile data</string>
+    <string name="home_shizuku_watcher_failed">Wi-Fi blocks could not be applied. Tap to retry</string>
     <plurals name="home_shizuku_not_blockable">
         <item quantity="one">%d app can\'t be blocked in Shizuku mode (system apps and Shizuku itself).</item>
         <item quantity="other">%d apps can\'t be blocked in Shizuku mode (system apps and Shizuku itself).</item>
