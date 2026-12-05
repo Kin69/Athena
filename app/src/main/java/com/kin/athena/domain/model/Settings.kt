@@ -72,6 +72,9 @@ data class Settings(
     // its first apply), and whether it found the chain off before turning it on
     val shizukuOwnedAppIds: String? = null,
     val shizukuChainFoundOff: Boolean = false,
+    // The app ids it put on the metered deny (blocked on mobile data only) and handed to the Wi-Fi watcher
+    val shizukuMeteredAppIds: String? = null,
+    val shizukuWifiAppIds: String? = null,
 
     // Themes
     val automaticTheme: Boolean = true,

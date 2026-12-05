@@ -25,6 +25,9 @@ object FirewallChain {
     /** ConnectivityManager.FIREWALL_CHAIN_OEM_DENY_3, the chain `cmd connectivity set-chain3-enabled` switches */
     const val OEM_DENY_3 = 9
 
+    /** ConnectivityManager.FIREWALL_CHAIN_METERED_DENY_ADMIN: blocks a uid on metered networks only, no on/off switch */
+    const val METERED_DENY_ADMIN = 12
+
     /** ConnectivityManager.FIREWALL_RULE_*: DEFAULT removes the uid's bit on a deny chain */
     const val RULE_DEFAULT = 0
     const val RULE_ALLOW = 1
@@ -60,12 +63,15 @@ object FirewallChain {
 interface ChainApi {
     /** False on an Android 13 Connectivity module without getFirewallChainEnabled / getUidFirewallRule */
     val hasGetters: Boolean
-    fun setUidRule(uid: Int, rule: Int)
-    fun setChainEnabled(enabled: Boolean)
+    /** True on a Connectivity module older than the metered chains: updateMeteredNetworkDenyList instead of chain 12 */
+    val meteredLegacy: Boolean
+    fun setUidRule(chain: Int, uid: Int, rule: Int)
+    fun setChainEnabled(chain: Int, enabled: Boolean)
     /** Only when [hasGetters] */
-    fun isChainEnabled(): Boolean
+    fun isChainEnabled(chain: Int): Boolean
     /** Only when [hasGetters]: RULE_DENY or RULE_ALLOW, never RULE_DEFAULT */
-    fun uidRule(uid: Int): Int
+    fun uidRule(chain: Int, uid: Int): Int
+    fun setMeteredDenied(uid: Int, denied: Boolean)
 }
 
 /** What [ChainSync.sync] did. [failed]: uid -> error, for writes that did not reach their goal. */
@@ -74,7 +80,8 @@ data class SyncResult(
     val chainBefore: Int,
     val failed: Map<Int, String>,
     val chainError: String?,
-    val error: String?
+    val error: String?,
+    val meteredFailed: Map<Int, String> = emptyMap()
 )
 
 /**
@@ -88,11 +95,22 @@ data class ChainSnapshot(
     val rules: IntArray,
     val denied: IntArray?,
     val verify: String,
-    val error: String?
+    val error: String?,
+    val meteredUids: IntArray = IntArray(0),
+    val meteredRules: IntArray = IntArray(0),
+    val meteredVerify: String = VERIFY_NONE,
+    /** The Wi-Fi-only app ids the user service's network split holds, and its describe() */
+    val wifi: IntArray = IntArray(0),
+    val wifiWatcher: String? = null
 ) {
     fun ruleOf(uid: Int): Int {
         val i = uids.indexOf(uid)
         return if (i < 0) FirewallChain.UNKNOWN else rules[i]
+    }
+
+    fun meteredRuleOf(uid: Int): Int {
+        val i = meteredUids.indexOf(uid)
+        return if (i < 0) FirewallChain.UNKNOWN else meteredRules[i]
     }
 
     companion object {
@@ -129,12 +147,20 @@ class ChainSync(
     }
 
     /**
-     * Denies [denyAppIds] and releases [releaseAppIds] in every user, then with [enableChain] turns the chain on (on
+     * Denies [denyAppIds] and releases [releaseAppIds] on OEM_DENY_3, and the same for [meteredAppIds] and
+     * [meteredReleaseAppIds] on the metered deny, in every user. Then with [enableChain] turns OEM_DENY_3 on (on
      * Android 14+ that also closes the open sockets of every denied uid). A release of a uid without a bit is a success.
      */
-    fun sync(denyAppIds: IntArray, releaseAppIds: IntArray, enableChain: Boolean): SyncResult {
+    fun sync(
+        denyAppIds: IntArray,
+        releaseAppIds: IntArray,
+        meteredAppIds: IntArray,
+        meteredReleaseAppIds: IntArray,
+        enableChain: Boolean
+    ): SyncResult {
         val userIds = users()
         val failed = LinkedHashMap<Int, String>()
+        val meteredFailed = LinkedHashMap<Int, String>()
         val chainBefore: Int
         try {
             chainBefore = readChain()
@@ -142,34 +168,24 @@ class ChainSync(
             return SyncResult(userIds, FirewallChain.UNKNOWN, emptyMap(), null, describe(e))
         }
         val getters = try { call { it.hasGetters } } catch (e: Throwable) { false }
-        for (appId in denyAppIds) {
-            for (userId in userIds) {
-                val uid = FirewallChain.uidOf(userId, appId)
-                try {
-                    call { it.setUidRule(uid, FirewallChain.RULE_DENY) }
-                } catch (e: Throwable) {
-                    failed[uid] = describe(e)
-                }
-            }
+        val legacy = try { call { it.meteredLegacy } } catch (e: Throwable) { false }
+        forEachUid(denyAppIds, userIds) { uid ->
+            write(failed, uid, release = false) { it.setUidRule(FirewallChain.OEM_DENY_3, uid, FirewallChain.RULE_DENY) }
         }
-        for (appId in releaseAppIds) {
-            for (userId in userIds) {
-                val uid = FirewallChain.uidOf(userId, appId)
-                // Android refuses to clear a uid without a bit: only clear the ones that have one, when it can tell
-                if (getters) {
-                    val rule = try { call { it.uidRule(uid) } } catch (e: Throwable) { FirewallChain.UNKNOWN }
-                    if (rule == FirewallChain.RULE_ALLOW) continue
-                }
-                try {
-                    call { it.setUidRule(uid, FirewallChain.RULE_DEFAULT) }
-                } catch (e: Throwable) {
-                    val why = describe(e)
-                    if (!FirewallChain.isNoEntry(why)) failed[uid] = why
-                }
-            }
+        forEachUid(releaseAppIds, userIds) { uid ->
+            // Android refuses to clear a uid without a bit: only clear the ones that have one, when it can tell
+            if (getters && ruleOrUnknown(FirewallChain.OEM_DENY_3, uid) == FirewallChain.RULE_ALLOW) return@forEachUid
+            write(failed, uid, release = true) { it.setUidRule(FirewallChain.OEM_DENY_3, uid, FirewallChain.RULE_DEFAULT) }
+        }
+        forEachUid(meteredAppIds, userIds) { uid ->
+            write(meteredFailed, uid, release = false) { it.setMeteredDenied(uid, true) }
+        }
+        forEachUid(meteredReleaseAppIds, userIds) { uid ->
+            if (getters && !legacy && ruleOrUnknown(FirewallChain.METERED_DENY_ADMIN, uid) == FirewallChain.RULE_ALLOW) return@forEachUid
+            write(meteredFailed, uid, release = true) { it.setMeteredDenied(uid, false) }
         }
         val chainError = if (!enableChain) null else try {
-            call { it.setChainEnabled(true) }
+            call { it.setChainEnabled(FirewallChain.OEM_DENY_3, true) }
             null
         } catch (e: Throwable) {
             describe(e)
@@ -177,54 +193,119 @@ class ChainSync(
         val error = if (failed.isNotEmpty() && failed.size == (denyAppIds.size + releaseAppIds.size) * userIds.size) {
             failed.values.first()
         } else null
-        return SyncResult(userIds, chainBefore, failed, chainError, error)
+        return SyncResult(userIds, chainBefore, failed, chainError, error, meteredFailed)
     }
 
-    /** Releases nothing and writes nothing: reads the chain and the rule of [appIds] in every user. */
-    fun snapshot(appIds: IntArray, listAll: Boolean): ChainSnapshot {
+    /** Writes nothing: reads OEM_DENY_3 and the rule of [appIds], and the metered deny of [meteredAppIds], in every user. */
+    fun snapshot(appIds: IntArray, meteredAppIds: IntArray, listAll: Boolean): ChainSnapshot {
         val userIds = users()
-        val uids = IntArray(appIds.size * userIds.size)
-        var i = 0
-        for (appId in appIds) for (userId in userIds) uids[i++] = FirewallChain.uidOf(userId, appId)
+        val uids = uidsOf(appIds, userIds)
+        val meteredUids = uidsOf(meteredAppIds, userIds)
         val rules = IntArray(uids.size) { FirewallChain.UNKNOWN }
+        val meteredRules = IntArray(meteredUids.size) { FirewallChain.UNKNOWN }
         val getters = try { call { it.hasGetters } } catch (e: Throwable) { false }
+        val legacy = try { call { it.meteredLegacy } } catch (e: Throwable) { true }
+        var parsed: TrafficControllerDump.Parsed? = null
+        var dumped = false
+        fun parsed(): TrafficControllerDump.Parsed? {
+            if (!dumped) {
+                parsed = TrafficControllerDump.parse(dump())
+                dumped = true
+            }
+            return parsed
+        }
+
+        var meteredVerify = ChainSnapshot.VERIFY_NONE
+        if (meteredUids.isNotEmpty()) {
+            if (getters && !legacy) {
+                meteredUids.forEachIndexed { j, uid -> meteredRules[j] = denyOrAllow(FirewallChain.METERED_DENY_ADMIN, uid) }
+                meteredVerify = ChainSnapshot.VERIFY_GETTERS
+            } else {
+                parsed()?.let { dump ->
+                    val denied = if (legacy) dump.penaltyBox else dump.penaltyBoxAdmin
+                    meteredUids.forEachIndexed { j, uid ->
+                        meteredRules[j] = if (uid in denied) FirewallChain.RULE_DENY else FirewallChain.RULE_ALLOW
+                    }
+                    meteredVerify = ChainSnapshot.VERIFY_DUMPSYS
+                }
+            }
+        }
+
         if (getters) {
             var chain = FirewallChain.UNKNOWN
             var error: String? = null
             try {
-                chain = if (call { it.isChainEnabled() }) 1 else 0
-                uids.forEachIndexed { j, uid ->
-                    rules[j] = try {
-                        if (call { it.uidRule(uid) } == FirewallChain.RULE_DENY) FirewallChain.RULE_DENY else FirewallChain.RULE_ALLOW
-                    } catch (e: Throwable) {
-                        FirewallChain.UNKNOWN
-                    }
-                }
+                chain = if (call { it.isChainEnabled(FirewallChain.OEM_DENY_3) }) 1 else 0
+                uids.forEachIndexed { j, uid -> rules[j] = denyOrAllow(FirewallChain.OEM_DENY_3, uid) }
             } catch (e: Throwable) {
                 error = describe(e)
             }
             if (error == null) {
-                val denied = if (listAll) TrafficControllerDump.parse(dump())?.denied else null
-                return ChainSnapshot(userIds, chain, uids, rules, denied, ChainSnapshot.VERIFY_GETTERS, null)
+                val denied = if (listAll) parsed()?.denied else null
+                return ChainSnapshot(
+                    userIds, chain, uids, rules, denied, ChainSnapshot.VERIFY_GETTERS, null,
+                    meteredUids, meteredRules, meteredVerify
+                )
             }
         }
-        val parsed = TrafficControllerDump.parse(dump())
-            ?: return ChainSnapshot(userIds, FirewallChain.UNKNOWN, uids, rules, null, ChainSnapshot.VERIFY_NONE, null)
+        val dump = parsed() ?: return ChainSnapshot(
+            userIds, FirewallChain.UNKNOWN, uids, rules, null, ChainSnapshot.VERIFY_NONE, null,
+            meteredUids, meteredRules, meteredVerify
+        )
         uids.forEachIndexed { j, uid ->
-            rules[j] = if (uid in parsed.deniedSet) FirewallChain.RULE_DENY else FirewallChain.RULE_ALLOW
+            rules[j] = if (uid in dump.deniedSet) FirewallChain.RULE_DENY else FirewallChain.RULE_ALLOW
         }
         return ChainSnapshot(
-            userIds, if (parsed.chainOn) 1 else 0, uids, rules, if (listAll) parsed.denied else null,
-            ChainSnapshot.VERIFY_DUMPSYS, null
+            userIds, if (dump.chainOn) 1 else 0, uids, rules, if (listAll) dump.denied else null,
+            ChainSnapshot.VERIFY_DUMPSYS, null, meteredUids, meteredRules, meteredVerify
         )
     }
 
-    /** Turns the chain on or off. Null on success, else the error. */
-    fun setChainEnabled(enabled: Boolean): String? = try {
-        call { it.setChainEnabled(enabled) }
+    /** Turns OEM_DENY_3 on or off. Null on success, else the error. */
+    fun setChainEnabled(enabled: Boolean): String? = setChainEnabled(FirewallChain.OEM_DENY_3, enabled)
+
+    fun setChainEnabled(chain: Int, enabled: Boolean): String? = try {
+        call { it.setChainEnabled(chain, enabled) }
         null
     } catch (e: Throwable) {
         describe(e)
+    }
+
+    /** One uid's rule on [chain]: deny, or DEFAULT. Null on success, else the error; a release of a uid without a bit is a success. */
+    fun setRule(chain: Int, uid: Int, deny: Boolean): String? = try {
+        call { it.setUidRule(chain, uid, if (deny) FirewallChain.RULE_DENY else FirewallChain.RULE_DEFAULT) }
+        null
+    } catch (e: Throwable) {
+        describe(e).takeUnless { !deny && FirewallChain.isNoEntry(it) }
+    }
+
+    private inline fun forEachUid(appIds: IntArray, userIds: IntArray, block: (Int) -> Unit) {
+        for (appId in appIds) for (userId in userIds) block(FirewallChain.uidOf(userId, appId))
+    }
+
+    private fun uidsOf(appIds: IntArray, userIds: IntArray): IntArray {
+        val uids = IntArray(appIds.size * userIds.size)
+        var i = 0
+        forEachUid(appIds, userIds) { uids[i++] = it }
+        return uids
+    }
+
+    private fun write(failed: MutableMap<Int, String>, uid: Int, release: Boolean, block: (ChainApi) -> Unit) {
+        try {
+            call(block)
+        } catch (e: Throwable) {
+            val why = describe(e)
+            if (!release || !FirewallChain.isNoEntry(why)) failed[uid] = why
+        }
+    }
+
+    private fun ruleOrUnknown(chain: Int, uid: Int): Int =
+        try { call { it.uidRule(chain, uid) } } catch (e: Throwable) { FirewallChain.UNKNOWN }
+
+    private fun denyOrAllow(chain: Int, uid: Int): Int = when (ruleOrUnknown(chain, uid)) {
+        FirewallChain.UNKNOWN -> FirewallChain.UNKNOWN
+        FirewallChain.RULE_DENY -> FirewallChain.RULE_DENY
+        else -> FirewallChain.RULE_ALLOW
     }
 
     /** 1 or 0, or UNKNOWN when neither the getter nor the dump tells */
@@ -232,7 +313,7 @@ class ChainSync(
         val getters = call { it.hasGetters }
         if (getters) {
             try {
-                return if (call { it.isChainEnabled() }) 1 else 0
+                return if (call { it.isChainEnabled(FirewallChain.OEM_DENY_3) }) 1 else 0
             } catch (e: Throwable) {
                 if (isDeadObject(e)) throw e
             }
@@ -254,20 +335,25 @@ class ChainSync(
 /** `dumpsys connectivity trafficcontroller`, the BPF maps as text (Android 13 native and newer Java formats). */
 object TrafficControllerDump {
     private const val DENY_TOKEN = "OEM_DENY_3_MATCH"
+    // The metered deny: updateMeteredNetworkDenyList on old modules, chain 12 on newer ones
+    private const val PENALTY_BOX_TOKEN = "PENALTY_BOX_MATCH"
+    private const val PENALTY_BOX_ADMIN_TOKEN = "PENALTY_BOX_ADMIN_MATCH"
     private val UID_LINE = Regex("""^\s*(\d+)\s+(.+)$""")
 
-    class Parsed(val chainOn: Boolean, val denied: IntArray) {
+    class Parsed(val chainOn: Boolean, val denied: IntArray, val penaltyBox: Set<Int>, val penaltyBoxAdmin: Set<Int>) {
         val deniedSet: Set<Int> = denied.toHashSet()
     }
 
     /**
      * The chain's state from the "ownerMatch configuration" line, and every uid in the uid owner map whose tokens
-     * include OEM_DENY_3_MATCH. Null if the text has no configuration line.
+     * include OEM_DENY_3_MATCH (and the metered deny tokens). Null if the text has no configuration line.
      */
     fun parse(text: String?): Parsed? {
         if (text == null) return null
         var chainOn: Boolean? = null
         val denied = ArrayList<Int>()
+        val penaltyBox = HashSet<Int>()
+        val penaltyBoxAdmin = HashSet<Int>()
         var inOwnerMap = false
         for (line in text.lineSequence()) {
             val trimmed = line.trim()
@@ -282,10 +368,13 @@ object TrafficControllerDump {
             }
             if (!inOwnerMap) continue
             val match = UID_LINE.matchEntire(line) ?: continue
+            val uid = match.groupValues[1].toIntOrNull() ?: continue
             val tokens = match.groupValues[2].split(Regex("\\s+"))
-            if (DENY_TOKEN in tokens) match.groupValues[1].toIntOrNull()?.let { denied += it }
+            if (DENY_TOKEN in tokens) denied += uid
+            if (PENALTY_BOX_TOKEN in tokens) penaltyBox += uid
+            if (PENALTY_BOX_ADMIN_TOKEN in tokens) penaltyBoxAdmin += uid
         }
-        return chainOn?.let { Parsed(it, denied.sorted().distinct().toIntArray()) }
+        return chainOn?.let { Parsed(it, denied.sorted().distinct().toIntArray(), penaltyBox, penaltyBoxAdmin) }
     }
 }
 

@@ -23,7 +23,7 @@
 }
 
 # Shizuku starts the user service in its own process by class name and calls its constructor by reflection
--keep class com.kin.athena.service.shizuku.ShizukuFirewallUserService { public <init>(); }
+-keep class com.kin.athena.service.shizuku.ShizukuFirewallUserService { public <init>(); public <init>(android.content.Context); }
 
 # Enhanced optimization rules for smaller APK size
 -allowaccessmodification

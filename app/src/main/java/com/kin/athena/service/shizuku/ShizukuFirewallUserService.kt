@@ -17,6 +17,7 @@
 
 package com.kin.athena.service.shizuku
 
+import android.content.Context
 import android.os.Bundle
 import android.os.DeadObjectException
 import android.os.IBinder
@@ -30,7 +31,10 @@ import java.lang.reflect.Method
  * Runs in its own process that Shizuku starts as the shell user (or root), where hidden framework APIs can be called
  * directly. The firewall work is binder calls to ConnectivityService, one AIDL call per batch.
  */
-class ShizukuFirewallUserService : IShizukuFirewallService.Stub() {
+class ShizukuFirewallUserService(context: Context?) : IShizukuFirewallService.Stub() {
+
+    // Shizuku servers before 13 call the no-argument constructor: no Context, so no network split
+    constructor() : this(null)
 
     init {
         stopStaleCopies()
@@ -46,26 +50,68 @@ class ShizukuFirewallUserService : IShizukuFirewallService.Stub() {
         isDeadObject = { it is DeadObjectException || it.cause is DeadObjectException }
     )
 
+    // Wi-Fi-only blocks: the split follows the networks itself, between the calls of the app
+    private val split = context?.let {
+        NetworkSplit(
+            it,
+            setRule = { c, uid, deny -> synchronized(lock) { chain.setRule(c, uid, deny) } == null },
+            setChainEnabled = { c, enabled -> synchronized(lock) { chain.setChainEnabled(c, enabled) } == null }
+        )
+    }
+
+    @Volatile
+    private var wifi = IntArray(0)
+
     override fun destroy() {
         Logger.info("ShizukuFirewallUserService: destroy() called")
+        try {
+            split?.stop()
+        } catch (e: Exception) {
+            Logger.error("ShizukuFirewallUserService: network split stop failed: ${e.message}")
+        }
         System.exit(0)
     }
 
-    override fun sync(denyAppIds: IntArray, releaseAppIds: IntArray, enableChain: Boolean): Bundle = synchronized(lock) {
-        val result = chain.sync(denyAppIds, releaseAppIds, enableChain)
-        Bundle().apply {
+    override fun sync(
+        denyAppIds: IntArray,
+        releaseAppIds: IntArray,
+        meteredAppIds: IntArray,
+        meteredReleaseAppIds: IntArray,
+        wifiAppIds: IntArray,
+        enableChain: Boolean
+    ): Bundle {
+        // First, so an app moving between the split and OEM_DENY_3 ends with Athena's write on it
+        if (split != null) {
+            try {
+                val users = UserIds.get()
+                split.update(IntArray(wifiAppIds.size * users.size) { FirewallChain.uidOf(users[it % users.size], wifiAppIds[it / users.size]) })
+                wifi = wifiAppIds
+            } catch (e: Exception) {
+                Logger.error("ShizukuFirewallUserService: network split update failed: ${e.message}")
+                wifi = IntArray(0)
+            }
+        }
+        val result = synchronized(lock) { chain.sync(denyAppIds, releaseAppIds, meteredAppIds, meteredReleaseAppIds, enableChain) }
+        return Bundle().apply {
             putIntArray(KEY_USERS, result.users)
             putInt(KEY_CHAIN_BEFORE, result.chainBefore)
             putIntArray(KEY_FAILED_UIDS, result.failed.keys.toIntArray())
             putStringArray(KEY_FAILED_WHY, result.failed.values.toTypedArray())
+            putIntArray(KEY_METERED_FAILED_UIDS, result.meteredFailed.keys.toIntArray())
+            putStringArray(KEY_METERED_FAILED_WHY, result.meteredFailed.values.toTypedArray())
             putString(KEY_CHAIN_ERROR, result.chainError)
             putString(KEY_ERROR, result.error)
         }
     }
 
-    override fun snapshot(appIds: IntArray, listAll: Boolean): Bundle = synchronized(lock) {
-        val result = chain.snapshot(appIds, listAll)
-        Bundle().apply {
+    override fun snapshot(appIds: IntArray, meteredAppIds: IntArray, listAll: Boolean): Bundle {
+        val result = synchronized(lock) { chain.snapshot(appIds, meteredAppIds, listAll) }
+        val watcher = try {
+            split?.describe()
+        } catch (e: Exception) {
+            null
+        }
+        return Bundle().apply {
             putIntArray(KEY_USERS, result.users)
             putInt(KEY_CHAIN, result.chain)
             putIntArray(KEY_UIDS, result.uids)
@@ -73,6 +119,11 @@ class ShizukuFirewallUserService : IShizukuFirewallService.Stub() {
             putIntArray(KEY_DENIED, result.denied)
             putString(KEY_VERIFY, result.verify)
             putString(KEY_ERROR, result.error)
+            putIntArray(KEY_METERED_UIDS, result.meteredUids)
+            putIntArray(KEY_METERED_RULES, result.meteredRules)
+            putString(KEY_METERED_VERIFY, result.meteredVerify)
+            putIntArray(KEY_WIFI, wifi)
+            putString(KEY_WIFI_WATCHER, watcher)
         }
     }
 
@@ -129,6 +180,13 @@ class ShizukuFirewallUserService : IShizukuFirewallService.Stub() {
         const val KEY_RULES = "rules"
         const val KEY_DENIED = "denied"
         const val KEY_VERIFY = "verify"
+        const val KEY_METERED_FAILED_UIDS = "meteredFailedUids"
+        const val KEY_METERED_FAILED_WHY = "meteredFailedWhy"
+        const val KEY_METERED_UIDS = "meteredUids"
+        const val KEY_METERED_RULES = "meteredRules"
+        const val KEY_METERED_VERIFY = "meteredVerify"
+        const val KEY_WIFI = "wifi"
+        const val KEY_WIFI_WATCHER = "wifiWatcher"
 
         /**
          * Runs [command] with stdout and stderr in one stream (two separate pipes can deadlock when the one read
@@ -153,23 +211,34 @@ private class ConnectivityChain(
     private val setUidFirewallRule: Method,
     private val setFirewallChainEnabled: Method,
     private val getFirewallChainEnabled: Method?,
-    private val getUidFirewallRule: Method?
+    private val getUidFirewallRule: Method?,
+    private val updateMeteredNetworkDenyList: Method?
 ) : ChainApi {
 
     override val hasGetters: Boolean = getFirewallChainEnabled != null && getUidFirewallRule != null
 
-    override fun setUidRule(uid: Int, rule: Int) {
-        setUidFirewallRule.invoke(service, FirewallChain.OEM_DENY_3, uid, rule)
+    // The metered chains replaced this method in the same Connectivity module update
+    override val meteredLegacy: Boolean = updateMeteredNetworkDenyList != null
+
+    override fun setUidRule(chain: Int, uid: Int, rule: Int) {
+        setUidFirewallRule.invoke(service, chain, uid, rule)
     }
 
-    override fun setChainEnabled(enabled: Boolean) {
-        setFirewallChainEnabled.invoke(service, FirewallChain.OEM_DENY_3, enabled)
+    override fun setChainEnabled(chain: Int, enabled: Boolean) {
+        setFirewallChainEnabled.invoke(service, chain, enabled)
     }
 
-    override fun isChainEnabled(): Boolean =
-        getFirewallChainEnabled!!.invoke(service, FirewallChain.OEM_DENY_3) as Boolean
+    override fun isChainEnabled(chain: Int): Boolean = getFirewallChainEnabled!!.invoke(service, chain) as Boolean
 
-    override fun uidRule(uid: Int): Int = getUidFirewallRule!!.invoke(service, FirewallChain.OEM_DENY_3, uid) as Int
+    override fun uidRule(chain: Int, uid: Int): Int = getUidFirewallRule!!.invoke(service, chain, uid) as Int
+
+    override fun setMeteredDenied(uid: Int, denied: Boolean) {
+        if (updateMeteredNetworkDenyList != null) {
+            updateMeteredNetworkDenyList.invoke(service, uid, denied)
+        } else {
+            setUidRule(FirewallChain.METERED_DENY_ADMIN, uid, if (denied) FirewallChain.RULE_DENY else FirewallChain.RULE_DEFAULT)
+        }
+    }
 
     companion object {
         private val INT = Int::class.javaPrimitiveType
@@ -188,7 +257,8 @@ private class ConnectivityChain(
                 type.getMethod("setUidFirewallRule", INT, INT, INT),
                 type.getMethod("setFirewallChainEnabled", INT, BOOLEAN),
                 type.methodOrNull("getFirewallChainEnabled", INT),
-                type.methodOrNull("getUidFirewallRule", INT, INT)
+                type.methodOrNull("getUidFirewallRule", INT, INT),
+                type.methodOrNull("updateMeteredNetworkDenyList", INT, BOOLEAN)
             )
         }
 

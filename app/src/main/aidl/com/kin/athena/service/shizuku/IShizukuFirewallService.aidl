@@ -7,11 +7,14 @@ interface IShizukuFirewallService {
 
     String executeCommand(String command) = 6;
 
-    // Denies denyAppIds and releases releaseAppIds in every user, then turns the OEM_DENY_3 chain on if enableChain
-    Bundle sync(in int[] denyAppIds, in int[] releaseAppIds, boolean enableChain) = 7;
+    // In every user: denies denyAppIds and releases releaseAppIds on OEM_DENY_3, the same for the metered deny, hands
+    // wifiAppIds to the network split, then turns OEM_DENY_3 on if enableChain
+    Bundle sync(in int[] denyAppIds, in int[] releaseAppIds, in int[] meteredAppIds, in int[] meteredReleaseAppIds,
+        in int[] wifiAppIds, boolean enableChain) = 10;
 
-    // Reads the chain and the rule of appIds in every user; listAll adds every uid denied on the chain
-    Bundle snapshot(in int[] appIds, boolean listAll) = 8;
+    // Reads the chain and the rule of appIds, and the metered deny of meteredAppIds, in every user, plus the network
+    // split; listAll adds every uid denied on the chain
+    Bundle snapshot(in int[] appIds, in int[] meteredAppIds, boolean listAll) = 11;
 
     // Null on success, else the error
     String setChainEnabled(boolean enabled) = 9;

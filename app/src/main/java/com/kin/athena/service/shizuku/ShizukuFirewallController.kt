@@ -61,7 +61,20 @@ sealed class ShizukuState {
     /** Turned off, but some blocks could not be removed */
     data class StopFailed(val detail: String?) : ShizukuState()
 
-    data class Summary(val enforced: Int, val unverified: Int, val failed: Int, val notBlockable: Int)
+    /**
+     * [blockedAll], [blockedMobile], [blockedWifi]: apps in force per network ([enforced] + [unverified] in all).
+     * [wifiWatcher]: null without Wi-Fi-only apps, else WIFI_WATCHER_BLOCKING, _ALLOWING or _FAILED.
+     */
+    data class Summary(
+        val enforced: Int,
+        val unverified: Int,
+        val failed: Int,
+        val notBlockable: Int,
+        val blockedAll: Int = 0,
+        val blockedMobile: Int = 0,
+        val blockedWifi: Int = 0,
+        val wifiWatcher: String? = null
+    )
 
     enum class FailReason { SERVICE_TIMEOUT, SERVICE_STOPPED, NOT_RESPONDING, NO_PERMISSION, API_MISSING, CHAIN_OFF, ERROR }
 
@@ -100,8 +113,15 @@ interface ShizukuLink {
 
 /** Athena's user service. Each call is one binder transaction and throws [ShizukuBackendException] on failure. */
 interface FirewallBackend {
-    fun sync(denyAppIds: IntArray, releaseAppIds: IntArray, enableChain: Boolean): SyncResult
-    fun snapshot(appIds: IntArray, listAll: Boolean): ChainSnapshot
+    fun sync(
+        denyAppIds: IntArray,
+        releaseAppIds: IntArray,
+        meteredAppIds: IntArray,
+        meteredReleaseAppIds: IntArray,
+        wifiAppIds: IntArray,
+        enableChain: Boolean
+    ): SyncResult
+    fun snapshot(appIds: IntArray, meteredAppIds: IntArray, listAll: Boolean): ChainSnapshot
     fun setChainEnabled(enabled: Boolean): String?
     fun executeCommand(command: String): String
 }
@@ -110,10 +130,20 @@ interface FirewallBackend {
 class ShizukuBackendException(message: String, val dead: Boolean) : Exception(message)
 
 /**
- * What the controller keeps in Settings. [owned] is null until the first apply; [updated]: Athena was updated at least
- * once, so an earlier version may have left deny bits that the first apply removes.
+ * What the controller keeps in Settings. [owned] (OEM_DENY_3) is null until the first apply; [ownedMetered] and
+ * [ownedWifi]: the app ids Athena put on the metered deny and handed to the network split; [updated]: Athena was
+ * updated at least once, so an earlier version may have left deny bits that the first apply removes.
  */
-data class StoredShizukuState(val wanted: Boolean, val owned: Set<Int>?, val chainFoundOff: Boolean, val updated: Boolean = true)
+data class StoredShizukuState(
+    val wanted: Boolean,
+    val owned: Set<Int>?,
+    val chainFoundOff: Boolean,
+    val updated: Boolean = true,
+    val ownedMetered: Set<Int> = emptySet(),
+    val ownedWifi: Set<Int> = emptySet()
+) {
+    val ownsNothing: Boolean get() = owned.isNullOrEmpty() && ownedMetered.isEmpty() && ownedWifi.isEmpty()
+}
 
 /** The app list, Android's packages and the Settings the controller reads and writes. */
 interface ShizukuRuleStore {
@@ -334,9 +364,8 @@ class ShizukuFirewallController(
         }
         val wanted = wantedOverride ?: stored.wanted
         _wanted.value = wanted
-        val owned = stored.owned.orEmpty()
-        setActive(wanted || owned.isNotEmpty())
-        if (!wanted && owned.isEmpty()) {
+        setActive(wanted || !stored.ownsNothing)
+        if (!wanted && stored.ownsNothing) {
             // Nothing to release; the chain is turned off only through a user service that is still bound
             val bound = link.connected()
             if (stopPending && bound != null && link.isBinderAlive()) release(bound, stored, why, attempt) else off()
@@ -400,48 +429,84 @@ class ShizukuFirewallController(
         val owned = stored.owned.orEmpty()
         // A fresh install has nothing of its own on the chain: another app's deny on an allowed app stays
         val seed = stored.owned == null && stored.updated
-        val release = plan.releaseFor(owned, seed)
+        val release = plan.releaseFor(owned, stored.ownedWifi, seed)
+        val meteredRelease = plan.meteredReleaseFor(stored.ownedMetered)
 
-        if (why == REASON_PERIODIC && release.isEmpty()) {
-            val snapshot = call(backend, why, attempt, wanted = true) { it.snapshot(plan.deny, false) } ?: return
+        if (why == REASON_PERIODIC && release.isEmpty() && meteredRelease.isEmpty()) {
+            val snapshot = call(backend, why, attempt, wanted = true) { it.snapshot(plan.deny, plan.mobile, false) } ?: return
             if (plan.isInForce(snapshot)) {
                 val result = plan.evaluate(SyncResult(snapshot.users, snapshot.chain, emptyMap(), null, null), snapshot, release)
-                finishApply(result, why, plan, release, snapshot.users, startedAt)
+                finishApply(result, snapshot, why, plan, release, meteredRelease, snapshot.users, startedAt)
                 return
             }
             Logger.warn("[Shizuku] periodic check: chain=${snapshot.chain} does not match the app list, applying again")
         }
 
         // Recorded as Athena's before the first write, so a crash in between can still be undone
-        val intended = owned + plan.deny.toSet() + release.toSet()
-        if (!store.saveState { it.copy(owned = intended) }) {
+        val saved = store.saveState {
+            it.copy(
+                owned = owned + plan.deny.toSet() + release.toSet(),
+                ownedMetered = stored.ownedMetered + plan.mobile.toSet() + meteredRelease.toSet(),
+                ownedWifi = stored.ownedWifi + plan.wifi.toSet()
+            )
+        }
+        if (!saved) {
             Logger.warn("[Shizuku] reconcile why=$why skipped: could not record the app ids")
             return
         }
         if (!isApplied(_state.value)) publish(ShizukuState.Applying)
-        val sync = call(backend, why, attempt, wanted = true) { it.sync(plan.deny, release, true) } ?: return
+        val sync = call(backend, why, attempt, wanted = true) {
+            it.sync(plan.deny, release, plan.mobile, meteredRelease, plan.wifi, true)
+        } ?: return
         val checked = (plan.deny + release).distinct().toIntArray()
-        val snapshot = call(backend, why, attempt, wanted = true) { it.snapshot(checked, false) } ?: return
-        val result = plan.evaluate(sync, snapshot, release)
-        val newOwned = plan.deny.toSet() + result.stillOwned
-        val saved = store.saveState {
-            it.copy(owned = newOwned, chainFoundOff = if (owned.isEmpty()) sync.chainBefore == 0 else it.chainFoundOff)
+        val meteredChecked = (plan.mobile + meteredRelease).distinct().toIntArray()
+        val snapshot = call(backend, why, attempt, wanted = true) { it.snapshot(checked, meteredChecked, false) } ?: return
+        val result = plan.evaluate(sync, snapshot, release, meteredRelease)
+        val recorded = store.saveState {
+            it.copy(
+                owned = plan.deny.toSet() + result.stillOwned,
+                ownedMetered = plan.mobile.toSet() + result.stillOwnedMetered,
+                ownedWifi = plan.wifi.toSet(),
+                chainFoundOff = if (owned.isEmpty()) sync.chainBefore == 0 else it.chainFoundOff
+            )
         }
-        if (!saved) Logger.warn("[Shizuku] could not record the app ids after the apply")
-        finishApply(result, why, plan, release, sync.users, startedAt)
+        if (!recorded) Logger.warn("[Shizuku] could not record the app ids after the apply")
+        finishApply(result, snapshot, why, plan, release, meteredRelease, sync.users, startedAt)
     }
 
-    private fun finishApply(result: ShizukuEnforcement, why: String, plan: ShizukuRulePlan, release: IntArray, users: IntArray, startedAt: Long) {
+    private fun finishApply(
+        result: ShizukuEnforcement,
+        snapshot: ChainSnapshot,
+        why: String,
+        plan: ShizukuRulePlan,
+        release: IntArray,
+        meteredRelease: IntArray,
+        users: IntArray,
+        startedAt: Long
+    ) {
+        val watcher = when {
+            plan.wifi.isEmpty() -> null
+            snapshot.wifiWatcher == WIFI_WATCHER_BLOCKING || snapshot.wifiWatcher == WIFI_WATCHER_ALLOWING -> snapshot.wifiWatcher
+            snapshot.wifiWatcher == WIFI_WATCHER_IDLE -> null
+            else -> WIFI_WATCHER_FAILED
+        }
         val summary = ShizukuState.Summary(
             enforced = result.count(AppEnforcement.ENFORCED),
             unverified = result.count(AppEnforcement.UNVERIFIED),
             failed = result.count(AppEnforcement.FAILED),
-            notBlockable = result.count(AppEnforcement.NOT_BLOCKABLE)
+            notBlockable = result.count(AppEnforcement.NOT_BLOCKABLE),
+            blockedAll = result.blocked(BlockKind.ALL),
+            blockedMobile = result.blocked(BlockKind.MOBILE),
+            blockedWifi = result.blocked(BlockKind.WIFI),
+            wifiWatcher = watcher
         )
         Logger.warn(
-            "[Shizuku] reconcile why=$why deny=${plan.deny.size} release=${release.size} users=${users.joinToString(",")} " +
-                "verify=${result.verify} chain=${result.chain} overall=${result.overall} enforced=${summary.enforced} " +
-                "unverified=${summary.unverified} failed=${summary.failed} notBlockable=${summary.notBlockable} " +
+            "[Shizuku] reconcile why=$why deny=${plan.deny.size} release=${release.size} mobile=${plan.mobile.size} " +
+                "mrelease=${meteredRelease.size} wifi=${plan.wifi.size} users=${users.joinToString(",")} " +
+                "verify=${result.verify} mverify=${result.meteredVerify} chain=${result.chain} watcher=${snapshot.wifiWatcher} " +
+                "overall=${result.overall} enforced=${summary.enforced} unverified=${summary.unverified} " +
+                "failed=${summary.failed} notBlockable=${summary.notBlockable} all=${summary.blockedAll} " +
+                "mobileOnly=${summary.blockedMobile} wifiOnly=${summary.blockedWifi} " +
                 "reason=${result.reason} ms=${timing.now() - startedAt}"
         )
         _appStatus.value = result.apps
@@ -469,20 +534,34 @@ class ShizukuFirewallController(
 
     /** Stop: releases only what Athena denied, then turns the chain off if nothing else is denied on it. */
     private suspend fun release(backend: FirewallBackend, stored: StoredShizukuState, why: String, attempt: Int) {
-        val owned = stored.owned.orEmpty().sorted().toIntArray()
+        val owned = (stored.owned.orEmpty() + stored.ownedWifi).sorted().toIntArray()
+        val ownedMetered = stored.ownedMetered.sorted().toIntArray()
         publish(ShizukuState.Releasing)
-        val sync = call(backend, why, attempt, wanted = false) { it.sync(IntArray(0), owned, false) } ?: return
-        val snapshot = call(backend, why, attempt, wanted = false) { it.snapshot(owned, true) } ?: return
+        val sync = call(backend, why, attempt, wanted = false) {
+            it.sync(IntArray(0), owned, IntArray(0), ownedMetered, IntArray(0), false)
+        } ?: return
+        val snapshot = call(backend, why, attempt, wanted = false) { it.snapshot(owned, ownedMetered, true) } ?: return
         val stillDenied = owned.filter { appId ->
             sync.users.any { user ->
                 val uid = FirewallChain.uidOf(user, appId)
                 sync.failed.containsKey(uid) || snapshot.ruleOf(uid) == FirewallChain.RULE_DENY
             }
         }.toSet()
-        if (sync.error != null || stillDenied.isNotEmpty()) {
-            store.saveState { it.copy(owned = if (sync.error != null) owned.toSet() else stillDenied) }
-            val detail = sync.error ?: sync.failed.values.firstOrNull() ?: ShizukuRulePlan.NOT_DENIED
-            Logger.warn("[Shizuku] stop why=$why failed: ${stillDenied.size} of ${owned.size} still denied: $detail")
+        val stillMetered = ownedMetered.filter { appId ->
+            sync.users.any { user ->
+                val uid = FirewallChain.uidOf(user, appId)
+                sync.meteredFailed.containsKey(uid) || snapshot.meteredRuleOf(uid) == FirewallChain.RULE_DENY
+            }
+        }.toSet()
+        if (sync.error != null || stillDenied.isNotEmpty() || stillMetered.isNotEmpty()) {
+            store.saveState {
+                if (sync.error != null) it else it.copy(owned = stillDenied, ownedMetered = stillMetered, ownedWifi = emptySet())
+            }
+            val detail = sync.error ?: (sync.failed.values + sync.meteredFailed.values).firstOrNull() ?: ShizukuRulePlan.NOT_DENIED
+            Logger.warn(
+                "[Shizuku] stop why=$why failed: ${stillDenied.size} of ${owned.size} still denied, " +
+                    "${stillMetered.size} of ${ownedMetered.size} still on the metered deny: $detail"
+            )
             publish(ShizukuState.StopFailed(detail))
             return
         }
@@ -496,12 +575,12 @@ class ShizukuFirewallController(
                 e.message
             }
         } else null
-        if (!store.saveState { it.copy(owned = emptySet()) }) {
+        if (!store.saveState { it.copy(owned = emptySet(), ownedMetered = emptySet(), ownedWifi = emptySet()) }) {
             publish(ShizukuState.StopFailed(null))
             return
         }
         Logger.warn(
-            "[Shizuku] stop why=$why released=${owned.size} users=${sync.users.joinToString(",")} " +
+            "[Shizuku] stop why=$why released=${owned.size} metered=${ownedMetered.size} users=${sync.users.joinToString(",")} " +
                 "othersDenied=${othersDenied?.size} chainOff=$disable chainError=$chainError"
         )
         off()
@@ -566,6 +645,10 @@ class ShizukuFirewallController(
         /** Shizuku API 11: user services */
         const val MIN_SHIZUKU_VERSION = 11
         const val REASON_PERIODIC = "periodic"
+        const val WIFI_WATCHER_BLOCKING = "blocking"
+        const val WIFI_WATCHER_ALLOWING = "allowing"
+        const val WIFI_WATCHER_FAILED = "failed"
+        private const val WIFI_WATCHER_IDLE = "idle"
         private const val MAX_SERVICE_LOSSES = 3
     }
 }

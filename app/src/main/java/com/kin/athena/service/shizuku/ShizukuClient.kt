@@ -184,7 +184,7 @@ class ShizukuClient(private val context: Context) : ShizukuLink {
     private companion object {
         const val SERVICE_TAG = "athena-firewall"
         // Raise when ShizukuFirewallUserService changes within one version code
-        const val SERVICE_REVISION = 1
+        const val SERVICE_REVISION = 2
         const val PERMISSION_REQUEST = 7301
     }
 }
@@ -192,21 +192,27 @@ class ShizukuClient(private val context: Context) : ShizukuLink {
 /** The AIDL client of [ShizukuFirewallUserService], turning its Bundles and binder errors into the controller's types. */
 private class UserServiceBackend(private val service: IShizukuFirewallService) : FirewallBackend {
 
-    override fun sync(denyAppIds: IntArray, releaseAppIds: IntArray, enableChain: Boolean): SyncResult {
-        val bundle = call { service.sync(denyAppIds, releaseAppIds, enableChain) }
-        val failedUids = bundle.getIntArray(ShizukuFirewallUserService.KEY_FAILED_UIDS) ?: IntArray(0)
-        val failedWhy = bundle.getStringArray(ShizukuFirewallUserService.KEY_FAILED_WHY) ?: emptyArray()
+    override fun sync(
+        denyAppIds: IntArray,
+        releaseAppIds: IntArray,
+        meteredAppIds: IntArray,
+        meteredReleaseAppIds: IntArray,
+        wifiAppIds: IntArray,
+        enableChain: Boolean
+    ): SyncResult {
+        val bundle = call { service.sync(denyAppIds, releaseAppIds, meteredAppIds, meteredReleaseAppIds, wifiAppIds, enableChain) }
         return SyncResult(
             users = bundle.getIntArray(ShizukuFirewallUserService.KEY_USERS) ?: IntArray(0),
             chainBefore = bundle.getInt(ShizukuFirewallUserService.KEY_CHAIN_BEFORE, FirewallChain.UNKNOWN),
-            failed = failedUids.indices.associate { failedUids[it] to (failedWhy.getOrNull(it) ?: "?") },
+            failed = failures(bundle, ShizukuFirewallUserService.KEY_FAILED_UIDS, ShizukuFirewallUserService.KEY_FAILED_WHY),
             chainError = bundle.getString(ShizukuFirewallUserService.KEY_CHAIN_ERROR),
-            error = bundle.getString(ShizukuFirewallUserService.KEY_ERROR)
+            error = bundle.getString(ShizukuFirewallUserService.KEY_ERROR),
+            meteredFailed = failures(bundle, ShizukuFirewallUserService.KEY_METERED_FAILED_UIDS, ShizukuFirewallUserService.KEY_METERED_FAILED_WHY)
         )
     }
 
-    override fun snapshot(appIds: IntArray, listAll: Boolean): ChainSnapshot {
-        val bundle = call { service.snapshot(appIds, listAll) }
+    override fun snapshot(appIds: IntArray, meteredAppIds: IntArray, listAll: Boolean): ChainSnapshot {
+        val bundle = call { service.snapshot(appIds, meteredAppIds, listAll) }
         return ChainSnapshot(
             users = bundle.getIntArray(ShizukuFirewallUserService.KEY_USERS) ?: IntArray(0),
             chain = bundle.getInt(ShizukuFirewallUserService.KEY_CHAIN, FirewallChain.UNKNOWN),
@@ -214,8 +220,19 @@ private class UserServiceBackend(private val service: IShizukuFirewallService) :
             rules = bundle.getIntArray(ShizukuFirewallUserService.KEY_RULES) ?: IntArray(0),
             denied = bundle.getIntArray(ShizukuFirewallUserService.KEY_DENIED),
             verify = bundle.getString(ShizukuFirewallUserService.KEY_VERIFY) ?: ChainSnapshot.VERIFY_NONE,
-            error = bundle.getString(ShizukuFirewallUserService.KEY_ERROR)
+            error = bundle.getString(ShizukuFirewallUserService.KEY_ERROR),
+            meteredUids = bundle.getIntArray(ShizukuFirewallUserService.KEY_METERED_UIDS) ?: IntArray(0),
+            meteredRules = bundle.getIntArray(ShizukuFirewallUserService.KEY_METERED_RULES) ?: IntArray(0),
+            meteredVerify = bundle.getString(ShizukuFirewallUserService.KEY_METERED_VERIFY) ?: ChainSnapshot.VERIFY_NONE,
+            wifi = bundle.getIntArray(ShizukuFirewallUserService.KEY_WIFI) ?: IntArray(0),
+            wifiWatcher = bundle.getString(ShizukuFirewallUserService.KEY_WIFI_WATCHER)
         )
+    }
+
+    private fun failures(bundle: Bundle, uidsKey: String, whyKey: String): Map<Int, String> {
+        val uids = bundle.getIntArray(uidsKey) ?: IntArray(0)
+        val why = bundle.getStringArray(whyKey) ?: emptyArray()
+        return uids.indices.associate { uids[it] to (why.getOrNull(it) ?: "?") }
     }
 
     override fun setChainEnabled(enabled: Boolean): String? = callNullable { service.setChainEnabled(enabled) }

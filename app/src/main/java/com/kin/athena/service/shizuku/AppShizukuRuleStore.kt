@@ -60,7 +60,9 @@ class AppShizukuRuleStore(
             val next = transform(settings.toShizukuState())
             settings.copy(
                 shizukuOwnedAppIds = next.owned?.sorted()?.joinToString(","),
-                shizukuChainFoundOff = next.chainFoundOff
+                shizukuChainFoundOff = next.chainFoundOff,
+                shizukuMeteredAppIds = next.ownedMetered.sorted().joinToString(","),
+                shizukuWifiAppIds = next.ownedWifi.sorted().joinToString(",")
             )
         }.fold(
             ifSuccess = { true },
@@ -72,10 +74,14 @@ class AppShizukuRuleStore(
 
     private fun Settings.toShizukuState() = StoredShizukuState(
         wanted = useShizukuMode == true && firewallRunning,
-        owned = shizukuOwnedAppIds?.split(",")?.mapNotNull { it.trim().toIntOrNull() }?.toSet(),
+        owned = shizukuOwnedAppIds?.toAppIds(),
         chainFoundOff = shizukuChainFoundOff,
-        updated = updated
+        updated = updated,
+        ownedMetered = shizukuMeteredAppIds?.toAppIds().orEmpty(),
+        ownedWifi = shizukuWifiAppIds?.toAppIds().orEmpty()
     )
+
+    private fun String.toAppIds() = split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
 
     // Installed over an earlier version at least once
     private val updated: Boolean by lazy {

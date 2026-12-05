@@ -223,7 +223,9 @@ class SettingsViewModel @Inject constructor(
             rootRulesInstalled = stored.rootRulesInstalled,
             rootBootId = stored.rootBootId,
             shizukuOwnedAppIds = stored.shizukuOwnedAppIds,
-            shizukuChainFoundOff = stored.shizukuChainFoundOff
+            shizukuChainFoundOff = stored.shizukuChainFoundOff,
+            shizukuMeteredAppIds = stored.shizukuMeteredAppIds,
+            shizukuWifiAppIds = stored.shizukuWifiAppIds
         )
     }
 
