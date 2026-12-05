@@ -518,6 +518,8 @@ class ShizukuFirewallController(
                 "reason=${result.reason} ms=${timing.now() - startedAt}"
         )
         _appStatus.value = result.apps
+        // The watcher settles a few seconds after a new user service or a new set: read its state again then
+        if (plan.wifi.isNotEmpty() && why != REASON_NETWORK) onWifiChanged()
         when (result.overall) {
             ShizukuEnforcement.Overall.ENFORCED -> {
                 partialRetried = false
