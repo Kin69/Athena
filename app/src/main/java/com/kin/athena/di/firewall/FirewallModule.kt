@@ -105,6 +105,7 @@ object FirewallModule {
             sdkInt = Build.VERSION.SDK_INT
         )
         platform.onPackageChanged = { controller.requestReconcile("package-$it") }
+        platform.onWifiChanged = { controller.onWifiChanged() }
         return controller
     }
 

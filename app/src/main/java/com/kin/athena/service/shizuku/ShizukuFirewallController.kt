@@ -282,6 +282,14 @@ class ShizukuFirewallController(
     /** Whether Shizuku's binder is here */
     fun hasShizuku(): Boolean = link.isBinderAlive()
 
+    /** A Wi-Fi network came or went: read the blocks again once the Wi-Fi watcher has followed */
+    fun onWifiChanged() {
+        scope.launch {
+            delay(WIFI_CHECK_DELAY_MS)
+            requestReconcile(REASON_NETWORK)
+        }
+    }
+
     override fun onBinderReceived() {
         serviceCrashing = false
         requestReconcile("binder")
@@ -432,14 +440,14 @@ class ShizukuFirewallController(
         val release = plan.releaseFor(owned, stored.ownedWifi, seed)
         val meteredRelease = plan.meteredReleaseFor(stored.ownedMetered)
 
-        if (why == REASON_PERIODIC && release.isEmpty() && meteredRelease.isEmpty()) {
+        if ((why == REASON_PERIODIC || why == REASON_NETWORK) && release.isEmpty() && meteredRelease.isEmpty()) {
             val snapshot = call(backend, why, attempt, wanted = true) { it.snapshot(plan.deny, plan.mobile, false) } ?: return
             if (plan.isInForce(snapshot)) {
                 val result = plan.evaluate(SyncResult(snapshot.users, snapshot.chain, emptyMap(), null, null), snapshot, release)
                 finishApply(result, snapshot, why, plan, release, meteredRelease, snapshot.users, startedAt)
                 return
             }
-            Logger.warn("[Shizuku] periodic check: chain=${snapshot.chain} does not match the app list, applying again")
+            Logger.warn("[Shizuku] $why check: chain=${snapshot.chain} does not match the app list, applying again")
         }
 
         // Recorded as Athena's before the first write, so a crash in between can still be undone
@@ -645,10 +653,13 @@ class ShizukuFirewallController(
         /** Shizuku API 11: user services */
         const val MIN_SHIZUKU_VERSION = 11
         const val REASON_PERIODIC = "periodic"
+        const val REASON_NETWORK = "network"
         const val WIFI_WATCHER_BLOCKING = "blocking"
         const val WIFI_WATCHER_ALLOWING = "allowing"
         const val WIFI_WATCHER_FAILED = "failed"
         private const val WIFI_WATCHER_IDLE = "idle"
         private const val MAX_SERVICE_LOSSES = 3
+        // The watcher lets go of an app 3 s after Wi-Fi is gone
+        private const val WIFI_CHECK_DELAY_MS = 5_000L
     }
 }

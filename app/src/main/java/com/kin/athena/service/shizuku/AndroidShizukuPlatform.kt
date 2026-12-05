@@ -18,6 +18,10 @@
 package com.kin.athena.service.shizuku
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -36,8 +40,9 @@ import java.util.concurrent.TimeUnit
 
 /**
  * While the Shizuku firewall is active: a package receiver (a new app gets its row with the default access even when
- * no screen of Athena is open; a reinstall gets a new uid), and a check every 15 minutes, which catches a
- * system_server restart and another app turning the chain off.
+ * no screen of Athena is open; a reinstall gets a new uid), a check every 15 minutes, which catches a
+ * system_server restart and another app turning the chain off, and a check when a Wi-Fi network comes or goes, for
+ * the Wi-Fi watcher's state.
  */
 class AndroidShizukuPlatform(
     private val context: Context,
@@ -48,8 +53,11 @@ class AndroidShizukuPlatform(
 
     /** Set by the module once the controller exists */
     var onPackageChanged: (String) -> Unit = {}
+    var onWifiChanged: () -> Unit = {}
 
     private val receiver = AppChangeReceiver(this)
+
+    private var wifiCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun setActive(active: Boolean) {
         Logger.debug { "[Shizuku] package receiver and periodic check active=$active" }
@@ -57,6 +65,23 @@ class AndroidShizukuPlatform(
             if (active) receiver.register(context) else receiver.unregister(context)
         } catch (e: Exception) {
             Logger.error("Failed to switch the Shizuku package receiver: ${e.message}", e)
+        }
+        try {
+            val connectivityManager = context.getSystemService(ConnectivityManager::class.java)
+            if (active && wifiCallback == null) {
+                val callback = object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) = onWifiChanged()
+                    override fun onLost(network: Network) = onWifiChanged()
+                }
+                val request = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
+                connectivityManager.registerNetworkCallback(request, callback)
+                wifiCallback = callback
+            } else if (!active) {
+                wifiCallback?.let { connectivityManager.unregisterNetworkCallback(it) }
+                wifiCallback = null
+            }
+        } catch (e: Exception) {
+            Logger.error("Failed to switch the Shizuku Wi-Fi callback: ${e.message}", e)
         }
         try {
             val workManager = WorkManager.getInstance(context)
