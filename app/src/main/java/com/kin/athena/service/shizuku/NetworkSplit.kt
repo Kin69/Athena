@@ -90,14 +90,18 @@ class NetworkSplit(
 
     fun update(wifiBlocked: IntArray) {
         val uids = wifiBlocked.filter { FirewallChain.appIdOf(it) >= FirewallChain.FIRST_APPLICATION_UID }.toSet()
-        handler.post {
+        val done = CountDownLatch(1)
+        val posted = handler.post {
             guard {
                 if (stopped) return@guard
                 blocked = uids
                 release(denied - uids)
                 evaluate()
             }
+            done.countDown()
         }
+        // The user service writes chain 9 right after: an app leaving the split must be released here first
+        if (posted && Looper.myLooper() != thread.looper) done.await(5, TimeUnit.SECONDS)
     }
 
     fun stop() {
