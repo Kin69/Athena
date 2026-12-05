@@ -1,3 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    </resources>
+    <string name="common_search">Sök</string>
+    <string name="common_logs">Loggar</string>
+    <string name="common_settings">Inställningar</string>
+    <string name="common_allow">Tillåt</string>
+    <string name="common_cancel">Avbryt</string>
+    <string name="common_confirm">Bekräfta</string>
+    <string name="common_enable">Aktivera</string>
+    <string name="common_disable">Inaktivera</string>
+    <string name="common_done">Klar</string>
+    <string name="common_delete">Ta bort</string>
+    <string name="common_clear">Töm</string>
+    <string name="common_retry">Försök igen</string>
+</resources>
