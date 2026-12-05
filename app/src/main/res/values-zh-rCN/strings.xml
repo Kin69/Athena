@@ -335,7 +335,42 @@
     <string name="dns_domain_error_regex">无效的正则表达式模式</string>
     <string name="dns_domain_error_in_allowlist">此域名已经在允许列表中</string>
     <string name="dns_domain_error_in_blocklist">此域名已经在屏蔽列表中</string>
-    <string name="vpn_local_network_note">在 VPN 模式下，Android 还会询问附近的设备。Athena 仅使用此权限，以便应用可以像路由器一样访问您的本地网络。</string>
+    <string name="vpn_local_network_note">在 VPN 模式下，Android 还会请求附近的设备权限。Athena 仅使用此权限，以便应用可以像路由器一样访问您的本地网络。</string>
     <string name="vpn_only_description">Athena 需要权限才能使用 VPN 过滤您的网络流量。</string>
     <string name="vpn_only_description_local_network">Athena 需要权限才能使用 VPN 过滤您的网络流量，并需要访问附近的设备，以便应用仍然可以像路由器一样访问您的本地网络。</string>
+    <string name="behavior_shizuku_networks">Shizuku 模式无法区分 Wi-Fi 和移动数据：在其中一种网络下被阻止的应用，在另一种网络下也会被阻止</string>
+    <string name="behavior_shizuku_needs_android13">需要 Android 13 或更高版本</string>
+    <string name="home_shizuku_waiting">启动或重启 Shizuku 以开启防火墙</string>
+    <string name="home_shizuku_permission">在 Shizuku 中允许 Athena。点击请求</string>
+    <string name="home_shizuku_applying">正在应用规则…</string>
+    <plurals name="home_shizuku_blocked">
+        <item quantity="one">%d app blocked on Wi-Fi and mobile data</item>
+        <item quantity="other">%d 个应用在 Wi-Fi 和移动数据上被阻止</item>
+    </plurals>
+    <plurals name="home_shizuku_blocked_unverified">
+        <item quantity="one">%d app blocked on Wi-Fi and mobile data (this Android can\'t confirm it)</item>
+        <item quantity="other">%d 个应用在 Wi-Fi 和移动数据上被阻止（此 Android 无法确认）</item>
+    </plurals>
+    <plurals name="home_shizuku_not_blockable">
+        <item quantity="one">%d app can\'t be blocked in Shizuku mode (system apps and Shizuku itself).</item>
+        <item quantity="other">%d 个应用在 Shizuku 模式下无法被阻止（系统应用和 Shizuku 本身）。</item>
+    </plurals>
+    <plurals name="home_shizuku_partial">
+        <item quantity="one">%d app could not be blocked. Tap to retry</item>
+        <item quantity="other">%d 个应用无法被阻止。点击重试</item>
+    </plurals>
+    <string name="home_shizuku_frozen">Shizuku 已停止。阻止状态会一直持续到手机重启，更改将等待 Shizuku 再次运行后生效</string>
+    <string name="home_shizuku_failed_timeout">Shizuku 未启动 Athena 的服务。点击重试</string>
+    <string name="home_shizuku_failed_stopped">Athena 的 Shizuku 服务已停止。点击重试</string>
+    <string name="home_shizuku_not_responding">Shizuku 没有响应。点击重试</string>
+    <string name="home_shizuku_failed_permission">不允许 Shizuku 更改防火墙。点击重试</string>
+    <string name="home_shizuku_failed_api">此 Android 版本无法通过 Shizuku 阻止应用</string>
+    <string name="home_shizuku_failed_chain">Android 的防火墙未开启。点击重试</string>
+    <string name="home_shizuku_failed">无法应用规则。点击重试</string>
+    <string name="home_shizuku_needs_android13">Shizuku 模式需要 Android 13 或更高版本</string>
+    <string name="home_shizuku_update_shizuku">更新 Shizuku 以与 Athena 一起使用</string>
+    <string name="home_shizuku_releasing">正在移除阻止…</string>
+    <string name="home_shizuku_release_waiting">启动或重启 Shizuku 以移除阻止</string>
+    <string name="home_shizuku_release_permission">在 Shizuku 中允许 Athena 以移除阻止。点击请求</string>
+    <string name="home_shizuku_stop_failed">部分阻止无法移除。点击重试</string>
 </resources>
