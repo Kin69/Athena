@@ -154,8 +154,11 @@ jboolean handle_icmp(const struct arguments *args, const uint8_t *pkt, size_t le
         memset(&s->ev, 0, sizeof(struct epoll_event));
         s->ev.events = EPOLLIN | EPOLLERR;
         s->ev.data.ptr = s;
-        if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, s->socket, &s->ev))
-            return -1;
+        if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, s->socket, &s->ev)) {
+            close(s->socket);
+            ng_free(s, __FILE__, __LINE__);
+            return 0;
+        }
 
         s->next = args->ctx->ng_session;
         args->ctx->ng_session = s;
@@ -185,6 +188,7 @@ jboolean handle_icmp(const struct arguments *args, const uint8_t *pkt, size_t le
         server4.sin_addr.s_addr = (__be32) ip4->daddr;
         server4.sin_port = 0;
     } else {
+        memset(&server6, 0, sizeof(server6));
         server6.sin6_family = AF_INET6;
         memcpy(&server6.sin6_addr, &ip6->ip6_dst, 16);
         server6.sin6_port = 0;
