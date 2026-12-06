@@ -126,6 +126,7 @@ struct context {
     long long dns_answered_at; // event thread only: get_ms() of the last answer to a forwarded DNS query
     uint32_t network_dns; // atomic, network notation: the underlying network's own DNS server (Automatic DNS, or a captive portal), used instead of dns_server_v4, 0 = none
     uint64_t network_dns_net; // atomic: that network's net_handle_t, the DNS sockets are bound to it
+    struct sockaddr_in6 network_dns6; // under reset_lock: the network's own DNS server if it has only IPv6 ones, sin6_family 0 = none
     int network_dns_gen; // atomic: bumped by every change of network_dns, the event thread then moves the DNS flows (unat_dns_reroute)
     int network_dns_clamp; // atomic: 1 = the network is a captive portal, the TTLs of its answers are lowered to CAPTIVE_DNS_TTL
     struct nat_table *nat; // event thread only: the kernel TCP NAT and UDP relay of the running loop, NULL = not set up
