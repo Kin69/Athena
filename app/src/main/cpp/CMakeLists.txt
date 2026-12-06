@@ -6,8 +6,10 @@ add_library(${CMAKE_PROJECT_NAME} SHARED
         athena.h
         athena.c
         session/ip.c
+        session/ip6.c
         session/session.c
         protocols/icmp.c
+        protocols/icmp6.c
         protocols/tcp.c
         protocols/tcp_nat.c
         protocols/udp_nat.c

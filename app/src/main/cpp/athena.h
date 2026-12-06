@@ -1,3 +1,6 @@
+#ifndef ATHENA_H
+#define ATHENA_H
+
 /*
     This file is part of NetGuard.
 
@@ -108,6 +111,7 @@ struct context {
     int pipefds[2];
     int stopping;
     int refs; // atomic: the owner (until jni_done) plus a running jni_run; the last one frees the context
+    int ipv6; // atomic: 1 = IPv6 is filtered and forwarded like IPv4, 0 = refused
     int clear_pending; // atomic: 1 = the event thread clears all sessions at the top of its loop
     long long reset_before; // atomic: the event thread resets the TCP sessions created before this get_ms(), 0 = none
     long long reset_before_requested; // get_ms() of the pending request, for the log
@@ -408,3 +412,5 @@ int unat_resend(const struct arguments *args);
 void unat_dns_reroute(const struct arguments *args);
 uint8_t *nat_reassemble(const struct arguments *args, const uint8_t *pkt, size_t length, size_t *outlen);
 void nat_reasm_free(struct nat_table *t);
+
+#endif

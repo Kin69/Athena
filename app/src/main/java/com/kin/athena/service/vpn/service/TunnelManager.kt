@@ -420,6 +420,7 @@ class TunnelManager(
     private external fun jni_clear_sessions(context: Long)
     private external fun jni_reset_sessions(context: Long, uids: IntArray)
     private external fun jni_reset_sessions_before(context: Long, before: Long)
+    private external fun jni_set_ipv6(context: Long, forward: Boolean)
     private external fun jni_set_dns_servers(context: Long, dnsV4: String)
     private external fun jni_set_network_dns(context: Long, dnsV4: Int, networkHandle: Long, captive: Boolean)
     private external fun jni_send_complete_packet(context: Long, packetData: ByteArray)
