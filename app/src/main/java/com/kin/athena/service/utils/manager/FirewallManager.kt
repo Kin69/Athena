@@ -209,6 +209,11 @@ class FirewallManager @Inject constructor(
         currentService.value?.updateCaptivePortalDns()
     }
 
+    fun updateIpv6() {
+        Logger.debug { "[Fw] updateIpv6 mode=${firewallStateManager.mode}" }
+        VpnConnectionClient.onIpv6SettingChanged()
+    }
+
     fun update(state: FirewallStatus) {
         // Progress updates while loading are not logged
         if (_rulesLoaded.value.name() != state.name()) {
@@ -328,19 +333,43 @@ class FirewallManager @Inject constructor(
     private var restartAllowed: Boolean? = null
 
     /** Saves whether the firewall should run (Settings.firewallRunning): an app update and a sticky restart follow it. */
+    fun setRunning(running: Boolean) = saveState { settings ->
+        if (settings.firewallRunning != running) Logger.debug { "[Fw] firewallRunning=$running" }
+        // A stop is not a process death
+        settings.copy(firewallRunning = running, ipv6Starts = if (running) settings.ipv6Starts else "")
+    }
+
     @Synchronized
-    fun setRunning(running: Boolean) {
+    private fun saveState(transform: (com.kin.athena.domain.model.Settings) -> com.kin.athena.domain.model.Settings) {
         val previous = runningWrite
         runningWrite = externalScope.launch(Dispatchers.IO) {
             previous?.join()
-            preferencesUseCases.updateSettings.execute { settings ->
-                if (settings.firewallRunning != running) Logger.debug { "[Fw] firewallRunning=$running" }
-                settings.copy(firewallRunning = running)
-            }.fold(
+            preferencesUseCases.updateSettings.execute(transform).fold(
                 ifSuccess = {},
                 ifFailure = { Logger.error("Failed to save the firewall state: ${it.message}") }
             )
         }
+    }
+
+    /** The VPN runs with IPv6 on. Remembered in Settings.ipv6Starts until it stops, see [mayUseIpv6]. */
+    fun onIpv6Start() = saveState { settings ->
+        settings.copy(ipv6Starts = (recentTimes(settings.ipv6Starts) + SystemClock.elapsedRealtime()).joinToString(","))
+    }
+
+    /**
+     * False, and IPv6 is turned off, when the process died [MAX_IPV6_DEATHS] times in [RESTART_WINDOW_MS] while the VPN
+     * ran with it ([ipv6Starts] is Settings.ipv6Starts).
+     */
+    fun mayUseIpv6(ipv6Starts: String): Boolean {
+        if (recentTimes(ipv6Starts).size < MAX_IPV6_DEATHS) return true
+        Logger.warn("The VPN died too often with IPv6 on, turning IPv6 off.")
+        saveState { it.copy(allowIpv6 = false, ipv6Starts = "") }
+        return false
+    }
+
+    private fun recentTimes(times: String): List<Long> {
+        val now = SystemClock.elapsedRealtime()
+        return times.split(",").mapNotNull { it.toLongOrNull() }.filter { now - it in 0 until RESTART_WINDOW_MS }
     }
 
     /** Waits until the firewall state given to [setRunning] so far is saved. */
@@ -358,9 +387,7 @@ class FirewallManager @Inject constructor(
         var recent = 0
         var allowed = true
         preferencesUseCases.updateSettings.execute { settings ->
-            val times = settings.vpnRestartTimes.split(",")
-                .mapNotNull { it.toLongOrNull() }
-                .filter { now - it in 0 until RESTART_WINDOW_MS }
+            val times = recentTimes(settings.vpnRestartTimes)
             recent = times.size
             allowed = times.size < MAX_RESTARTS
             if (allowed) settings.copy(vpnRestartTimes = (times + now).joinToString(",")) else settings
@@ -431,6 +458,7 @@ class FirewallManager @Inject constructor(
 
     companion object {
         private const val MAX_RESTARTS = 3
+        private const val MAX_IPV6_DEATHS = 2
         private const val RESTART_WINDOW_MS = 5 * 60 * 1000L
 
         /**

@@ -30,6 +30,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.kin.athena.R
 import com.kin.athena.exitIfRestrictedBackup
+import com.kin.athena.service.vpn.network.util.Ipv6Leak
 import com.kin.athena.service.vpn.network.util.NetworkConstants
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.data.service.ConnectionStateManager
@@ -43,10 +44,14 @@ import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.InetAddress
@@ -72,6 +77,11 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
     @Volatile
     private var vpnInterface: ParcelFileDescriptor? = null
     private var fd: Int = -1
+    @Volatile
+    private var ipv6 = Ipv6.UNROUTED
+    private val ipv6Mutex = Mutex()
+    @Volatile
+    private var leakCheck: Job? = null
 
 
     fun loadSettings() {
@@ -196,7 +206,7 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
             // Initialize domain cache when VPN starts (lazy loading)
             domainCacheService.initializeGlobally()
 
-            if (configureAndStartVpn()) null else "establish() returned null"
+            if (configureAndStartVpn(loadBypassApps())) null else "establish() returned null"
         } catch (e: Exception) {
             Logger.error("Error starting VPN", e)
             "${e.javaClass.simpleName}: ${e.message}"
@@ -214,11 +224,22 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
         return START_NOT_STICKY
     }
 
-    private fun configureAndStartVpn(): Boolean {
+    private fun configureAndStartVpn(bypassApps: List<String>): Boolean {
         val startedAt = SystemClock.uptimeMillis()
-        vpnInterface = createVpnBuilder().establish()
-        Logger.debug { "[Vpn] establish() -> ${if (vpnInterface != null) "interface" else "null (not prepared or revoked)"} in ${SystemClock.uptimeMillis() - startedAt} ms" }
-        return vpnInterface?.let {
+        var mode = ipv6Mode(settings)
+        val tun = try {
+            createVpnBuilder(mode, bypassApps).establish()
+        } catch (e: Exception) {
+            if (mode == Ipv6.UNROUTED) throw e
+            Logger.warn("VPN not established with IPv6, trying without: ${e.message}")
+            mode = Ipv6.UNROUTED
+            createVpnBuilder(mode, bypassApps).establish()
+        }
+        Logger.debug { "[Vpn] establish() -> ${if (tun != null) "interface" else "null (not prepared or revoked)"} ipv6=$mode in ${SystemClock.uptimeMillis() - startedAt} ms" }
+        return tun?.let {
+            vpnInterface = it
+            ipv6 = mode
+            if (mode == Ipv6.FORWARDED) firewallManager.onIpv6Start()
             // Only the VpnService that established the VPN can set its underlying network
             connectionStateManager.addUnderlyingNetworkObserver(this)
             protector = this
@@ -232,29 +253,97 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
         }
     }
 
+    private fun ipv6Mode(settings: Settings?): Ipv6 {
+        return when {
+            settings == null -> Ipv6.UNROUTED
+            // Android 7-9 do not tell who owns an IPv6 connection, and 10's system_server leaks a socket per question
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && settings.allowIpv6 && firewallManager.mayUseIpv6(settings.ipv6Starts) -> Ipv6.FORWARDED
+            settings.ipv6LeakBuild == Build.FINGERPRINT -> Ipv6.REFUSED
+            else -> Ipv6.UNROUTED
+        }
+    }
+
+    /** A new tun for the running VPN when its IPv6 mode changed. The server moves its engine to it. */
+    private fun updateIpv6() {
+        launch {
+            // One at a time: the last one sees the last settings
+            ipv6Mutex.withLock {
+                val (loaded, bypassApps) = withContext(Dispatchers.IO) {
+                    preferencesUseCases.loadSettings.execute().fold(ifSuccess = { it }, ifFailure = { null }) to loadBypassApps()
+                }
+                // Stopped meanwhile
+                if (loaded == null || vpnInterface == null || protector !== this@VpnConnectionClient) return@withLock
+                if (ipv6Mode(loaded) == ipv6) return@withLock
+                settings = loaded
+                try {
+                    configureAndStartVpn(bypassApps)
+                } catch (e: Exception) {
+                    Logger.error("VPN kept without the IPv6 change: ${e.message}", e)
+                }
+            }
+        }
+    }
+
+    // ConnectionStateManager, network thread
+    override fun onUnderlyingLinkChanged() {
+        leakCheck?.cancel()
+        if (vpnInterface != null) leakCheck = launch(Dispatchers.IO) { checkIpv6Leak() }
+    }
+
+    // Found twice in a row: the routes of a VPN that just started or changed may not be complete
+    private suspend fun checkIpv6Leak() {
+        var found = 0
+        repeat(LEAK_CHECKS) {
+            delay(LEAK_CHECK_MS)
+            when (Ipv6Leak.exists(settings?.ipv4 ?: return)) {
+                true -> if (++found == 2) return onIpv6Leak()
+                false -> return
+                null -> found = 0
+            }
+        }
+    }
+
+    private fun onIpv6Leak() {
+        Logger.warn("IPv6 gets around the VPN (ipv6=$ipv6)")
+        if (ipv6 != Ipv6.UNROUTED || leakHandled) return
+        leakHandled = true
+        launch {
+            preferencesUseCases.updateSettings.execute { it.copy(ipv6LeakBuild = Build.FINGERPRINT) }.fold(
+                ifSuccess = { updateIpv6() },
+                ifFailure = { Logger.error("Failed to save the IPv6 leak: ${it.message}") }
+            )
+        }
+    }
+
     // Uses the settings loaded for this start
-    private fun createVpnBuilder() = Builder().apply {
+    private fun createVpnBuilder(ipv6: Ipv6, bypassApps: List<String>) = Builder().apply {
+        val routeIpv6 = ipv6 != Ipv6.UNROUTED
         addDnsServer(NetworkConstants.VPN_DNS_ADDRESS)    // IPv4 DNS
         addAddress(settings!!.ipv4, 32)
-        // IPv6 disabled - filtering not implemented, would allow unfiltered traffic
-        // addAddress(settings!!.ipv6, 128)
-        // Route IPv4 traffic only, without Android's ingress isolation of the tun. Athena is inside its own VPN, and
+        // An address and all of IPv6, or neither: with only one of them IPv6 can get around the VPN
+        if (routeIpv6) addAddress(NetworkConstants.VPN6_ADDRESS, 128)
+        // Route the traffic without Android's ingress isolation of the tun. Athena is inside its own VPN, and
         // with isolation an in-place update (an app update, or a split such as a language pack installed without
         // killing the app) can leave its uid with an IIF_MATCH rule for the tun that drops all its traffic, also the
         // engine's protected upstream sockets, until a reboot (PermissionMonitor.onPackageAdded, b/441491199).
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             addRoute(NetworkConstants.ALL_TRAFFIC, 0)
+            if (routeIpv6) addRoute(NetworkConstants.ALL_TRAFFIC6, 0)
             // An excluded route turns isolation off (ConnectivityService.getVpnIsolationInterface)
             excludeRoute(IpPrefix(InetAddress.getByName(NetworkConstants.ISOLATION_OFF_ROUTE), 32))
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            // Android 10-12L isolate a VPN only if it has an IPv4 default route (requiresVpnIsolation): two halves
-            // route the same traffic without one
+            // Android 10-12L isolate a VPN only if it has a default route (requiresVpnIsolation; on 10 also an IPv6 one):
+            // two halves route the same traffic without one
             addRoute(NetworkConstants.ALL_TRAFFIC, 1)
             addRoute(NetworkConstants.UPPER_HALF_TRAFFIC, 1)
+            if (routeIpv6) {
+                addRoute(NetworkConstants.ALL_TRAFFIC6, 1)
+                addRoute(NetworkConstants.UPPER_HALF_TRAFFIC6, 1)
+            }
         } else {
             addRoute(NetworkConstants.ALL_TRAFFIC, 0)
+            if (routeIpv6) addRoute(NetworkConstants.ALL_TRAFFIC6, 0)
         }
-        // addRoute("::", 0)  // IPv6 routing disabled
         setMtu(NetworkConstants.MAX_PACKET_LEN)
         setBlocking(true)
         setSession(getString(R.string.app_name))
@@ -271,28 +360,15 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
                 // Not on this device
             }
         }
-        // Debug logs only
-        var bypassApps = 0
 
         // Add VPN bypass for apps that have bypassVpn=true
-        runBlocking {
-            applicationUseCases.getApplications.execute().fold(
-                ifSuccess = { apps: List<com.kin.athena.domain.model.Application> ->
-                    apps.filter { app: com.kin.athena.domain.model.Application -> app.bypassVpn }
-                        .forEach { app: com.kin.athena.domain.model.Application ->
-                            try {
-                                addDisallowedApplication(app.packageID)
-                                bypassApps++
-                                Logger.info("VPN: Bypassing VPN for ${app.packageID}")
-                            } catch (e: Exception) {
-                                Logger.error("VPN: Failed to bypass VPN for ${app.packageID}: ${e.message}")
-                            }
-                        }
-                },
-                ifFailure = { error: com.kin.athena.core.utils.Error ->
-                    Logger.error("VPN: Failed to load apps for VPN bypass: ${error.message}")
-                }
-            )
+        bypassApps.forEach { packageName ->
+            try {
+                addDisallowedApplication(packageName)
+                Logger.info("VPN: Bypassing VPN for $packageName")
+            } catch (e: Exception) {
+                Logger.error("VPN: Failed to bypass VPN for $packageName: ${e.message}")
+            }
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -306,10 +382,20 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
             } else {
                 "${NetworkConstants.ALL_TRAFFIC}/0"
             }
-            "[Vpn] Builder: address=${settings?.ipv4}/32 dns=${NetworkConstants.VPN_DNS_ADDRESS} route=$routes " +
+            "[Vpn] Builder: address=${settings?.ipv4}/32 ipv6=$ipv6 dns=${NetworkConstants.VPN_DNS_ADDRESS} route=$routes " +
                 "excluded=${if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) NetworkConstants.ISOLATION_OFF_ROUTE + "/32" else "none"} " +
-                "mtu=${NetworkConstants.MAX_PACKET_LEN} disallowed=${bypassApps + signInApps + 1} ($bypassApps bypass apps, $signInApps sign-in apps)"
+                "mtu=${NetworkConstants.MAX_PACKET_LEN} disallowed=${bypassApps.size + signInApps + 1} (${bypassApps.size} bypass apps, $signInApps sign-in apps)"
         }
+    }
+
+    private fun loadBypassApps(): List<String> = runBlocking {
+        applicationUseCases.getApplications.execute().fold(
+            ifSuccess = { apps -> apps.filter { it.bypassVpn }.map { it.packageID } },
+            ifFailure = {
+                Logger.error("VPN: Failed to load apps for VPN bypass: ${it.message}")
+                emptyList()
+            }
+        )
     }
 
     private fun startVpnServiceWithFd(fd: Int) {
@@ -327,6 +413,7 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
         Logger.debug { "[Vpn] Client stopping by ${Logger.caller()}: stopSelf=$shouldStopSelf fd=$fd interface=${vpnInterface != null}" }
         connectionStateManager.removeUnderlyingNetworkObserver(this)
         if (protector === this) protector = null
+        leakCheck?.cancel()
         stopVpnService(fd)
         vpnInterface.closeSafely()
         vpnInterface = null
@@ -379,6 +466,7 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
     private fun createServiceIntent(fd: Int, action: String) = Intent(this, VpnConnectionServer::class.java).apply {
         this.action = action
         putExtra("vpnInterfaceFd", fd)
+        putExtra(NetworkConstants.EXTRA_FORWARD_IPV6, ipv6 == Ipv6.FORWARDED)
     }
 
     private fun ParcelFileDescriptor?.closeSafely() {
@@ -389,7 +477,17 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
         }
     }
 
+    // What happens to the apps' IPv6: kept out by Android, or routed into the tun, where the engine refuses or filters it
+    private enum class Ipv6 { UNROUTED, REFUSED, FORWARDED }
+
     companion object {
+        private const val LEAK_CHECKS = 8
+        private const val LEAK_CHECK_MS = 1_000L
+
+        // One try per process to close a leak
+        @Volatile
+        private var leakHandled = false
+
         // Android's captive portal sign-in app (AOSP and the Google mainline module)
         private val CAPTIVE_PORTAL_LOGIN_PACKAGES = listOf("com.android.captiveportallogin", "com.google.android.captiveportallogin")
 
@@ -403,13 +501,18 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
 
         // The VpnService whose VPN is established, for protectSocket
         @Volatile
-        private var protector: VpnService? = null
+        private var protector: VpnConnectionClient? = null
 
         /**
          * Protects [fd] from Athena's VPN, so its traffic goes to the underlying network. Called by the engine on the
          * tunnel thread (TunnelManager.socketProtector). False while no VPN is established or if Android refused.
          */
         fun protectSocket(fd: Int): Boolean = protector?.protect(fd) ?: false
+
+        /** The IPv6 switch changed: the running VPN, if any, follows it. */
+        fun onIpv6SettingChanged() {
+            protector?.updateIpv6()
+        }
 
         // The tun fds of server starts the server has not taken yet, true once the client gave the start up. Main
         // thread, and onRevoke's binder thread.

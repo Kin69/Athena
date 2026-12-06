@@ -87,6 +87,9 @@ class ConnectionStateManager @Inject constructor(
     /** The VpnService that established the VPN. Called on the network thread on every change, see [deferUnderlyingNetwork]. */
     interface UnderlyingNetworkObserver {
         fun onUnderlyingNetwork(network: Network?)
+
+        /** The underlying network is another one, or its addresses, routes or DNS servers changed. */
+        fun onUnderlyingLinkChanged()
     }
 
     private val handler = Handler(HandlerThread("AthenaNetwork").apply { start() }.looper)
@@ -555,6 +558,7 @@ class ConnectionStateManager @Inject constructor(
     // Network thread only
     private fun onLinkChanged() {
         nat64Prefix = underlyingNetwork?.let { networkManager.getNat64Prefix(it) }
+        if (listener != null) observer?.onUnderlyingLinkChanged()
     }
 
     // Network thread only. Asks Android to check the captive [network] again: Android validates it once the user signed in.

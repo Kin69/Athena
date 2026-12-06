@@ -27,6 +27,10 @@ data class Settings(
     // it back) and its restarts after process death (elapsedRealtime, comma separated)
     val firewallRunning: Boolean = false,
     val vpnRestartTimes: String = "",
+    // Written by the VPN: its starts with IPv6 on that did not end in a stop (elapsedRealtime, comma separated), and the
+    // Android build (Build.FINGERPRINT) that let IPv6 around it
+    val ipv6Starts: String = "",
+    val ipv6LeakBuild: String = "",
     // Written by the root firewall: its rules may be in the kernel, and the boot (BOOT_COUNT) they were applied in
     val rootRulesInstalled: Boolean = false,
     val rootBootId: String = "",
@@ -53,6 +57,7 @@ data class Settings(
     //Network
     val ipv4: String = NetworkConstants.VPN_ADDRESS,
     val ipv6: String = NetworkConstants.VPN6_ADDRESS,
+    val allowIpv6: Boolean = false,
     val allowLocal: Boolean = true,
     val blockWifiWhenScreenOff: Boolean = false,
     val blockCellularWhenScreenOff: Boolean = false,
