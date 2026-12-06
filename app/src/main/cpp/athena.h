@@ -268,6 +268,7 @@ struct unat_flow {
     uint8_t protocol; // UNAT_MARK
     uint8_t version; // 4 or 6, of the app's datagrams
     uint8_t dns; // the app's datagrams to the VPN's DNS address, forwarded to the DNS server
+    uint8_t family; // DNS flows: of the socket, AF_INET6 if the DNS server is an IPv6 one
     uint64_t net; // DNS flows: the net_handle_t the socket is bound to (network_dns_net when it was made), 0 = none
     uint8_t clamp; // DNS flows: answers get their TTLs lowered to CAPTIVE_DNS_TTL (network_dns_clamp)
     struct unat_flow *hnext;
@@ -345,6 +346,7 @@ struct nat_table {
     int uflows;
     int dns_pending; // UDP flows with a dns_resend_at
     int dns_gen; // the network_dns_gen the DNS flows were moved for
+    struct sockaddr_in6 dns6; // the network_dns6 of dns_gen
     time_t icmp_sent; // second of the last ICMP error for a blocked flow
     int pool[2][NAT_POOL]; // protected upstream TCP sockets, not connected yet, of IPv4 and of IPv6
     int npool[2];

@@ -232,6 +232,10 @@ static void unat_dns_server(const struct arguments *args, union unat_sock *to) {
         to->in4.sin_addr.s_addr = own;
         return;
     }
+    if (args->ctx->nat->dns6.sin6_family == AF_INET6) {
+        to->in6 = args->ctx->nat->dns6;
+        return;
+    }
     struct in_addr server;
     if (inet_pton(AF_INET, args->ctx->dns_server_v4, &server) == 1)
         to->in4.sin_addr = server;
@@ -241,7 +245,7 @@ static void unat_dns_server(const struct arguments *args, union unat_sock *to) {
 
 // The network new DNS sockets are bound to: the underlying network while its own DNS server is used, 0 = none
 static uint64_t unat_dns_net(const struct arguments *args) {
-    if (__atomic_load_n(&args->ctx->network_dns, __ATOMIC_ACQUIRE) == 0)
+    if (__atomic_load_n(&args->ctx->network_dns, __ATOMIC_ACQUIRE) == 0 && args->ctx->nat->dns6.sin6_family != AF_INET6)
         return 0;
     return __atomic_load_n(&args->ctx->network_dns_net, __ATOMIC_ACQUIRE);
 }
@@ -355,13 +359,13 @@ static void unat_dns_forget(struct nat_table *t, struct unat_flow *f) {
 
 // Sends the flow's kept DNS query again and schedules the next send. 0, or the errno of a failed send.
 static int unat_dns_resend(const struct arguments *args, struct nat_table *t, struct unat_flow *f, const char *why) {
-    if (f->net != unat_dns_net(args)) {
+    union unat_sock to;
+    unat_dns_server(args, &to);
+    if (f->net != unat_dns_net(args) || f->family != to.sa.sa_family) {
         // Made for the other DNS server (another network's, or the fixed one): the resolver asks again on a new flow
         unat_dns_forget(t, f);
         return 0;
     }
-    union unat_sock to;
-    unat_dns_server(args, &to);
     long long now = get_ms();
     if (sendto(f->fd, f->dns_query, f->dns_qlen, MSG_NOSIGNAL, &to.sa, unat_socklen(&to)) < 0) {
         int err = errno;
@@ -468,6 +472,14 @@ static uint32_t unat_errors(const struct arguments *args, struct unat_flow *f) {
                 int p = unat_peer(f, &to);
                 if (p < 0)
                     continue;
+                if (f->dns) {
+                    // The VPN's DNS address is IPv4: the error as RFC 7915 4.2 translates it
+                    if (ee->ee_type == ICMP6_DST_UNREACH)
+                        write_icmp4_error(args, f->peers[p].dst.ip4, f->saddr.ip4, ICMP_UNREACH,
+                                          ee->ee_code == ICMP6_DST_UNREACH_NOPORT ? ICMP_UNREACH_PORT : ICMP_UNREACH_HOST, 0,
+                                          f->saddr.ip4, f->source, f->peers[p].dst.ip4, htons(53), sizeof(struct udphdr) + (size_t) r);
+                    continue;
+                }
                 struct sockaddr_in6 *offender = (struct sockaddr_in6 *) SO_EE_OFFENDER(ee);
                 int known = (offender->sin6_family == AF_INET6 && !IN6_IS_ADDR_LINKLOCAL(&offender->sin6_addr));
                 log_android(ANDROID_LOG_DEBUG, "UDP relay: ICMPv6 %u/%u for :%u -> :%u, passed to the app",
@@ -547,7 +559,7 @@ static void unat_forward(const struct arguments *args, const uint8_t *pkt, size_
     uint64_t net = (dns ? unat_dns_net(args) : 0);
     if (dns)
         unat_dns_server(args, to);
-    if (f != NULL && dns && f->net != net) {
+    if (f != NULL && dns && (f->net != net || f->family != to->sa.sa_family)) {
         log_android(ANDROID_LOG_DEBUG, "UDP relay: DNS mapping for :%u made for network %llu, now %llu: new socket",
                     ntohs(f->source), (unsigned long long) f->net, (unsigned long long) net);
         unat_free(t, f);
@@ -571,6 +583,7 @@ static void unat_forward(const struct arguments *args, const uint8_t *pkt, size_
         f->saddr = *saddr;
         f->source = source;
         f->dns = dns;
+        f->family = (uint8_t) to->sa.sa_family;
         f->net = net;
         f->clamp = (uint8_t) (dns ? __atomic_load_n(&args->ctx->network_dns_clamp, __ATOMIC_ACQUIRE) : 0);
         f->fd = sock;
@@ -896,6 +909,10 @@ void unat_dns_reroute(const struct arguments *args) {
     if (t == NULL)
         return;
     t->dns_gen = __atomic_load_n(&args->ctx->network_dns_gen, __ATOMIC_ACQUIRE);
+    if (pthread_mutex_lock(&args->ctx->reset_lock) == 0) {
+        t->dns6 = args->ctx->network_dns6;
+        pthread_mutex_unlock(&args->ctx->reset_lock);
+    }
     uint64_t net = unat_dns_net(args);
     uint8_t clamp = (uint8_t) __atomic_load_n(&args->ctx->network_dns_clamp, __ATOMIC_ACQUIRE);
     union unat_sock to;
@@ -906,7 +923,7 @@ void unat_dns_reroute(const struct arguments *args) {
         struct unat_flow *next = f->next;
         if (f->dns)
             f->clamp = clamp;
-        if (f->dns && f->net != net) {
+        if (f->dns && (f->net != net || f->family != to.sa.sa_family)) {
             int sock = (f->dns_query != NULL && f->dns_sent > 0 ? unat_socket(args, to.sa.sa_family, net) : -1);
             struct epoll_event ev;
             memset(&ev, 0, sizeof(ev));
@@ -924,6 +941,7 @@ void unat_dns_reroute(const struct arguments *args) {
                 epoll_ctl(t->epoll_fd, EPOLL_CTL_DEL, f->fd, NULL);
                 close(f->fd);
                 f->fd = sock;
+                f->family = (uint8_t) to.sa.sa_family;
                 f->net = net;
                 f->npeers = 1;
                 f->peers[0].to = to;
