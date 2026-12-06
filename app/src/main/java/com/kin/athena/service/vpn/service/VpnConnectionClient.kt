@@ -263,7 +263,7 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
             settings == null -> Ipv6.UNROUTED
             // Android 7-9 do not tell who owns an IPv6 connection, and 10's system_server leaks a socket per question
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && settings.allowIpv6 && firewallManager.mayUseIpv6(settings.ipv6Starts) -> Ipv6.FORWARDED
-            settings.ipv6LeakBuild == Build.FINGERPRINT -> Ipv6.REFUSED
+            Ipv6Leak.isUnisoc || settings.ipv6LeakBuild == Build.FINGERPRINT -> Ipv6.REFUSED
             else -> Ipv6.UNROUTED
         }
     }

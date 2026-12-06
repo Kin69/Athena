@@ -17,6 +17,7 @@
 
 package com.kin.athena.service.vpn.network.util
 
+import android.os.Build
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -33,6 +34,16 @@ import java.net.InetSocketAddress
 object Ipv6Leak {
     // Any global address
     private const val DESTINATION = "2000::1"
+
+    // Unisoc's board names, and the realme C11 2021, which is named after itself and has Android 11
+    private val UNISOC_BOARD = Regex("(ums\\d{3}|s9863a|sp98\\d\\d|sc98\\d\\d|rmx3231).*", RegexOption.IGNORE_CASE)
+
+    /** A chip whose phones can leak: there IPv6 is routed into the VPN from the start. */
+    val isUnisoc: Boolean by lazy {
+        val manufacturer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MANUFACTURER else ""
+        manufacturer.equals("Spreadtrum", ignoreCase = true) || manufacturer.equals("Unisoc", ignoreCase = true) ||
+            UNISOC_BOARD.matches(Build.HARDWARE) || UNISOC_BOARD.matches(Build.BOARD)
+    }
 
     /** Null while the VPN with [tunAddress] does not carry Athena's traffic (not yet, or not anymore). */
     fun exists(tunAddress: String): Boolean? {
