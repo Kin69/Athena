@@ -460,6 +460,7 @@ void unat_handle_udp(const struct arguments *args, uint8_t *pkt, size_t length, 
 void unat_event(const struct arguments *args, const struct epoll_event *ev);
 int unat_check(const struct arguments *args, int sessions, int maxsessions);
 int unat_clear(const struct arguments *args, int keep_dns);
+int unat_clear6(const struct arguments *args);
 void unat_free(struct nat_table *t, struct unat_flow *f);
 void unat_reap(struct nat_table *t);
 int unat_resend(const struct arguments *args);

@@ -84,7 +84,7 @@ void reset_uid_sessions(const struct arguments *args, const jint *uids, int coun
     pthread_mutex_unlock(&args->ctx->lock);
 }
 
-// Event thread only, after jni_set_ipv6 switched IPv6 off: its TCP connections get an RST, IPv4 keeps running
+// Event thread only, after jni_set_ipv6 switched IPv6 off: its sessions end, IPv4 keeps running
 static void reset_ipv6_sessions(const struct arguments *args) {
     if (pthread_mutex_lock(&args->ctx->lock)) {
         log_android(ANDROID_LOG_ERROR, "Failed to lock mutex for resetting sessions");
@@ -92,8 +92,12 @@ static void reset_ipv6_sessions(const struct arguments *args) {
     }
 
     int nat = nat_reset(args, NULL, 0, 0, 6);
+    int udp = unat_clear6(args);
+    for (struct ng_session *s = args->ctx->ng_session; s != NULL; s = s->next)
+        if (s->icmp.version == 6)
+            s->icmp.stop = 1;
 
-    log_android(ANDROID_LOG_INFO, "Reset %d kernel TCP connections over IPv6, switched off", nat);
+    log_android(ANDROID_LOG_INFO, "IPv6 switched off: reset %d kernel TCP connections, freed %d UDP flows", nat, udp);
 
     pthread_mutex_unlock(&args->ctx->lock);
 }

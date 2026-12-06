@@ -931,6 +931,25 @@ int unat_clear(const struct arguments *args, int keep_dns) {
     return n;
 }
 
+// Closes the UDP mappings of IPv6 apps: IPv6 was switched off
+int unat_clear6(const struct arguments *args) {
+    struct nat_table *t = args->ctx->nat;
+    if (t == NULL)
+        return 0;
+    int n = 0;
+    t->nlive6 = 0;
+    struct unat_flow *f = t->uall;
+    while (f != NULL) {
+        struct unat_flow *next = f->next;
+        if (f->version == 6) {
+            unat_free(t, f);
+            n++;
+        }
+        f = next;
+    }
+    return n;
+}
+
 // Event thread only: the DNS server changed (jni_set_network_dns). A DNS flow made for the other server whose query is not
 // answered yet gets a socket for the current one and sends the query there at once, instead of the resolver waiting 5 s
 // to ask again; the other DNS flows made for the other server are closed. The unanswered count starts again.
