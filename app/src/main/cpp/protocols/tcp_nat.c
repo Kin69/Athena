@@ -206,6 +206,8 @@ static int nat_listen(struct sockaddr *addr, socklen_t alen) {
     // SO_REUSEADDR also keeps the kernel from giving an app's connection the listener's port as its local port
     int on = 1;
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
+    // The accepted sockets inherit it: urgent data is relayed as data
+    setsockopt(fd, SOL_SOCKET, SO_OOBINLINE, &on, sizeof(on));
     if (bind(fd, addr, alen) || listen(fd, NAT_BACKLOG) || getsockname(fd, addr, &alen)) {
         log_android(ANDROID_LOG_ERROR, "Kernel TCP: listener error %d: %s", errno, strerror(errno));
         close(fd);
@@ -446,6 +448,7 @@ static int nat_new_socket(const struct arguments *args, int six) {
     if (six)
         setsockopt(sock, IPPROTO_IPV6, IPV6_V6ONLY, &on, sizeof(on));
     setsockopt(sock, SOL_TCP, TCP_NODELAY, &on, sizeof(on));
+    setsockopt(sock, SOL_SOCKET, SO_OOBINLINE, &on, sizeof(on));
     return sock;
 }
 
