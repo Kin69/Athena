@@ -17,7 +17,7 @@
     Copyright 2015-2024 by Marcel Bokhorst (M66B)
 */
 
-#include "../athena.h"
+#include "ip6.h"
 
 int get_icmp_timeout(const struct icmp_session *u, int sessions, int maxsessions) {
     int timeout = ICMP_TIMEOUT;
@@ -218,41 +218,26 @@ int open_icmp_socket(const struct arguments *args, const struct icmp_session *cu
 }
 
 ssize_t write_icmp(const struct arguments *args, const struct icmp_session *cur, uint8_t *data, size_t datalen) {
-    size_t len;
-    u_int8_t *buffer;
-
-    if (cur->version == 4) {
-        len = sizeof(struct iphdr) + datalen;
-        buffer = ng_malloc(len, "icmp write4");
-        struct iphdr *ip4 = (struct iphdr *) buffer;
-        if (datalen)
-            memcpy(buffer + sizeof(struct iphdr), data, datalen);
-
-        memset(ip4, 0, sizeof(struct iphdr));
-        ip4->version = 4;
-        ip4->ihl = sizeof(struct iphdr) >> 2;
-        ip4->tot_len = htons(len);
-        ip4->ttl = IPDEFTTL;
-        ip4->protocol = IPPROTO_ICMP;
-        ip4->saddr = cur->daddr.ip4;
-        ip4->daddr = cur->saddr.ip4;
-        ip4->check = ~calc_checksum(0, (uint8_t *) ip4, sizeof(struct iphdr));
-    } else {
-        len = sizeof(struct ip6_hdr) + datalen;
-        buffer = ng_malloc(len, "icmp write6");
-        struct ip6_hdr *ip6 = (struct ip6_hdr *) buffer;
-        if (datalen)
-            memcpy(buffer + sizeof(struct ip6_hdr), data, datalen);
-
-        memset(ip6, 0, sizeof(struct ip6_hdr));
-        ip6->ip6_ctlun.ip6_un1.ip6_un1_flow = 0;
-        ip6->ip6_ctlun.ip6_un1.ip6_un1_plen = htons(len - sizeof(struct ip6_hdr));
-        ip6->ip6_ctlun.ip6_un1.ip6_un1_nxt = IPPROTO_ICMPV6;
-        ip6->ip6_ctlun.ip6_un1.ip6_un1_hlim = IPDEFTTL;
-        ip6->ip6_ctlun.ip6_un2_vfc = IPV6_VERSION;
-        memcpy(&(ip6->ip6_src), &cur->daddr.ip6, 16);
-        memcpy(&(ip6->ip6_dst), &cur->saddr.ip6, 16);
+    if (cur->version == 6) {
+        unat_write6(args, cur->daddr.ip6, cur->saddr.ip6, IPPROTO_ICMPV6, data, datalen);
+        return (ssize_t) datalen;
     }
+
+    size_t len = sizeof(struct iphdr) + datalen;
+    u_int8_t *buffer = ng_malloc(len, "icmp write4");
+    struct iphdr *ip4 = (struct iphdr *) buffer;
+    if (datalen)
+        memcpy(buffer + sizeof(struct iphdr), data, datalen);
+
+    memset(ip4, 0, sizeof(struct iphdr));
+    ip4->version = 4;
+    ip4->ihl = sizeof(struct iphdr) >> 2;
+    ip4->tot_len = htons(len);
+    ip4->ttl = IPDEFTTL;
+    ip4->protocol = IPPROTO_ICMP;
+    ip4->saddr = cur->daddr.ip4;
+    ip4->daddr = cur->saddr.ip4;
+    ip4->check = ~calc_checksum(0, (uint8_t *) ip4, sizeof(struct iphdr));
 
     ssize_t res = write(args->tun, buffer, len);
     ng_free(buffer, __FILE__, __LINE__);

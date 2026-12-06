@@ -31,7 +31,7 @@
 // - the UDP length and a nonzero checksum are verified before anything is used (RFC 768, RFC 1122 4.1.3.4).
 // IPv4 fragments are reassembled before this (nat_reassemble), and replies larger than the tun MTU are fragmented.
 
-#include "../athena.h"
+#include "ip6.h"
 
 #include <linux/errqueue.h>
 #include <android/multinetwork.h>
@@ -102,6 +102,49 @@ static void write_udp4(const struct arguments *args, __be32 saddr, __be16 source
     udp->check = (sum == 0 ? 0xFFFF : sum); // a computed 0 is sent as all ones (RFC 768)
     write_ip4(args, saddr, daddr, IPPROTO_UDP, l4, len);
     ng_free(l4, __FILE__, __LINE__);
+}
+
+uint16_t unat_pseudo6(struct in6_addr saddr, struct in6_addr daddr, uint8_t proto, size_t len) {
+    struct ip6_hdr_pseudo pseudo;
+    memset(&pseudo, 0, sizeof(pseudo));
+    pseudo.ip6ph_src = saddr;
+    pseudo.ip6ph_dst = daddr;
+    pseudo.ip6ph_len = htonl((uint32_t) len);
+    pseudo.ip6ph_nxt = proto;
+    return calc_checksum(0, (uint8_t *) &pseudo, sizeof(pseudo));
+}
+
+// Writes an IPv6 packet to the tun, in fragments if it is larger than the tun MTU (RFC 8200 4.5)
+void unat_write6(const struct arguments *args, struct in6_addr saddr, struct in6_addr daddr, uint8_t proto, const uint8_t *l4, size_t l4len) {
+    static uint32_t id = 0;
+    int fragment = (sizeof(struct ip6_hdr) + l4len > NAT_TUN_MTU);
+    size_t hl = sizeof(struct ip6_hdr) + (fragment ? sizeof(struct ip6_frag) : 0);
+    size_t chunk = (fragment ? ((NAT_TUN_MTU - hl) & ~((size_t) 7)) : l4len);
+    if (fragment)
+        id++;
+    uint8_t *buf = ng_malloc(hl + chunk, "ip6 write");
+    struct ip6_hdr *ip = (struct ip6_hdr *) buf;
+    memset(buf, 0, hl);
+    ip->ip6_vfc = IPV6_VERSION;
+    ip->ip6_nxt = (fragment ? IPPROTO_FRAGMENT : proto);
+    ip->ip6_hlim = IPDEFTTL;
+    ip->ip6_src = saddr;
+    ip->ip6_dst = daddr;
+    for (size_t off = 0; off < l4len; off += chunk) {
+        size_t n = (l4len - off < chunk ? l4len - off : chunk);
+        ip->ip6_plen = htons(hl - sizeof(struct ip6_hdr) + n);
+        if (fragment) {
+            struct ip6_frag *frag = (struct ip6_frag *) (buf + sizeof(struct ip6_hdr));
+            frag->ip6f_nxt = proto;
+            frag->ip6f_offlg = htons((uint16_t) (off | (off + n < l4len)));
+            frag->ip6f_ident = htonl(id);
+        }
+        memcpy(buf + hl, l4 + off, n);
+        ssize_t res = write(args->tun, buf, hl + n);
+        if (res != (ssize_t) (hl + n))
+            log_android(ANDROID_LOG_WARN, "UDP relay: tun write %zd of %zu error %d: %s", res, hl + n, errno, strerror(errno));
+    }
+    ng_free(buf, __FILE__, __LINE__);
 }
 
 // An ICMP error to the app about its datagram inner_src:sport -> inner_dst:dport (RFC 792: IP header + 8 bytes)
