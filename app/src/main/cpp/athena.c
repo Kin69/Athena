@@ -62,7 +62,7 @@ ctx->stopping = 0;
 
 JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1run(JNIEnv *env, jobject instance, jlong context, jint tun) {
 struct context *ctx = (struct context *) context;
-current_tun_fd = tun;  // Store TUN file descriptor globally
+__atomic_store_n(&current_tun_fd, tun, __ATOMIC_RELEASE);  // Store TUN file descriptor globally
 struct arguments *args = ng_malloc(sizeof(struct arguments), "arguments");
 args->env = env;
 args->instance = instance;
@@ -71,7 +71,9 @@ args->ctx = ctx;
 // The event thread holds a reference, so jni_done cannot free the context while the loop still uses it
 __atomic_add_fetch(&ctx->refs, 1, __ATOMIC_ACQ_REL);
 handle_events(args);
-current_tun_fd = -1;  // The tunnel is closed after this, its fd number can be reused by any other file
+// The tunnel is closed after this, its fd number can be reused by any other file. A newer engine may have set its own.
+int own = tun;
+__atomic_compare_exchange_n(&current_tun_fd, &own, -1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
 if (__atomic_sub_fetch(&ctx->refs, 1, __ATOMIC_ACQ_REL) == 0) {
     log_android(ANDROID_LOG_INFO, "Event loop ended after jni_done, freeing the context now");
     free_context(ctx);
@@ -262,6 +264,7 @@ JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni
 
     struct context *ctx = (struct context *) context;
     if (ctx == NULL) return;
+    int tun = __atomic_load_n(&current_tun_fd, __ATOMIC_ACQUIRE);
 
     // Get complete packet data from Java byte array
     jbyte *packet_bytes = (*env)->GetByteArrayElements(env, packetData, NULL);
@@ -275,7 +278,7 @@ JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni
     // Log the complete packet details
     log_android(ANDROID_LOG_DEBUG, "Complete packet details:");
     log_android(ANDROID_LOG_DEBUG, "  Packet size: %zd bytes", (size_t) packet_length);
-    log_android(ANDROID_LOG_DEBUG, "  TUN fd: %d", current_tun_fd);
+    log_android(ANDROID_LOG_DEBUG, "  TUN fd: %d", tun);
     
     // Log first 64 bytes of complete packet in hex
     char hex_buffer[512];
@@ -288,12 +291,12 @@ JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni
     log_android(ANDROID_LOG_DEBUG, "  Packet data (first %d bytes): %s", bytes_to_log, hex_buffer);
 
     // Write complete packet directly to TUN interface
-    ssize_t written = write(current_tun_fd, packet_bytes, packet_length);
+    ssize_t written = write(tun, packet_bytes, packet_length);
     
     if (written > 0) {
         log_android(ANDROID_LOG_DEBUG, "Complete packet sent successfully: %zd bytes written to TUN interface", written);
     } else {
-        log_android(ANDROID_LOG_ERROR, "Failed to send complete packet: %zd (TUN fd: %d, errno: %d)", written, current_tun_fd, errno);
+        log_android(ANDROID_LOG_ERROR, "Failed to send complete packet: %zd (TUN fd: %d, errno: %d)", written, tun, errno);
     }
 
     // Release Java byte array
