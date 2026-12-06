@@ -46,10 +46,3 @@ void handle_ip6(const struct arguments *args, uint8_t *pkt, size_t length, int e
     }
 }
 
-// Stubs, replaced in udp_nat.c
-void unat_handle_udp6(const struct arguments *args, uint8_t *pkt, size_t length, uint8_t *l4, int epoll_fd, int full) {
-}
-
-uint8_t *nat_reassemble6(const struct arguments *args, const uint8_t *pkt, size_t length, size_t frag, size_t *outlen) {
-    return NULL;
-}
