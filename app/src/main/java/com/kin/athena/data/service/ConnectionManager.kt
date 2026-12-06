@@ -33,6 +33,8 @@ import androidx.annotation.RequiresApi
 import com.kin.athena.core.logging.Logger
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -77,11 +79,11 @@ class ConnectionStateManager @Inject constructor(
         fun onUnderlyingNetworkSwitched(previous: Network?, network: Network, type: NetworkManager.ConnectionType, changedAt: Long): Boolean
 
         /**
-         * The VPN's DNS address is answered by [dnsV4], the own DNS server of [network], or by the fixed DNS server the
+         * The VPN's DNS address is answered by [dns], the own DNS server of [network], or by the fixed DNS server the
          * tunnel started with when both are null. [captive]: [network] is a captive portal that the user signs in to:
          * the DNS blocklists and "Block port 80" are skipped meanwhile. See [updateNetworkDns].
          */
-        fun onNetworkDns(network: Network?, dnsV4: Inet4Address?, captive: Boolean)
+        fun onNetworkDns(network: Network?, dns: InetAddress?, captive: Boolean)
     }
 
     /** The VpnService that established the VPN. Called on the network thread on every change, see [deferUnderlyingNetwork]. */
@@ -130,7 +132,7 @@ class ConnectionStateManager @Inject constructor(
     // The network whose own DNS server answers the VPN's DNS address and that server, null = the fixed DNS server;
     // networkDnsCaptive: it is a captive portal the user signs in to
     private var networkDnsNetwork: Network? = null
-    private var networkDnsServer: Inet4Address? = null
+    private var networkDnsServer: InetAddress? = null
     private var networkDnsCaptive = false
     // SystemClock.uptimeMillis() since the sign-in on a captive portal began, 0 = none
     private var captiveSince = 0L
@@ -499,10 +501,10 @@ class ConnectionStateManager @Inject constructor(
 
     /**
      * Network thread only. Decides who answers the VPN's DNS address: the underlying network's own DNS server (the
-     * first IPv4 one of its LinkProperties, from DHCP), on sockets bound to that network, or the fixed DNS server the
+     * first IPv4 one of its LinkProperties, or the first IPv6 one if it has no other), on sockets bound to that network, or the fixed DNS server the
      * tunnel started with.
      * - DNS server "Automatic (network DNS)": always the network's own server, following every network change. A
-     *   network without an IPv4 DNS server keeps the fixed fallback (VpnConnectionServer: Google's first server).
+     *   network without a DNS server keeps the fixed fallback (VpnConnectionServer: Google's first server).
      * - A fixed DNS server and "Use network DNS on captive portals": hotel, airport and train Wi-Fi often answer DNS
      *   only from their own server until the user signs in, so with the fixed server a browser cannot even find the
      *   sign-in page. While Android sees the underlying network as a captive portal, its own server answers instead.
@@ -520,7 +522,7 @@ class ConnectionStateManager @Inject constructor(
         val captivePortal = caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) &&
             !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         val signIn = captivePortal && (automaticDns || captivePortalDns)
-        val server = if (listener != null && network != null && (automaticDns || signIn)) networkManager.getDnsServerV4(network) else null
+        val server = if (listener != null && network != null && (automaticDns || signIn)) networkManager.getDnsServer(network) else null
         val target = if (server != null) network else null
         val captive = signIn && server != null
         if (target == networkDnsNetwork && server == networkDnsServer && captive == networkDnsCaptive) return
@@ -541,7 +543,7 @@ class ConnectionStateManager @Inject constructor(
             when {
                 server != null -> "[Conn] DNS: the own server ${server.hostAddress} of $state answers" +
                     (if (captive) " (captive portal, blocklists skipped)" else if (since > 0) " (signed in after ${SystemClock.uptimeMillis() - since} ms)" else " (automatic)") + " by $why"
-                network != null && (automaticDns || signIn) -> "[Conn] DNS: $state has no IPv4 DNS server, the fixed server answers by $why"
+                network != null && (automaticDns || signIn) -> "[Conn] DNS: $state has no DNS server, the fixed server answers by $why"
                 else -> "[Conn] DNS: the fixed server answers ($state${if (since > 0) ", signed in after ${SystemClock.uptimeMillis() - since} ms" else ""}${if (captivePortal) ", captive, setting off" else ""}) by $why"
             }
         }
@@ -778,10 +780,11 @@ class NetworkManager @Inject constructor(
         return getConnectionType(getCapabilities(network))
     }
 
-    /** The first IPv4 DNS server of [network] (from DHCP), null if it has none or is gone. */
-    fun getDnsServerV4(network: Network): Inet4Address? {
+    /** The first IPv4 DNS server of [network], or its first IPv6 one, null if it has none or is gone. */
+    fun getDnsServer(network: Network): InetAddress? {
         return try {
-            connectivityManager?.getLinkProperties(network)?.dnsServers?.firstOrNull { it is Inet4Address } as Inet4Address?
+            val servers = connectivityManager?.getLinkProperties(network)?.dnsServers
+            servers?.firstOrNull { it is Inet4Address } ?: servers?.firstOrNull { it is Inet6Address }
         } catch (e: RuntimeException) {
             null
         }

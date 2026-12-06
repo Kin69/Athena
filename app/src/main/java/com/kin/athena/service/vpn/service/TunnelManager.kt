@@ -35,6 +35,8 @@ import com.kin.athena.service.vpn.network.transport.dns.toDNSModel
 import com.kin.athena.service.vpn.network.transport.udp.soarResponse
 import com.kin.athena.service.vpn.network.util.NetworkConstants
 import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -48,6 +50,7 @@ class TunnelManager(
     private var contextPtr: Long = 0
     private val lock = Any()
     private var isReleased = false
+    private var hasNetworkDns6 = false
 
     /**
      * Told on the tunnel thread when a DNS query that the engine forwarded at sentAt (SystemClock.uptimeMillis)
@@ -195,19 +198,28 @@ class TunnelManager(
     }
 
     /**
-     * Sends the queries to the VPN's DNS address to [dnsV4] (an IPv4 address) on sockets bound to the network with
+     * Sends the queries to the VPN's DNS address to [dns] on sockets bound to the network with
      * [networkHandle] (Network.getNetworkHandle) instead of to the fixed DNS server, or to the fixed DNS server again
-     * when [dnsV4] is null. [captive]: the engine lowers the TTLs of the answers (a captive portal's must not outlive the
+     * when [dns] is null. [captive]: the engine lowers the TTLs of the answers (a captive portal's must not outlive the
      * sign-in). Takes effect at once, also for queries not answered yet. Any thread.
      */
-    fun setNetworkDns(dnsV4: Inet4Address?, networkHandle: Long, captive: Boolean) {
+    fun setNetworkDns(dns: InetAddress?, networkHandle: Long, captive: Boolean) {
         synchronized(lock) {
             try {
                 if (isReleased) return
                 val contextPtrSnapshot = contextPtr
                 if (contextPtrSnapshot != 0L) {
-                    val address = dnsV4?.let { ByteBuffer.wrap(it.address).order(ByteOrder.BIG_ENDIAN).int } ?: 0
-                    jni_set_network_dns(contextPtrSnapshot, address, if (dnsV4 != null) networkHandle else 0L, captive)
+                    // The engine keeps one per IP version, and the IPv4 one wins: the old one goes first
+                    if (hasNetworkDns6 && dns !is Inet6Address) {
+                        jni_set_network_dns6(contextPtrSnapshot, null, 0, 0L, false)
+                        hasNetworkDns6 = false
+                    }
+                    val address = (dns as? Inet4Address)?.let { ByteBuffer.wrap(it.address).order(ByteOrder.BIG_ENDIAN).int } ?: 0
+                    jni_set_network_dns(contextPtrSnapshot, address, if (address != 0) networkHandle else 0L, captive)
+                    if (dns is Inet6Address) {
+                        jni_set_network_dns6(contextPtrSnapshot, dns.address, dns.scopeId, networkHandle, captive)
+                        hasNetworkDns6 = true
+                    }
                 }
             } catch (e: UnsatisfiedLinkError) {
                 Logger.error("Native library unavailable for setNetworkDns: ${e.message}")
@@ -370,6 +382,7 @@ class TunnelManager(
     private external fun jni_set_ipv6(context: Long, forward: Boolean)
     private external fun jni_set_dns_servers(context: Long, dnsV4: String)
     private external fun jni_set_network_dns(context: Long, dnsV4: Int, networkHandle: Long, captive: Boolean)
+    private external fun jni_set_network_dns6(context: Long, dnsV6: ByteArray?, scopeId: Int, networkHandle: Long, captive: Boolean)
     private external fun jni_send_complete_packet(context: Long, packetData: ByteArray)
 
     companion object {
