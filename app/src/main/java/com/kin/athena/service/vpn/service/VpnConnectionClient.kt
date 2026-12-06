@@ -48,6 +48,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -82,6 +83,7 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
     private val ipv6Mutex = Mutex()
     @Volatile
     private var leakCheck: Job? = null
+    private val linkChanges = MutableStateFlow(0)
 
 
     fun loadSettings() {
@@ -240,6 +242,9 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
             vpnInterface = it
             ipv6 = mode
             if (mode == Ipv6.FORWARDED) firewallManager.onIpv6Start()
+            // At once, and again after the changes: those during a check wait for its end
+            leakCheck?.cancel()
+            leakCheck = launch(Dispatchers.IO) { linkChanges.collect { checkIpv6Leak() } }
             // Only the VpnService that established the VPN can set its underlying network
             connectionStateManager.addUnderlyingNetworkObserver(this)
             protector = this
@@ -274,6 +279,10 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
                 // Stopped meanwhile
                 if (loaded == null || vpnInterface == null || protector !== this@VpnConnectionClient) return@withLock
                 if (ipv6Mode(loaded) == ipv6) return@withLock
+                // The new engine does not know the open connections: without an RST an idle one (push) looks alive
+                resetConnections()
+                delay(RESET_MS)
+                if (vpnInterface == null || protector !== this@VpnConnectionClient) return@withLock
                 settings = loaded
                 try {
                     configureAndStartVpn(bypassApps)
@@ -284,22 +293,30 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
         }
     }
 
-    // ConnectionStateManager, network thread
-    override fun onUnderlyingLinkChanged() {
-        leakCheck?.cancel()
-        if (vpnInterface != null) leakCheck = launch(Dispatchers.IO) { checkIpv6Leak() }
+    private fun resetConnections() {
+        try {
+            startService(createServiceIntent(fd, NetworkConstants.ACTION_CLEAR_SESSIONS))
+        } catch (e: IllegalStateException) {
+            Logger.warn("Connections not reset before the new tun: ${e.message}")
+        }
     }
 
-    // Found twice in a row: the routes of a VPN that just started or changed may not be complete
+    // ConnectionStateManager, network thread
+    override fun onUnderlyingLinkChanged() {
+        linkChanges.value++
+    }
+
+    // Found for a whole second: the routes of a VPN that just started or changed may not be complete
     private suspend fun checkIpv6Leak() {
         var found = 0
         repeat(LEAK_CHECKS) {
-            delay(LEAK_CHECK_MS)
             when (Ipv6Leak.exists(settings?.ipv4 ?: return)) {
-                true -> if (++found == 2) return onIpv6Leak()
+                true -> if (++found == LEAK_FOUND) return onIpv6Leak()
                 false -> return
-                null -> found = 0
+                // The VPN does not carry the traffic yet
+                null -> {}
             }
+            delay(LEAK_CHECK_MS)
         }
     }
 
@@ -481,8 +498,11 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
     private enum class Ipv6 { UNROUTED, REFUSED, FORWARDED }
 
     companion object {
-        private const val LEAK_CHECKS = 8
-        private const val LEAK_CHECK_MS = 1_000L
+        private const val LEAK_CHECKS = 60
+        private const val LEAK_CHECK_MS = 250L
+        private const val LEAK_FOUND = 5
+        // For the RSTs of the old tun's connections to reach the apps
+        private const val RESET_MS = 100L
 
         // One try per process to close a leak
         @Volatile

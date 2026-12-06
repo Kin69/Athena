@@ -263,7 +263,7 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
                 if (startVpn(intent, startId)) return START_STICKY
             }
             NetworkConstants.ACTION_CLEAR_SESSIONS -> {
-                // Nothing in the app sends this anymore: network changes come from ConnectionStateManager
+                // Sent by the client before it moves the VPN to a new tun
                 Logger.debug { "[Vpn] clearSessions cause=ACTION_CLEAR_SESSIONS" }
                 clearSessions()
                 // Never stop a running server here. Only an instance created just for this intent has nothing to do.
