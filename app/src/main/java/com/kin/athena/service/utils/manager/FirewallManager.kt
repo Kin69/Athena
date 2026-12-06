@@ -17,13 +17,10 @@
 
 package com.kin.athena.service.utils.manager
 
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.ServiceConnection
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.os.IBinder
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.runtime.MutableState
@@ -35,11 +32,9 @@ import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
 import com.kin.athena.service.firewall.utils.FirewallStatus
 import com.kin.athena.service.root.RootFirewall
 import com.kin.athena.service.root.service.RootConnectionService
-import com.kin.athena.service.shizuku.ShizukuConnectionService
 import com.kin.athena.service.shizuku.ShizukuFirewallController
 import com.kin.athena.service.vpn.network.util.NetworkConstants
 import com.kin.athena.service.vpn.service.VpnConnectionClient
-import com.kin.athena.service.vpn.service.VpnConnectionServer
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -114,7 +109,6 @@ class FirewallManager @Inject constructor(
 
     init {
         updateService()
-        bindService()
         followShizuku()
         followRoot()
     }
@@ -162,26 +156,19 @@ class FirewallManager @Inject constructor(
         }
     }
 
-    private var isServiceBound: Boolean = false
-
-    // The running VpnConnectionServer, from its binder. The injected vpnService is a plain object made by
-    // FirewallModule, not the Service: it has no tunnel, so a rule change sent to it could not reset anything.
+    // The VPN server while it runs, which registers itself however it was started. The injected vpnService is a plain
+    // object made by FirewallModule, not the Service: it has no tunnel, so a rule change sent to it could not reset anything.
     @Volatile
-    private var boundVpnServer: VpnConnectionServer? = null
+    private var vpnServer: FirewallService? = null
 
-    private val serviceConnection = object : ServiceConnection {
-        override fun onServiceConnected(className: ComponentName, service: IBinder) {
-            Logger.debug { "[Fw] Bound to ${className.shortClassName} mode=${firewallStateManager.mode}" }
-            updateService()
-            boundVpnServer = (service as? VpnConnectionServer.VpnConnection)?.service
-            isServiceBound = true
-        }
+    fun onVpnServerStarted(server: FirewallService) {
+        Logger.debug { "[Fw] VPN server registered" }
+        vpnServer = server
+    }
 
-        override fun onServiceDisconnected(componentName: ComponentName) {
-            Logger.debug { "[Fw] Service ${componentName.shortClassName} disconnected (process died?)" }
-            boundVpnServer = null
-            isServiceBound = false
-        }
+    fun onVpnServerStopped(server: FirewallService) {
+        // Not a newer one
+        if (vpnServer === server) vpnServer = null
     }
 
     fun updateScreen(value: Boolean) {
@@ -206,7 +193,8 @@ class FirewallManager @Inject constructor(
 
     fun updateCaptivePortalDns() {
         Logger.debug { "[Fw] updateCaptivePortalDns service=${currentService.value?.javaClass?.simpleName}" }
-        currentService.value?.updateCaptivePortalDns()
+        // Without a running VPN there is nothing to update: it reads the setting when it starts
+        if (firewallStateManager.mode == FirewallMode.VPN) vpnServer?.updateCaptivePortalDns() else currentService.value?.updateCaptivePortalDns()
     }
 
     fun updateIpv6() {
@@ -222,43 +210,16 @@ class FirewallManager @Inject constructor(
         _rulesLoaded.value = state
     }
 
-    private fun bindService() {
-        try {
-            val intent = when (firewallStateManager.mode) {
-                // RootFirewall is in this process: nothing to bind
-                FirewallMode.ROOT -> return
-                FirewallMode.VPN -> Intent(context, VpnConnectionServer::class.java)
-                FirewallMode.SHIZUKU -> Intent(context, ShizukuConnectionService::class.java)
-            }
-            val bound = context.bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
-            Logger.debug { "[Fw] bindService(${intent.component?.shortClassName}) mode=${firewallStateManager.mode} -> $bound" }
-        } catch (e: IllegalArgumentException) {
-            Logger.debug("Cannot bind service: ${e.message}")
-        }
-    }
-
-    private fun unbindService() {
-        Logger.debug { "[Fw] unbindService bound=$isServiceBound" }
-        if (isServiceBound) {
-            context.unbindService(serviceConnection)
-            boundVpnServer = null
-            isServiceBound = false
-        }
-    }
-
     fun updateFirewallRules(application: Application?) {
-        Logger.debug { "[Fw] updateFirewallRules ${application?.packageID ?: "all"} bound=$isServiceBound by ${Logger.caller()}" }
+        Logger.debug { "[Fw] updateFirewallRules ${application?.packageID ?: "all"} vpnServer=${vpnServer != null} by ${Logger.caller()}" }
         if (firewallStateManager.mode == FirewallMode.SHIZUKU) {
             // The controller applies the whole app list, whether or not the firewall is on yet
             shizukuController.requestReconcile("rules")
         } else if (firewallStateManager.mode == FirewallMode.ROOT) {
             rootFirewall.updateRules(application)
-        } else if (isServiceBound) {
-            // In VPN mode the running server reloads the rules and then resets the changed app's connections
-            val service = if (firewallStateManager.mode == FirewallMode.VPN) boundVpnServer ?: currentService.value else currentService.value
-            service?.updateRules(application) ?: Logger.warn("Cannot update rules: Service is not bound.")
         } else {
-            Logger.warn("Cannot update rules: Service is not bound.")
+            // The running server reloads the rules and then resets the changed app's connections
+            vpnServer?.updateRules(application) ?: Logger.warn("Rules not updated: the VPN does not run, it loads them when it starts.")
         }
     }
 
@@ -288,7 +249,6 @@ class FirewallManager @Inject constructor(
     fun startFirewall(source: StartSource = StartSource.USER): Boolean {
         Logger.debug { "[Fw] startFirewall mode=${firewallStateManager.mode} source=${source.tag} status=${_rulesLoaded.value.name()} by ${Logger.caller()}" }
         updateService()
-        bindService()
         setRunning(true)
         return when {
             source == StartSource.USER -> {
@@ -309,20 +269,17 @@ class FirewallManager @Inject constructor(
         // Off by the user: nothing brings it back by itself (app update, restart after a crash)
         setRunning(false)
         updateService()
-        unbindService()
         currentService.value?.stopService(context) ?: Logger.warn("Service not available for stop.")
     }
     
     /**
-     * The system revoked the VPN (Settings > VPN > Disconnect, or another VPN app took over). Unbinds the VPN server,
-     * as stopFirewall does, so it can stop: VpnConnectionClient then stops it, and the server ends the engine, closes
-     * the tun and sets the status OFFLINE. Nothing starts it again until the user turns the firewall on.
+     * The system revoked the VPN (Settings > VPN > Disconnect, or another VPN app took over): VpnConnectionClient stops
+     * the server. Nothing starts it again until the user turns the firewall on.
      */
     fun onVpnRevoked() {
-        Logger.debug { "[Fw] VPN revoked: mode=${firewallStateManager.mode} status=${_rulesLoaded.value.name()} bound=$isServiceBound" }
+        Logger.debug { "[Fw] VPN revoked: mode=${firewallStateManager.mode} status=${_rulesLoaded.value.name()}" }
         if (firewallStateManager.mode != FirewallMode.VPN) return
         setRunning(false)
-        unbindService()
     }
 
     // The last firewallRunning write: each write waits for the previous one, so the last call wins
@@ -439,21 +396,12 @@ class FirewallManager @Inject constructor(
     }
 
     fun setDnsBlocking(enabled: Boolean) {
-        Logger.debug { "[Fw] setDnsBlocking enabled=$enabled bound=$isServiceBound" }
-        if (isServiceBound || firewallStateManager.mode == FirewallMode.ROOT) {
-            currentService.value?.setDnsBlocking(enabled) ?: Logger.warn("Cannot set DNS blocking: Service is not bound.")
-        } else {
-            Logger.warn("Cannot set DNS blocking: Service is not bound.")
-        }
+        Logger.debug { "[Fw] setDnsBlocking enabled=$enabled mode=${firewallStateManager.mode}" }
+        currentService.value?.setDnsBlocking(enabled) ?: Logger.warn("Service not available for DNS blocking.")
     }
-    
+
     fun isDnsBlockingEnabled(): Boolean {
-        return if (isServiceBound || firewallStateManager.mode == FirewallMode.ROOT) {
-            currentService.value?.isDnsBlockingEnabled() ?: false
-        } else {
-            Logger.warn("Cannot get DNS blocking status: Service is not bound.")
-            false
-        }
+        return currentService.value?.isDnsBlockingEnabled() ?: false
     }
 
     companion object {

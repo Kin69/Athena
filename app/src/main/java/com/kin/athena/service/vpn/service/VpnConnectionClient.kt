@@ -565,9 +565,8 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
         // Stop following the default network at once and drop a pending underlying-network call for the dead VPN
         connectionStateManager.removeUnderlyingNetworkObserver(this)
         connectionStateManager.onVpnRevoked()
-        // Then a full stop, the same as the shield OFF: FirewallManager unbinds the server and stopVpn stops it. The
-        // server then ends the engine loop, closes the tun after it, leaves the foreground and sets the status OFFLINE.
-        // Before, the bound server kept its engine running on the revoked tun and the app still showed the firewall ON.
+        // Then a full stop, the same as the shield OFF: stopVpn stops the server, which ends the engine loop, closes the
+        // tun after it, leaves the foreground and sets the status OFFLINE.
         firewallManager.onVpnRevoked()
         stopVpn()
         super.onRevoke()

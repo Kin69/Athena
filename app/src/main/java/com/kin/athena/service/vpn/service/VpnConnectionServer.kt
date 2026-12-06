@@ -22,7 +22,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.net.Network
-import android.os.Binder
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -92,12 +91,6 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
     private var automaticDns = false
     // Debug logs only
     private var isForeground = false
-    private var isBound = false
-
-    inner class VpnConnection : Binder() {
-        val service: VpnConnectionServer
-            get() = this@VpnConnectionServer
-    }
 
     fun loadApplications() {
         runBlocking {
@@ -221,17 +214,7 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         }
     }
 
-    override fun onBind(intent: Intent): IBinder {
-        isBound = true
-        Logger.debug { "[Vpn] Server bound" }
-        return VpnConnection()
-    }
-
-    override fun onUnbind(intent: Intent?): Boolean {
-        isBound = false
-        Logger.debug { "[Vpn] Server unbound" }
-        return super.onUnbind(intent)
-    }
+    override fun onBind(intent: Intent): IBinder? = null
 
     override fun onCreate() {
         // A full backup runs the process with the base Application: Hilt would crash in generatedComponent
@@ -244,7 +227,7 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         // A null intent is a restart by the system after the process was killed (START_STICKY)
         Logger.debug {
             "[Vpn] Server onStartCommand action=${intent?.action} flags=$flags startId=$startId " +
-                "tunnel=${::tunnelManager.isInitialized} engine=${netGuardJob?.isActive == true} foreground=$isForeground bound=$isBound"
+                "tunnel=${::tunnelManager.isInitialized} engine=${netGuardJob?.isActive == true} foreground=$isForeground"
         }
         if (intent == null) return onStickyRestart(startId)
         when (intent.action) {
@@ -409,15 +392,17 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
             isForeground = true
             Logger.debug { "[Vpn] Server in the foreground" }
 
-            // A server that stays bound (FirewallManager) is not destroyed by the client's stopService, so the engine of
-            // the previous start can still run here on the previous tun. End it and close that tun first, or every new
-            // start leaks the old engine's thread, native context, NAT sockets and tun.
+            // The client moved the VPN to a new tun: the engine of the previous start still runs here on the previous one.
+            // End it and close that tun first, or every new start leaks the old engine's thread, native context, NAT
+            // sockets and tun.
             val previousEngine = netGuardJob
             if (::tunnelManager.isInitialized) endPreviousEngine()
 
             vpnInterface = ParcelFileDescriptor.adoptFd(vpnInterfaceFd)
             vpnInterface?.let {
                 initializeVpnComponents(it, intent.getBooleanExtra(NetworkConstants.EXTRA_FORWARD_IPV6, false))
+                // Before the engine loads the rules: a change after that reaches the server
+                firewallManager.onVpnServerStarted(this)
                 startVpnCoroutines(it, previousEngine)
                 appChangeReceiver.register(this)
             } ?: run {
@@ -611,6 +596,7 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         super.onDestroy()
         Logger.debug { "[Vpn] Server destroyed: stoppedBySelf=$isStoppedBySelf tunnel=${::tunnelManager.isInitialized} engine=${netGuardJob?.isActive == true} foreground=$isForeground" }
         isForeground = false
+        if (::firewallManager.isInitialized) firewallManager.onVpnServerStopped(this)
         if (::connectionStateManager.isInitialized) connectionStateManager.stop(this)
 
         // Immediately stop foreground to prevent timeout exception
