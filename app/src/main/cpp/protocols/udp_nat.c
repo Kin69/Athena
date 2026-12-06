@@ -782,7 +782,6 @@ void unat_handle_udp6(const struct arguments *args, uint8_t *pkt, size_t length,
     to.in6.sin6_addr = ip->ip6_dst;
     to.in6.sin6_port = udp->dest;
     unat_forward(args, pkt, length, &saddr, udp->source, &dst, &to, 0, l4 + sizeof(struct udphdr), ulen - sizeof(struct udphdr), epoll_fd, full);
-    args->ctx->nat->fragmented6 = NULL;
 }
 
 // Event thread only: an upstream socket of a UDP mapping is readable or has errors
