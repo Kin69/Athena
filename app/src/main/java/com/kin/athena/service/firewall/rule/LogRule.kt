@@ -17,8 +17,9 @@
 
 package com.kin.athena.service.firewall.rule
 
+import android.util.LruCache
 import com.kin.athena.core.logging.Logger
-import com.kin.athena.core.utils.extensions.resolveIpToHostname
+import com.kin.athena.core.utils.extensions.resolveIpToHostnameBlocking
 import com.kin.athena.domain.model.Log
 import com.kin.athena.domain.usecase.log.LogUseCases
 import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
@@ -29,8 +30,6 @@ import com.kin.athena.service.vpn.network.util.NetworkConstants
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 
 class LogRule @Inject constructor(
@@ -38,8 +37,13 @@ class LogRule @Inject constructor(
     private val externalScope: CoroutineScope
 ) : FirewallRule {
 
-    private val mutex = Mutex()
+    // Read for every packet on the tunnel thread
+    @Volatile
     private var isLogEnabled = false
+    // Slow reverse lookups must not take all the IO threads
+    private val dispatcher = Dispatchers.IO.limitedParallelism(4)
+    // Empty: no name
+    private val hostnames = LruCache<String, String>(256)
 
     init {
         updateLogStatus()
@@ -53,9 +57,7 @@ class LogRule @Inject constructor(
             externalScope.launch(Dispatchers.IO) {
                 preferencesUseCases.loadSettings.execute().fold(
                     ifSuccess = { settings ->
-                        mutex.withLock {
-                            isLogEnabled = settings.logs
-                        }
+                        isLogEnabled = settings.logs
                         Logger.debug { "[Rules] Packet logging enabled=${settings.logs} (settings)" }
                     },
                     ifFailure = { error ->
@@ -72,32 +74,37 @@ class LogRule @Inject constructor(
         logUseCases: LogUseCases,
         result: FirewallResult
     ): FirewallResult {
-        externalScope.launch(Dispatchers.IO) {
-            mutex.withLock {
-                if (isLogEnabled && packet.shouldLog) {
-                    val log = Log(
-                        packageID = packet.uid,
-                        destinationIP = packet.destinationIP,
-                        destinationPort = packet.destinationPort.toString(),
-                        packetStatus = result,
-                        sourceIP = packet.sourceIP,
-                        sourcePort = packet.sourcePort.toString(),
-                        protocol = when (packet.protocol) {
-                            NetworkConstants.TCP_PROTOCOL -> "TCP"
-                            NetworkConstants.UDP_PROTOCOL -> "UDP"
-                            NetworkConstants.ICMP_PROTOCOL -> "ICMP"
-                            else -> "UKW"
-                        },
-                        destinationAddress = dnsModel?.domainName ?: packet.destinationIP.resolveIpToHostname()
-                    )
-                    try {
-                        logUseCases.addLog.execute(log)
-                    } catch (e: Exception) {
-                        Logger.error("Failed to add log: ${e.message}")
-                    }
-                }
+        if (!isLogEnabled || !packet.shouldLog) return FirewallResult.ACCEPT
+
+        val time = System.currentTimeMillis()
+        externalScope.launch(dispatcher) {
+            val log = Log(
+                time = time,
+                packageID = packet.uid,
+                destinationIP = packet.destinationIP,
+                destinationPort = packet.destinationPort.toString(),
+                packetStatus = result,
+                sourceIP = packet.sourceIP,
+                sourcePort = packet.sourcePort.toString(),
+                protocol = when (packet.protocol) {
+                    NetworkConstants.TCP_PROTOCOL -> "TCP"
+                    NetworkConstants.UDP_PROTOCOL -> "UDP"
+                    NetworkConstants.ICMP_PROTOCOL -> "ICMP"
+                    else -> "UKW"
+                },
+                destinationAddress = dnsModel?.domainName ?: hostname(packet.destinationIP)
+            )
+            try {
+                logUseCases.addLog.execute(log)
+            } catch (e: Exception) {
+                Logger.error("Failed to add log: ${e.message}")
             }
         }
         return FirewallResult.ACCEPT
+    }
+
+    private fun hostname(ip: String): String? {
+        val known = hostnames.get(ip) ?: ip.resolveIpToHostnameBlocking().orEmpty().also { hostnames.put(ip, it) }
+        return known.ifEmpty { null }
     }
 }
