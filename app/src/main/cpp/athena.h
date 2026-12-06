@@ -110,6 +110,7 @@ struct context {
     pthread_mutex_t lock;
     int pipefds[2];
     int stopping;
+    int tun; // atomic: the fd of the running loop's tun, -1 = none
     int refs; // atomic: the owner (until jni_done) plus a running jni_run; the last one frees the context
     int ipv6; // atomic: 1 = IPv6 is filtered and forwarded like IPv4, 0 = refused
     int clear_pending; // atomic: 1 = the event thread clears all sessions at the top of its loop

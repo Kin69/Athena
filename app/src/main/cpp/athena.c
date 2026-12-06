@@ -20,8 +20,6 @@
 #include "athena.h"
 
 int loglevel = ANDROID_LOG_WARN;
-static int current_tun_fd = -1;  // Global TUN file descriptor
-
 
 static void free_context(struct context *ctx);
 
@@ -42,6 +40,7 @@ jint JNI_OnLoad(JavaVM *vm, void *reserved) {
 JNIEXPORT jlong JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1init(JNIEnv *env, jobject instance) {
     struct context *ctx = ng_calloc(1, sizeof(struct context), "init");
     ctx->refs = 1; // the owner, until jni_done
+    ctx->tun = -1;
     if (pthread_mutex_init(&ctx->lock, NULL)) log_android(ANDROID_LOG_ERROR, "pthread_mutex_init failed");
     if (pthread_mutex_init(&ctx->reset_lock, NULL)) log_android(ANDROID_LOG_ERROR, "pthread_mutex_init reset_lock failed");
     if (pipe(ctx->pipefds)) log_android(ANDROID_LOG_ERROR, "Create pipe error %d: %s", errno, strerror(errno));
@@ -62,7 +61,7 @@ ctx->stopping = 0;
 
 JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1run(JNIEnv *env, jobject instance, jlong context, jint tun) {
 struct context *ctx = (struct context *) context;
-__atomic_store_n(&current_tun_fd, tun, __ATOMIC_RELEASE);  // Store TUN file descriptor globally
+__atomic_store_n(&ctx->tun, tun, __ATOMIC_RELEASE);
 struct arguments *args = ng_malloc(sizeof(struct arguments), "arguments");
 args->env = env;
 args->instance = instance;
@@ -71,9 +70,7 @@ args->ctx = ctx;
 // The event thread holds a reference, so jni_done cannot free the context while the loop still uses it
 __atomic_add_fetch(&ctx->refs, 1, __ATOMIC_ACQ_REL);
 handle_events(args);
-// The tunnel is closed after this, its fd number can be reused by any other file. A newer engine may have set its own.
-int own = tun;
-__atomic_compare_exchange_n(&current_tun_fd, &own, -1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+__atomic_store_n(&ctx->tun, -1, __ATOMIC_RELEASE);  // The tunnel is closed after this, its fd number can be reused by any other file
 if (__atomic_sub_fetch(&ctx->refs, 1, __ATOMIC_ACQ_REL) == 0) {
     log_android(ANDROID_LOG_INFO, "Event loop ended after jni_done, freeing the context now");
     free_context(ctx);
@@ -264,7 +261,7 @@ JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni
 
     struct context *ctx = (struct context *) context;
     if (ctx == NULL) return;
-    int tun = __atomic_load_n(&current_tun_fd, __ATOMIC_ACQUIRE);
+    int tun = __atomic_load_n(&ctx->tun, __ATOMIC_ACQUIRE);
 
     // Get complete packet data from Java byte array
     jbyte *packet_bytes = (*env)->GetByteArrayElements(env, packetData, NULL);
