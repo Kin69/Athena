@@ -22,17 +22,6 @@
 // TCP goes through the device kernel (tcp_nat.c). The engine writes only the RSTs of connections it refuses or does
 // not know to the tun itself.
 
-void write_rst(const struct arguments *args, struct tcp_session *cur) {
-    int ack = 0;
-    if (cur->state == TCP_LISTEN) {
-        ack = 1;
-        cur->remote_seq++;
-    }
-    write_tcp(args, cur, NULL, 0, 0, ack, 0, 1);
-    if (cur->state != TCP_CLOSE)
-        cur->state = TCP_CLOSING;
-}
-
 ssize_t write_tcp(const struct arguments *args, const struct tcp_session *cur, const uint8_t *data, size_t datalen, int syn, int ack, int fin, int rst) {
     size_t len;
     u_int8_t *buffer;

@@ -111,8 +111,12 @@ static uint32_t nat_hash(__be32 saddr, __be16 source, __be32 daddr, __be16 dest)
     return (h >> 16) % NAT_HASH_SIZE;
 }
 
-static const char *nat_addr(__be32 addr, char *buf) {
-    inet_ntop(AF_INET, &addr, buf, INET_ADDRSTRLEN);
+static uint32_t nat_entry_hash(const struct nat_entry *e) {
+    return nat_hash(e->saddr.ip4, e->source, e->daddr.ip4, e->dest);
+}
+
+static const char *nat_addr(int version, const void *addr, char *buf) {
+    inet_ntop(version == 4 ? AF_INET : AF_INET6, addr, buf, INET6_ADDRSTRLEN);
     return buf;
 }
 
@@ -196,8 +200,8 @@ int nat_init(const struct arguments *args, int epoll_fd) {
         return -1;
     }
 
-    char a[INET_ADDRSTRLEN], n[INET_ADDRSTRLEN];
-    log_android(ANDROID_LOG_WARN, "Kernel TCP: listening on %s:%u, NAT source %s", nat_addr(t->tun_addr, a), t->listen_port, nat_addr(t->next_addr, n));
+    char a[INET6_ADDRSTRLEN], n[INET6_ADDRSTRLEN];
+    log_android(ANDROID_LOG_WARN, "Kernel TCP: listening on %s:%u, NAT source %s", nat_addr(4, &t->tun_addr, a), t->listen_port, nat_addr(4, &t->next_addr, n));
     args->ctx->nat = t;
     return 0;
 }
@@ -205,7 +209,7 @@ int nat_init(const struct arguments *args, int epoll_fd) {
 static void nat_unhash(struct nat_table *t, struct nat_entry *e) {
     if (!e->hashed)
         return;
-    struct nat_entry **pp = &t->hash[nat_hash(e->saddr, e->source, e->daddr, e->dest)];
+    struct nat_entry **pp = &t->hash[nat_entry_hash(e)];
     while (*pp != NULL && *pp != e)
         pp = &(*pp)->hnext;
     if (*pp == e)
@@ -277,19 +281,29 @@ static void nat_finish(struct nat_table *t, struct nat_entry *e, int abort, int 
     t->active--;
 }
 
-// Refuses the app's SYN like the userspace engine: <SEQ=0><ACK=SEG.SEQ+SEG.LEN+1><CTL=RST,ACK> from the server
-static void nat_refuse(const struct arguments *args, const struct nat_entry *e, uint32_t seq, uint16_t datalen) {
+// Refuses a segment from an app with an RST from its destination: a SYN with <SEQ=0><ACK=SEG.SEQ+SEG.LEN+1>
+// <CTL=RST,ACK>. Without a connection (RFC 9293 3.10.7.1) an RST gets no answer, an ACK <SEQ=SEG.ACK><CTL=RST>, anything
+// else <SEQ=0><ACK=SEG.SEQ+SEG.LEN><CTL=RST,ACK>
+static void nat_refuse(const struct arguments *args, const uint8_t *pkt, size_t length, const uint8_t *l4) {
+    const struct tcphdr *tcp = (const struct tcphdr *) l4;
+    int syn = (tcp->syn && !tcp->ack);
+    if (tcp->rst && !syn)
+        return;
     struct tcp_session rst;
     memset(&rst, 0, sizeof(struct tcp_session));
     rst.version = 4;
-    rst.saddr.ip4 = e->saddr;
-    rst.daddr.ip4 = e->daddr;
-    rst.source = e->source;
-    rst.dest = e->dest;
-    rst.state = TCP_LISTEN;
-    rst.local_seq = 0;
-    rst.remote_seq = seq + datalen;
-    write_rst(args, &rst);
+    rst.saddr.ip4 = ((const struct iphdr *) pkt)->saddr;
+    rst.daddr.ip4 = ((const struct iphdr *) pkt)->daddr;
+    rst.source = tcp->source;
+    rst.dest = tcp->dest;
+    if (tcp->ack) {
+        rst.local_seq = ntohl(tcp->ack_seq);
+        write_tcp(args, &rst, NULL, 0, 0, 0, 0, 1);
+    } else {
+        uint16_t datalen = (uint16_t) (length - (l4 - pkt) - tcp->doff * 4);
+        rst.remote_seq = ntohl(tcp->seq) + datalen + (syn || tcp->fin ? 1 : 0);
+        write_tcp(args, &rst, NULL, 0, 0, 1, 0, 1);
+    }
 }
 
 static int nat_set_events(struct nat_table *t, struct nat_entry *e, int i, uint32_t events, int epoll_fd) {
@@ -360,10 +374,10 @@ static int nat_open_upstream(const struct arguments *args, const struct nat_entr
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = e->daddr;
+    addr.sin_addr.s_addr = e->daddr.ip4;
     addr.sin_port = e->dest;
     uint32_t own = 0;
-    if (e->daddr == htonl(0xC6120001) && ntohs(e->dest) == 53) {
+    if (e->daddr.ip4 == htonl(0xC6120001) && ntohs(e->dest) == 53) {
         own = __atomic_load_n(&args->ctx->network_dns, __ATOMIC_ACQUIRE);
         struct in_addr dns;
         if (own != 0)
@@ -402,43 +416,12 @@ static void nat_write_tun(const struct arguments *args, uint8_t *pkt, size_t len
         log_android(ANDROID_LOG_WARN, "Kernel TCP: tun write %zd of %zu error %d: %s", res, length, errno, strerror(errno));
 }
 
-// Event thread only: an IPv4 TCP packet read from the tun
-void nat_handle_tcp(const struct arguments *args, uint8_t *pkt, size_t length, uint8_t *payload, int epoll_fd, int full) {
-    struct nat_table *t = args->ctx->nat;
-    struct iphdr *ip = (struct iphdr *) pkt;
+// A TCP packet from an app: of connection e, or of none (NULL)
+static void nat_from_app(const struct arguments *args, struct nat_table *t, struct nat_entry *e, uint8_t *pkt, size_t length, uint8_t *payload, int epoll_fd, int full) {
     struct tcphdr *tcp = (struct tcphdr *) payload;
-
-    // The kernel reassembles nothing here: a fragment cannot be rewritten (sing-tun drops them too)
-    if (ntohs(ip->frag_off) & (IP_MF | IP_OFFMASK))
-        return;
     size_t l4 = length - (payload - pkt);
-    if (l4 < sizeof(struct tcphdr) || tcp->doff < 5 || (size_t) tcp->doff * 4 > l4)
-        return;
-    uint16_t datalen = (uint16_t) (l4 - tcp->doff * 4);
-    time_t now = time(NULL);
-
-    // From the listener to an app: back to the app's own connection
-    if (ip->saddr == t->tun_addr && ntohs(tcp->source) == t->listen_port && ip->daddr == t->next_addr) {
-        struct nat_entry *e = t->by_port[ntohs(tcp->dest)];
-        if (e == NULL) {
-            log_android(ANDROID_LOG_DEBUG, "Kernel TCP: no mapping for port %u, dropped", ntohs(tcp->dest));
-            return;
-        }
-        if (tcp->rst)
-            e->rst = 1;
-        if (tcp->fin)
-            e->fin_kernel = 1;
-        e->time = now;
-        nat_rewrite(ip, tcp, e->daddr, e->dest, e->saddr, e->source);
-        nat_write_tun(args, pkt, length);
-        return;
-    }
-
-    // From an app
     int syn = (tcp->syn && !tcp->ack);
-    struct nat_entry *e = t->hash[nat_hash(ip->saddr, tcp->source, ip->daddr, tcp->dest)];
-    while (e != NULL && !(e->saddr == ip->saddr && e->source == tcp->source && e->daddr == ip->daddr && e->dest == tcp->dest))
-        e = e->hnext;
+    time_t now = time(NULL);
 
     // A new connection on a 4-tuple whose old one is over gets a new NAT port, see sing-tun's TCPNat.Lookup
     if (e != NULL && syn && (e->state == NAT_CLOSED || e->rst || (e->fin_app && e->fin_kernel))) {
@@ -449,44 +432,20 @@ void nat_handle_tcp(const struct arguments *args, uint8_t *pkt, size_t length, u
 
     if (e == NULL) {
         if (!syn) {
-            // No connection (RFC 9293 3.10.7.1): never answer an RST; to an ACK <SEQ=SEG.ACK><CTL=RST>, else
-            // <SEQ=0><ACK=SEG.SEQ+SEG.LEN><CTL=RST,ACK>
-            if (tcp->rst)
-                return;
-            struct tcp_session rst;
-            memset(&rst, 0, sizeof(struct tcp_session));
-            rst.version = 4;
-            rst.saddr.ip4 = ip->saddr;
-            rst.daddr.ip4 = ip->daddr;
-            rst.source = tcp->source;
-            rst.dest = tcp->dest;
-            if (tcp->ack) {
-                rst.local_seq = ntohl(tcp->ack_seq);
-                write_tcp(args, &rst, NULL, 0, 0, 0, 0, 1);
-            } else {
-                rst.local_seq = 0;
-                rst.remote_seq = ntohl(tcp->seq) + datalen + (tcp->syn ? 1 : 0) + (tcp->fin ? 1 : 0);
-                write_tcp(args, &rst, NULL, 0, 0, 1, 0, 1);
-            }
+            nat_refuse(args, pkt, length, payload);
             return;
         }
         if (full)
             return;
         // A SYN is checked before it opens anything (RFC 1122 4.2.2.7); later segments are checked by the kernel
-        if (csum_fold_tcp(ip, payload, l4) != 0xFFFF)
+        if (csum_fold_tcp((struct iphdr *) pkt, payload, l4) != 0xFFFF)
             return;
 
         // The rules decide once per connection, on its SYN, with the same callback as the userspace engine. A
         // blocked app gets an RST at once instead of retrying its SYN for minutes (RFC 5508 REQ-8)
         jint verdict = filter_tcp_packet(args, pkt, length, "TUN_IN");
         if (verdict == TCP_FILTER_DROP) {
-            struct nat_entry blocked;
-            memset(&blocked, 0, sizeof(blocked));
-            blocked.saddr = ip->saddr;
-            blocked.daddr = ip->daddr;
-            blocked.source = tcp->source;
-            blocked.dest = tcp->dest;
-            nat_refuse(args, &blocked, ntohl(tcp->seq), datalen);
+            nat_refuse(args, pkt, length, payload);
             return;
         }
 
@@ -497,8 +456,9 @@ void nat_handle_tcp(const struct arguments *args, uint8_t *pkt, size_t length, u
         }
 
         e = ng_calloc(1, sizeof(struct nat_entry), "nat entry");
-        e->saddr = ip->saddr;
-        e->daddr = ip->daddr;
+        e->version = 4;
+        e->saddr.ip4 = ((struct iphdr *) pkt)->saddr;
+        e->daddr.ip4 = ((struct iphdr *) pkt)->daddr;
         e->source = tcp->source;
         e->dest = tcp->dest;
         e->port = port;
@@ -518,10 +478,10 @@ void nat_handle_tcp(const struct arguments *args, uint8_t *pkt, size_t length, u
         if (e->fd[NAT_UP] < 0) {
             // No network during a switch (ENETUNREACH): refuse the SYN now, as the app's own connect() would fail
             int err = errno;
-            nat_refuse(args, e, ntohl(tcp->seq), datalen);
-            char d[INET_ADDRSTRLEN];
+            nat_refuse(args, pkt, length, payload);
+            char d[INET6_ADDRSTRLEN];
             log_android(ANDROID_LOG_DEBUG, "Kernel TCP: upstream connection to %s:%u failed at once (%d: %s), refused the app's SYN",
-                        nat_addr(e->daddr, d), ntohs(e->dest), err, strerror(err));
+                        nat_addr(e->version, &e->daddr, d), ntohs(e->dest), err, strerror(err));
             ng_free(e, __FILE__, __LINE__);
             return;
         }
@@ -529,9 +489,10 @@ void nat_handle_tcp(const struct arguments *args, uint8_t *pkt, size_t length, u
         e->syn = ng_malloc(length, "nat syn");
         memcpy(e->syn, pkt, length);
         e->synlen = (uint16_t) length;
+        e->synl4 = (uint8_t) (payload - pkt);
 
         t->by_port[port] = e;
-        uint32_t h = nat_hash(e->saddr, e->source, e->daddr, e->dest);
+        uint32_t h = nat_entry_hash(e);
         e->hnext = t->hash[h];
         t->hash[h] = e;
         e->hashed = 1;
@@ -547,9 +508,9 @@ void nat_handle_tcp(const struct arguments *args, uint8_t *pkt, size_t length, u
             return;
         }
 
-        char s[INET_ADDRSTRLEN], d[INET_ADDRSTRLEN];
+        char s[INET6_ADDRSTRLEN], d[INET6_ADDRSTRLEN];
         log_android(ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d: %s:%u -> %s:%u connecting upstream", port, e->uid,
-                    nat_addr(e->saddr, s), ntohs(e->source), nat_addr(e->daddr, d), ntohs(e->dest));
+                    nat_addr(e->version, &e->saddr, s), ntohs(e->source), nat_addr(e->version, &e->daddr, d), ntohs(e->dest));
         return;
     }
 
@@ -561,8 +522,45 @@ void nat_handle_tcp(const struct arguments *args, uint8_t *pkt, size_t length, u
         e->rst = 1;
     if (tcp->fin)
         e->fin_app = 1;
-    nat_rewrite(ip, tcp, t->next_addr, htons(e->port), t->tun_addr, htons(t->listen_port));
+    nat_rewrite((struct iphdr *) pkt, tcp, t->next_addr, htons(e->port), t->tun_addr, htons(t->listen_port));
     nat_write_tun(args, pkt, length);
+}
+
+// Event thread only: an IPv4 TCP packet read from the tun
+void nat_handle_tcp(const struct arguments *args, uint8_t *pkt, size_t length, uint8_t *payload, int epoll_fd, int full) {
+    struct nat_table *t = args->ctx->nat;
+    struct iphdr *ip = (struct iphdr *) pkt;
+    struct tcphdr *tcp = (struct tcphdr *) payload;
+
+    // The kernel reassembles nothing here: a fragment cannot be rewritten (sing-tun drops them too)
+    if (ntohs(ip->frag_off) & (IP_MF | IP_OFFMASK))
+        return;
+    size_t l4 = length - (payload - pkt);
+    if (l4 < sizeof(struct tcphdr) || tcp->doff < 5 || (size_t) tcp->doff * 4 > l4)
+        return;
+
+    // From the listener to an app: back to the app's own connection
+    if (ip->saddr == t->tun_addr && ntohs(tcp->source) == t->listen_port && ip->daddr == t->next_addr) {
+        struct nat_entry *e = t->by_port[ntohs(tcp->dest)];
+        if (e == NULL || e->version != 4) {
+            log_android(ANDROID_LOG_DEBUG, "Kernel TCP: no mapping for port %u, dropped", ntohs(tcp->dest));
+            return;
+        }
+        if (tcp->rst)
+            e->rst = 1;
+        if (tcp->fin)
+            e->fin_kernel = 1;
+        e->time = time(NULL);
+        nat_rewrite(ip, tcp, e->daddr.ip4, e->dest, e->saddr.ip4, e->source);
+        nat_write_tun(args, pkt, length);
+        return;
+    }
+
+    struct nat_entry *e = t->hash[nat_hash(ip->saddr, tcp->source, ip->daddr, tcp->dest)];
+    while (e != NULL && !(e->version == 4 && e->saddr.ip4 == ip->saddr && e->source == tcp->source && e->daddr.ip4 == ip->daddr && e->dest == tcp->dest))
+        e = e->hnext;
+
+    nat_from_app(args, t, e, pkt, length, payload, epoll_fd, full);
 }
 
 // The upstream connect of a held SYN finished
@@ -575,10 +573,7 @@ static void nat_connected(const struct arguments *args, struct nat_table *t, str
         serr = EIO;
     if (serr != 0) {
         // Refused or unreachable: the app's connect() fails as it would without the VPN
-        const struct iphdr *ip = (const struct iphdr *) e->syn;
-        const struct tcphdr *tcp = (const struct tcphdr *) (e->syn + ip->ihl * 4);
-        uint16_t datalen = (uint16_t) (e->synlen - ip->ihl * 4 - tcp->doff * 4);
-        nat_refuse(args, e, ntohl(tcp->seq), datalen);
+        nat_refuse(args, e->syn, e->synlen, e->syn + e->synl4);
         log_android(ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d: upstream connect error %d: %s, refused the app's SYN",
                     e->port, e->uid, serr, strerror(serr));
         nat_free(t, e, epoll_fd);
@@ -592,9 +587,7 @@ static void nat_connected(const struct arguments *args, struct nat_table *t, str
         nat_finish(t, e, 1, epoll_fd, "epoll");
         return;
     }
-    struct iphdr *ip = (struct iphdr *) e->syn;
-    struct tcphdr *tcp = (struct tcphdr *) (e->syn + ip->ihl * 4);
-    nat_rewrite(ip, tcp, t->next_addr, htons(e->port), t->tun_addr, htons(t->listen_port));
+    nat_rewrite((struct iphdr *) e->syn, (struct tcphdr *) (e->syn + e->synl4), t->next_addr, htons(e->port), t->tun_addr, htons(t->listen_port));
     nat_write_tun(args, e->syn, e->synlen);
     ng_free(e->syn, __FILE__, __LINE__);
     e->syn = NULL;
@@ -701,7 +694,7 @@ static void nat_accept(const struct arguments *args, struct nat_table *t, int ep
         }
         uint16_t port = ntohs(peer.sin_port);
         struct nat_entry *e = t->by_port[port];
-        if (e == NULL || peer.sin_addr.s_addr != t->next_addr || e->state != NAT_FORWARDED) {
+        if (e == NULL || e->version != 4 || peer.sin_addr.s_addr != t->next_addr || e->state != NAT_FORWARDED) {
             // Reset or timed out meanwhile: the app gets an RST
             log_android(ANDROID_LOG_DEBUG, "Kernel TCP: accepted port %u without a waiting mapping (%s), reset",
                         port, e == NULL ? "none" : nat_state_name(e->state));
@@ -824,11 +817,8 @@ int nat_reset(const struct arguments *args, const jint *uids, int count, long lo
                 match = (e->created < before);
             if (match) {
                 if (e->state == NAT_PENDING) {
-                    if (!all) {
-                        const struct iphdr *ip = (const struct iphdr *) e->syn;
-                        const struct tcphdr *tcp = (const struct tcphdr *) (e->syn + ip->ihl * 4);
-                        nat_refuse(args, e, ntohl(tcp->seq), (uint16_t) (e->synlen - ip->ihl * 4 - tcp->doff * 4));
-                    }
+                    if (!all)
+                        nat_refuse(args, e->syn, e->synlen, e->syn + e->synl4);
                     nat_free(t, e, epoll_fd);
                 } else
                     nat_finish(t, e, 1, epoll_fd, all ? "clear" : (count > 0 ? "uid reset" : "network change"));

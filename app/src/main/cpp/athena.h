@@ -208,8 +208,17 @@ struct nat_entry {
     struct nat_entry *hnext; // bucket chain of the 4-tuple index, while hashed
     struct nat_entry *next;
     struct nat_entry *prev;
-    __be32 saddr; // the app's connection, network notation
-    __be32 daddr;
+    uint8_t version;
+
+    union {
+        __be32 ip4; // the app's connection, network notation
+        struct in6_addr ip6;
+    } saddr;
+
+    union {
+        __be32 ip4; // network notation
+        struct in6_addr ip6;
+    } daddr;
     __be16 source;
     __be16 dest;
     uint16_t port; // NAT port, host notation
@@ -223,6 +232,7 @@ struct nat_entry {
     time_t time; // last packet or relayed data
     uint8_t *syn; // the app's SYN while the upstream socket connects
     uint16_t synlen;
+    uint8_t synl4; // offset of its TCP header
     int fd[2]; // NAT_APP: the kernel connection accepted by the listener, NAT_UP: the upstream socket, -1 = none
     uint32_t events[2];
     uint8_t registered[2];
@@ -357,8 +367,6 @@ jboolean handle_icmp(const struct arguments *args,
                      const int epoll_fd);
 
 int open_icmp_socket(const struct arguments *args, const struct icmp_session *cur);
-
-void write_rst(const struct arguments *args, struct tcp_session *cur);
 
 
 ssize_t write_icmp(const struct arguments *args, const struct icmp_session *cur,
