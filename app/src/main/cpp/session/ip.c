@@ -17,7 +17,7 @@
     Copyright 2015-2024 by Marcel Bokhorst (M66B)
 */
 
-#include "../athena.h"
+#include "../protocols/ip6.h"
 
 uint16_t get_mtu() {
     return 10000;
@@ -55,14 +55,6 @@ int check_tun(const struct arguments *args, const struct epoll_event *ev, const 
     }
 
     return 0;
-}
-
-int is_lower_layer(int protocol) {
-    return (protocol == 0 || protocol == 60 || protocol == 43 || protocol == 44 || protocol == 51 || protocol == 50 || protocol == 135);
-}
-
-int is_upper_layer(int protocol) {
-    return (protocol == IPPROTO_TCP || protocol == IPPROTO_UDP || protocol == IPPROTO_ICMP || protocol == IPPROTO_ICMPV6);
 }
 
 void handle_ip(const struct arguments *args, const uint8_t *pkt, const size_t length, const int epoll_fd, int sessions, int maxsessions) {
@@ -112,34 +104,8 @@ void handle_ip(const struct arguments *args, const uint8_t *pkt, const size_t le
         if (protocol != IPPROTO_ICMP)
             return;
     } else if (version == 6) {
-        if (length < sizeof(struct ip6_hdr)) {
-            return;
-        }
-
-        struct ip6_hdr *ip6hdr = (struct ip6_hdr *) pkt;
-        uint16_t off = 0;
-        protocol = ip6hdr->ip6_nxt;
-
-        if (!is_upper_layer(protocol)) {
-            off = sizeof(struct ip6_hdr);
-            struct ip6_ext *ext = (struct ip6_ext *) (pkt + off);
-            while (is_lower_layer(ext->ip6e_nxt) && !is_upper_layer(protocol)) {
-                protocol = ext->ip6e_nxt;
-                off += (8 + ext->ip6e_len);
-                ext = (struct ip6_ext *) (pkt + off);
-            }
-            if (!is_upper_layer(protocol)) {
-                off = 0;
-                protocol = ip6hdr->ip6_nxt;
-            }
-        }
-
-        // IPv6 is not routed into the VPN (no IPv6 address or route on the tun): ICMPv6 echo requests are answered,
-        // everything else is dropped
-        if (protocol != IPPROTO_ICMPV6)
-            return;
-
-        payload = (uint8_t *) (pkt + sizeof(struct ip6_hdr) + off);
+        handle_ip6(args, (uint8_t *) pkt, length, epoll_fd, sessions, maxsessions);
+        return;
     } else {
         return;
     }
