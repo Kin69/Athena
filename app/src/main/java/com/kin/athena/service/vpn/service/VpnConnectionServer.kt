@@ -413,12 +413,13 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
             // A server that stays bound (FirewallManager) is not destroyed by the client's stopService, so the engine of
             // the previous start can still run here on the previous tun. End it and close that tun first, or every new
             // start leaks the old engine's thread, native context, NAT sockets and tun.
+            val previousEngine = netGuardJob
             if (::tunnelManager.isInitialized) endPreviousEngine()
 
             vpnInterface = ParcelFileDescriptor.adoptFd(vpnInterfaceFd)
             vpnInterface?.let {
-                initializeVpnComponents(it)
-                startVpnCoroutines()
+                initializeVpnComponents(it, intent.getBooleanExtra(NetworkConstants.EXTRA_FORWARD_IPV6, false))
+                startVpnCoroutines(it, previousEngine)
                 appChangeReceiver.register(this)
             } ?: run {
                 Logger.error("Invalid VPN interface file descriptor received. Service is stopping.")
@@ -456,7 +457,7 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         if (vpnInterfaceFd != -1 || netGuardJob == null) stopSelf(startId)
     }
 
-    private fun initializeVpnComponents(vpnInterface: ParcelFileDescriptor) {
+    private fun initializeVpnComponents(vpnInterface: ParcelFileDescriptor, forwardIpv6: Boolean) {
         // Get DNS servers from settings
         val settings = runBlocking {
             preferencesUseCases.loadSettings.execute().fold(
@@ -476,8 +477,8 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         // Before the tunnel follows its network (startVpnCoroutines): set on the same thread, in order
         connectionStateManager.setDnsSettings(automaticDns, captivePortalDns)
 
-        // Initialize TunnelManager with the injected RuleHandler and user's DNS server (IPv6 is not routed into the VPN)
-        tunnelManager = TunnelManager(ruleManager, dnsServerV4)
+        // Initialize TunnelManager with the injected RuleHandler and user's DNS server
+        tunnelManager = TunnelManager(ruleManager, dnsServerV4, forwardIpv6)
         // The DNS of a captive network is set again once ConnectionStateManager sees one
         ruleManager.setCaptiveSignIn(false)
         // A DNS server on the LAN the user chose (a Pi-hole) says nothing about the internet connection, so its silence
@@ -515,7 +516,7 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         }
     }
 
-    private fun startVpnCoroutines() {
+    private fun startVpnCoroutines(tun: ParcelFileDescriptor, previousEngine: Job?) {
         // Follow the default network from now on, before the first packet is checked
         connectionStateManager.start(this)
         launch { if (::firewallManager.isInitialized) { firewallManager.update(FirewallStatus.ONLINE) } }
@@ -531,15 +532,20 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         val logLevel = if (BuildConfig.DEBUG) Log.VERBOSE else Log.WARN
         tunnelManager.start(logLevel)
         
+        val engine = tunnelManager
         netGuardJob = launch(Dispatchers.IO) {
             val startedAt = SystemClock.uptimeMillis()
             try {
-                vpnInterface?.let { vpnFd ->
-                    Logger.info("Starting Tunnel Manager packet processing")
-                    Logger.debug { "[Vpn] Tunnel thread started on fd=${vpnFd.fd} (${Thread.currentThread().name})" }
-                    tunnelManager.run(vpnFd.fd)
-                    Logger.debug { "[Vpn] Tunnel thread on fd=${vpnFd.fd} ended after ${SystemClock.uptimeMillis() - startedAt} ms" }
-                } ?: Logger.debug { "[Vpn] Tunnel thread not started: no VPN interface" }
+                // The engine keeps its tun in a global, which the previous one clears when it ends
+                withTimeoutOrNull(TUN_CLOSE_TIMEOUT_MS) { previousEngine?.join() }
+                // No packet is read before the rules are loaded: a blocked app's would pass
+                ruleManager.updateAppRules().joinAll()
+                Logger.info("Starting Tunnel Manager packet processing")
+                Logger.debug { "[Vpn] Tunnel thread started on fd=${tun.fd} (${Thread.currentThread().name}), rules loaded after ${SystemClock.uptimeMillis() - startedAt} ms" }
+                engine.run(tun.fd)
+                Logger.debug { "[Vpn] Tunnel thread ended after ${SystemClock.uptimeMillis() - startedAt} ms" }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Logger.error("Tunnel Manager processing error: ${e.message}", e)
             }
@@ -550,6 +556,7 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
     // Ends the engine of an earlier start of this instance (tunnelManager initialized) before a new one starts
     private fun endPreviousEngine() {
         Logger.debug { "[Vpn] Server startVpn: ending the previous engine (${if (netGuardJob?.isCompleted == false) "running" else "ended"}) and its tun first" }
+        netGuardJob?.cancel()
         tunnelManager.stop()
         tunnelManager.release()
         closeTunAfterEngine()
