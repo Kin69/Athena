@@ -470,7 +470,7 @@ static uint32_t unat_errors(const struct arguments *args, struct unat_flow *f) {
                 mtu = ee->ee_info;
             if (c->cmsg_level == IPPROTO_IPV6 && c->cmsg_type == IPV6_RECVERR && ee->ee_origin == SO_EE_ORIGIN_ICMP6) {
                 int p = unat_peer(f, &to);
-                if (p < 0)
+                if (p < 0 || (ee->ee_type == ICMP6_PACKET_TOO_BIG && ee->ee_info < 1280)) // less than any IPv6 path has (RFC 8201 4)
                     continue;
                 if (f->dns) {
                     // The VPN's DNS address is IPv4: the error as RFC 7915 4.2 translates it

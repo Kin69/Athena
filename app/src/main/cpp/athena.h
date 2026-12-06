@@ -67,6 +67,7 @@
 #define ICMP6_MAXMSG (IPV6_MAXPACKET - 40 - 8) // bytes (socket)
 
 #define ICMP_TIMEOUT 5 // seconds
+#define ICMP6_TIMEOUT 60 // seconds (RFC 5508 REQ-2)
 
 #define UDP_YIELD 10 // packets
 #define DNS_ANSWER_TIMEOUT 5 // seconds, a forwarded DNS query without answer by then counts as unanswered

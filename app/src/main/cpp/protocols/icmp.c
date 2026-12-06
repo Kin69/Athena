@@ -20,7 +20,7 @@
 #include "ip6.h"
 
 int get_icmp_timeout(const struct icmp_session *u, int sessions, int maxsessions) {
-    int timeout = ICMP_TIMEOUT;
+    int timeout = (u->version == 6 ? ICMP6_TIMEOUT : ICMP_TIMEOUT);
     int scale = 100 - sessions * 100 / maxsessions;
     return timeout * scale / 100;
 }
