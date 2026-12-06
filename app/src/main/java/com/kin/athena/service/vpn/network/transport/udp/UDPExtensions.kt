@@ -33,6 +33,7 @@ fun ByteBuffer.toUDPHeader(): UDPModel {
     val destPort = getShort().toInt() and 0xffff
     val length = getShort().toInt() and 0xffff
     val checksum = getShort().toInt()
+    require(length in 8..remaining() + 8) { "Malformed UDP packet: length $length" }
 
     return UDPModel(
         srcPort,
