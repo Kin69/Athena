@@ -8,8 +8,9 @@ static int ip6_local(const struct in6_addr *a) {
 
 void handle_ip6(const struct arguments *args, uint8_t *pkt, size_t length, int epoll_fd, int sessions, int maxsessions) {
     const struct ip6_hdr *ip = (const struct ip6_hdr *) pkt;
-    if (length < sizeof(struct ip6_hdr) || pkt[0] >> 4 != 6 || ntohs(ip->ip6_plen) != length - sizeof(struct ip6_hdr))
+    if (length < sizeof(struct ip6_hdr) || pkt[0] >> 4 != 6 || ntohs(ip->ip6_plen) > length - sizeof(struct ip6_hdr))
         return;
+    length = sizeof(struct ip6_hdr) + ntohs(ip->ip6_plen); // the rest is padding
     struct in6_addr src = ip->ip6_src, dst = ip->ip6_dst;
     if (ip6_local(&src) || ip6_local(&dst))
         return;
