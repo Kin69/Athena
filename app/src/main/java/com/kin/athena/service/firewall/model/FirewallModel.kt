@@ -33,6 +33,13 @@ data class FireWallModel(
     val protocol: Byte = 0,
     var uid: Int = 0,
     var shouldLog: Boolean = true,
-    var networkType: NetworkManager.ConnectionType = NetworkManager.ConnectionType.WIFI
-)
+    var networkType: NetworkManager.ConnectionType = NetworkManager.ConnectionType.WIFI,
+    // The bytes of destinationIP
+    val destination: ByteArray = ByteArray(0),
+    // The IPv4 address inside a NAT64 destinationIP
+    var nat64IP: String? = null
+) {
+    val isIPv6: Boolean
+        get() = destination.size == 16
+}
 

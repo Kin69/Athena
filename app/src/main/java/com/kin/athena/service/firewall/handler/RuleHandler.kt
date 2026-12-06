@@ -23,6 +23,9 @@ import android.content.IntentFilter
 import androidx.core.content.ContextCompat
 import androidx.core.content.ContextCompat.registerReceiver
 import com.kin.athena.core.logging.Logger
+import com.kin.athena.core.utils.extensions.nat64IPv4
+import com.kin.athena.core.utils.extensions.toIp
+import com.kin.athena.data.service.ConnectionStateManager
 import com.kin.athena.data.service.NetworkManager
 import com.kin.athena.data.service.ScreenStateManager
 import com.kin.athena.data.service.ScreenStateReceiver
@@ -39,7 +42,7 @@ import com.kin.athena.service.firewall.rule.FirewallRule
 import com.kin.athena.service.firewall.rule.HTTPRule
 import com.kin.athena.service.firewall.rule.LogRule
 import com.kin.athena.service.firewall.rule.ScreenRule
-import com.kin.athena.service.firewall.utils.isLocalIPv4
+import com.kin.athena.service.firewall.utils.isLocalIp
 import com.kin.athena.service.vpn.network.transport.dns.DNSModel
 import com.kin.athena.service.vpn.service.VpnConnectionServer
 import com.kin.athena.service.vpn.network.util.NetworkConstants
@@ -55,6 +58,7 @@ class RuleHandler @Inject constructor(
     private val rules: List<FirewallRule>,
     private val logUseCases: LogUseCases,
     private val preferencesUseCases: PreferencesUseCases,
+    private val connectionStateManager: ConnectionStateManager,
     @ApplicationContext private val context: Context
 ) {
     var allowLocal = false
@@ -63,6 +67,8 @@ class RuleHandler @Inject constructor(
     private var captiveSignIn = false
     // Debug builds only: one decision log per flow and result, see logDecision
     private val decisionLog = Logger.Throttle()
+    // All but the last, the log
+    private val filterRules = rules.dropLast(1)
     private val customDomainRule = rules.filterIsInstance<CustomDomainRule>().firstOrNull()
 
     init {
@@ -181,8 +187,11 @@ class RuleHandler @Inject constructor(
             return Triple(true, packet.uid, FirewallResult.ACCEPT)
         }
 
+        val nat64 = if (packet.isIPv6) nat64IPv4(packet.destination) else null
+        packet.nat64IP = nat64?.toIp()
+
         if (allowLocal && dnsModel == null) {
-            if (isLocalIPv4(packet.destinationIP)) {
+            if (isLocalIp(nat64 ?: packet.destination)) {
                 if (Logger.isDebug) logDecision(packet, null, FirewallResult.ACCEPT, "local")
                 return Triple(true, packet.uid, FirewallResult.ACCEPT)
             }
@@ -194,7 +203,7 @@ class RuleHandler @Inject constructor(
         var result = FirewallResult.ACCEPT
         var decidedBy: FirewallRule? = null
         packet.apply {
-            for (rule in rules.dropLast(1)) {
+            for (rule in filterRules) {
                 if ((allowlisted || signIn) && rule is DNSRule) continue
                 if (signIn && rule is HTTPRule) continue
                 val ruleResult = rule.check(packet, dnsModel, logUseCases, result)
@@ -208,6 +217,11 @@ class RuleHandler @Inject constructor(
         rules.last().check(packet, dnsModel, logUseCases, result)
         if (Logger.isDebug) logDecision(packet, dnsModel, result, decidedBy?.javaClass?.simpleName ?: if (allowlisted) "CustomDomainRule(allow)" else "none")
         return Triple(result == FirewallResult.ACCEPT, packet.uid, result)
+    }
+
+    private fun nat64IPv4(address: ByteArray): ByteArray? {
+        val prefix = connectionStateManager.nat64Prefix
+        return prefix?.let { address.nat64IPv4(it.rawAddress, it.prefixLength) } ?: address.nat64IPv4(NAT64_PREFIX, 96)
     }
 
     /**
@@ -227,5 +241,10 @@ class RuleHandler @Inject constructor(
             "[Pkt] $protocol uid=${packet.uid} :${packet.sourcePort} -> ${packet.destinationIP}:${packet.destinationPort}" +
                 "${dnsModel?.domainName?.let { " dns=$it" } ?: ""} net=${packet.networkType} -> $result by=$decidedBy"
         }
+    }
+
+    private companion object {
+        // 64:ff9b::, the NAT64 prefix every network may use
+        val NAT64_PREFIX = byteArrayOf(0, 0x64, 0xFF.toByte(), 0x9B.toByte()).copyOf(16)
     }
 }

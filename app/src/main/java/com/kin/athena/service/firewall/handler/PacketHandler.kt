@@ -20,10 +20,10 @@ import com.kin.athena.core.logging.Logger
 import com.kin.athena.service.firewall.model.FireWallModel
 import com.kin.athena.service.firewall.model.FirewallResult
 import com.kin.athena.service.vpn.network.transport.dns.DNSModel
-import com.kin.athena.service.vpn.network.transport.ipv4.IPv4
+import com.kin.athena.service.vpn.network.transport.ip.IpHeader
 
-fun filterPacket(protocol: Any?, ipHeader: IPv4?, ruleManager: RuleHandler, dnsModel: DNSModel? = null, uid: Int? = null, bypassCheck: Boolean = false): Triple<Boolean, Int, FirewallResult> {
+fun filterPacket(protocol: Any?, ipHeader: IpHeader?, ruleManager: RuleHandler, dnsModel: DNSModel? = null, uid: Int? = null, bypassCheck: Boolean = false): Triple<Boolean, Int, FirewallResult> {
     val handler = ProtocolHandlerFactory.getHandler(protocol)
     val fireWallModel = handler?.handle(protocol, ipHeader) ?: uid?.let { FireWallModel(uid = uid) }
-    return fireWallModel?.let { ruleManager.handle(it, dnsModel, bypassCheck) } ?: Triple(true, 0, FirewallResult.ACCEPT)
+    return fireWallModel?.let { ruleManager.handle(it, dnsModel, bypassCheck) } ?: Triple(false, 0, FirewallResult.DROP)
 }

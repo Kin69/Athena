@@ -22,25 +22,27 @@ import com.kin.athena.core.logging.Logger
 import com.kin.athena.service.firewall.handler.RuleHandler
 import com.kin.athena.service.firewall.handler.filterPacket
 import com.kin.athena.service.firewall.model.FirewallResult
+import com.kin.athena.service.vpn.network.transport.tcp.TCPFlag
 import com.kin.athena.service.vpn.network.transport.tcp.TCPHeader
-import com.kin.athena.service.vpn.network.transport.udp.UDPModel
 import com.kin.athena.service.vpn.network.transport.udp.toUDPHeader
 import com.kin.athena.service.vpn.network.transport.udp.extractUDPData
 import com.kin.athena.service.vpn.network.transport.udp.handleDnsResponse
-import com.kin.athena.service.vpn.network.transport.icmp.ICMPModel
 import com.kin.athena.service.vpn.network.transport.icmp.toICMPPacket
-import com.kin.athena.service.vpn.network.transport.ipv4.IPv4
-import com.kin.athena.service.vpn.network.transport.ipv4.toIPv4Header
+import com.kin.athena.service.vpn.network.transport.ip.IpHeader
+import com.kin.athena.service.vpn.network.transport.ip.toIpHeader
 import com.kin.athena.service.vpn.network.transport.dns.DNSModel
 import com.kin.athena.service.vpn.network.transport.dns.toDNSModel
 import com.kin.athena.service.vpn.network.transport.udp.soarResponse
+import com.kin.athena.service.vpn.network.util.NetworkConstants
 import java.net.Inet4Address
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 class TunnelManager(
-    private val ruleHandler: RuleHandler? = null,
-    private val dnsServerV4: String = "9.9.9.9"
+    private val ruleHandler: RuleHandler,
+    private val dnsServerV4: String = "9.9.9.9",
+    // IPv6 that reaches the tun is filtered and forwarded like IPv4, or refused
+    private val forwardIpv6: Boolean = false
 ) {
 
     private var contextPtr: Long = 0
@@ -76,6 +78,7 @@ class TunnelManager(
         if (contextPtr != 0L) {
             // Set DNS servers in native code
             jni_set_dns_servers(contextPtr, dnsServerV4)
+            jni_set_ipv6(contextPtr, forwardIpv6)
         }
         return contextPtr != 0L
     }
@@ -249,141 +252,85 @@ class TunnelManager(
      */
     private fun onTcpPacketReceived(data: ByteArray, length: Int, direction: String): Int {
         return try {
-            val buffer = ByteBuffer.wrap(data, 0, length)
-            buffer.order(ByteOrder.BIG_ENDIAN)
-            
-            // Check IP version - first 4 bits
-            val firstByte = buffer.get(0).toInt() and 0xFF
-            val ipVersion = (firstByte shr 4) and 0xF
-            
-            if (ipVersion != 4) {
-                Logger.debug { "[Pkt] $direction unknown IP version $ipVersion, blocking" }
-                return TCP_DROP
-            }
-            
-            val ipHeader = buffer.toIPv4Header()
-            val tcpHeader = TCPHeader.fromByteBuffer(buffer.slice())
+            val ipHeader = data.toIpHeader(length)
+            require(ipHeader.protocol == NetworkConstants.TCP_PROTOCOL) { "Not TCP" }
+            val tcpHeader = TCPHeader.fromByteBuffer(data.payload(ipHeader, length))
 
-            // Use existing firewall filtering logic
-            ruleHandler?.let { ruleHandler ->
-                val isSynPacket = tcpHeader.flags.contains(com.kin.athena.service.vpn.network.transport.tcp.TCPFlag.SYN) && 
-                                 !tcpHeader.flags.contains(com.kin.athena.service.vpn.network.transport.tcp.TCPFlag.ACK)
-                val filterResult = filterPacket(tcpHeader, ipHeader, ruleHandler, bypassCheck = !isSynPacket)
-                
-                val allowed = filterResult.first
-                
-                when {
-                    !allowed -> TCP_DROP
-                    isSynPacket && filterResult.second >= 0 -> filterResult.second
-                    else -> UID_UNKNOWN
-                }
-            } ?: run {
-                Logger.debug { "[Pkt] $direction TCP allowed: no RuleHandler" }
-                UID_UNKNOWN // Allow if no rule handler
+            val isSynPacket = tcpHeader.flags.contains(TCPFlag.SYN) && !tcpHeader.flags.contains(TCPFlag.ACK)
+            // The engine asks only about a SYN
+            if (ipHeader.version == 6 && !isSynPacket) return TCP_DROP
+
+            val (allowed, uid) = filterPacket(tcpHeader, ipHeader, ruleHandler, bypassCheck = !isSynPacket)
+            when {
+                !allowed -> TCP_DROP
+                isSynPacket && uid >= 0 -> uid
+                else -> UID_UNKNOWN
             }
         } catch (e: Exception) {
-            // For malformed packets (like Data Offset 0), block them for security
-            if (e.message?.contains("Malformed TCP packet") == true) {
-                // Headers only (first 40 bytes), never the payload
-                Logger.debug {
-                    "[Pkt] $direction TCP blocking malformed packet: ${e.message}, headers: " +
-                        data.take(minOf(length, 40)).joinToString(" ") { "%02x".format(it) }
-                }
-                TCP_DROP // Block malformed packets
-            } else {
-                Logger.error("Error filtering TCP packet: ${e.message}")
-                UID_UNKNOWN // Allow packet if other parsing errors occur
+            Logger.error("Error filtering TCP packet, dropped: ${e.message}")
+            // Headers only (first 60 bytes), never the payload
+            Logger.debug {
+                "[Pkt] $direction TCP headers: " +
+                    data.take(minOf(length, 60)).joinToString(" ") { "%02x".format(it) }
             }
+            TCP_DROP
         }
     }
 
     private fun onUdpPacketReceived(data: ByteArray, length: Int, direction: String): Boolean {
         return try {
-            val buffer = ByteBuffer.wrap(data, 0, length)
-            buffer.order(ByteOrder.BIG_ENDIAN)
-            
-            val ipHeader = buffer.toIPv4Header()
-            val udpStartPosition = buffer.position()
-            val udpHeaderBuffer = buffer.slice()
-            val udpHeader = udpHeaderBuffer.toUDPHeader()
-            
-            // Use existing firewall filtering logic
-            ruleHandler?.let { ruleHandler ->
-                val isDnsPacket = udpHeader.destinationPort == 53
-                val dnsModel: DNSModel? = if (isDnsPacket) {
-                    try {
-                        val udpData = udpHeader.extractUDPData(udpHeaderBuffer)
-                        ByteBuffer.wrap(udpData).toDNSModel()
+            val ipHeader = data.toIpHeader(length)
+            require(ipHeader.protocol == NetworkConstants.UDP_PROTOCOL) { "Not UDP" }
+            val udpBuffer = data.payload(ipHeader, length)
+            val udpHeader = udpBuffer.toUDPHeader()
 
-                    } catch (e: Exception) {
-                        Logger.debug { "[Pkt] $direction failed to parse DNS query: ${e.message}" }
-                        null
-                    }
-                } else null
-
-                val filterResult = filterPacket(udpHeader, ipHeader, ruleHandler, dnsModel)
-                val allowed = filterResult.first
-                val firewallResult = filterResult.third
-                
-                // Handle DNS blocking with SOAR response
-                if (isDnsPacket && firewallResult == FirewallResult.DNS_BLOCKED) {
-                    try {
-                        // Create a buffer with UDP header and data for soarResponse
-                        val udpPacketData = ByteBuffer.wrap(data, udpStartPosition, length - udpStartPosition)
-                        udpPacketData.order(ByteOrder.BIG_ENDIAN)
-                        
-                        Logger.debug { "[Pkt] $direction DNS creating SOAR response for a blocked domain, UDP data size: ${udpPacketData.remaining()}" }
-                        val soarResponsePayload = soarResponse(udpPacketData, ipHeader)
-                        Logger.debug { "[Pkt] $direction DNS SOAR response payload size: ${soarResponsePayload.size}" }
-                        
-                        // Create complete response packet using Kotlin packet creation system
-                        val completeResponsePacket = handleDnsResponse(udpHeader, ipHeader, soarResponsePayload)
-                        Logger.debug { "[Pkt] $direction DNS response packet size: ${completeResponsePacket.size}" }
-                        
-                        // Send complete packet through VPN interface
-                        if (contextPtr != 0L) {
-                            jni_send_complete_packet(contextPtr, completeResponsePacket)
-                        }
-                        
-                        Logger.debug { "[Pkt] $direction DNS sent SOAR response for a blocked domain" }
-                        false // Block original packet
-                    } catch (e: Exception) {
-                        Logger.error("Error creating/sending SOAR response: ${e.message}", e)
-                        false // Block packet on error
-                    }
-                } else {
-                    allowed
+            val isDnsPacket = udpHeader.destinationPort == 53
+            var udpData: ByteArray? = null
+            val dnsModel: DNSModel? = if (isDnsPacket) {
+                try {
+                    udpData = udpHeader.extractUDPData(udpBuffer)
+                    ByteBuffer.wrap(udpData).toDNSModel()
+                } catch (e: Exception) {
+                    Logger.debug { "[Pkt] $direction failed to parse DNS query: ${e.message}" }
+                    null
                 }
-            } ?: run {
-                true
+            } else null
+
+            // Without a name the blocklists cannot judge it
+            if (isDnsPacket && dnsModel == null && ipHeader.version == 6) return false
+
+            val (allowed, _, firewallResult) = filterPacket(udpHeader, ipHeader, ruleHandler, dnsModel)
+            if (firewallResult == FirewallResult.DNS_BLOCKED && udpData != null) {
+                val response = handleDnsResponse(udpHeader, ipHeader, soarResponse(udpData))
+                if (contextPtr != 0L) {
+                    jni_send_complete_packet(contextPtr, response)
+                }
+                Logger.debug { "[Pkt] $direction DNS sent SOAR response for a blocked domain, ${response.size} bytes" }
             }
+            allowed
         } catch (e: Exception) {
-            true
+            Logger.error("Error filtering UDP packet, dropped: ${e.message}")
+            false
         }
     }
 
     private fun onIcmpPacketReceived(data: ByteArray, length: Int, direction: String): Boolean {
         return try {
-            val buffer = ByteBuffer.wrap(data, 0, length)
-            buffer.order(ByteOrder.BIG_ENDIAN)
-            
-            val ipHeader = buffer.toIPv4Header()
-            val icmpPacket = buffer.slice().toICMPPacket()
+            val ipHeader = data.toIpHeader(length)
+            val icmp = if (ipHeader.version == 6) NetworkConstants.ICMPV6_PROTOCOL else NetworkConstants.ICMP_PROTOCOL
+            require(ipHeader.protocol == icmp) { "Not ICMP" }
+            val icmpPacket = data.payload(ipHeader, length).toICMPPacket()
 
-            ruleHandler?.let { ruleHandler ->
-                val filterResult = filterPacket(icmpPacket, ipHeader, ruleHandler)
-                
-                val allowed = filterResult.first
-
-                allowed
-            } ?: run {
-                Logger.debug { "[Pkt] $direction ICMP allowed: no RuleHandler" }
-                true
-            }
+            filterPacket(icmpPacket, ipHeader, ruleHandler).first
         } catch (e: Exception) {
-            Logger.error("Error filtering ICMP packet: ${e.message}")
-            true
+            Logger.error("Error filtering ICMP packet, dropped: ${e.message}")
+            false
         }
+    }
+
+    // The TCP, UDP or ICMP header and what follows it
+    private fun ByteArray.payload(ipHeader: IpHeader, length: Int): ByteBuffer {
+        return ByteBuffer.wrap(this, ipHeader.headerLength, length - ipHeader.headerLength).slice()
     }
 
     fun release() {

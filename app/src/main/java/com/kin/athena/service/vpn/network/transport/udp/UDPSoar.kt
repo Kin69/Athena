@@ -2,13 +2,9 @@ package com.kin.athena.service.vpn.network.transport.udp
 
 
 import org.xbill.DNS.*;
-import com.kin.athena.service.vpn.network.transport.ipv4.IPv4
-import java.nio.ByteBuffer
+import com.kin.athena.service.vpn.network.transport.ip.IpHeader
 
-fun soarResponse(clientPacketData: ByteBuffer, ipHeader: IPv4): ByteArray {
-    val udpHeader = clientPacketData.toUDPHeader()
-    val udpData = ByteBuffer.wrap(udpHeader.extractUDPData(clientPacketData))
-
+fun soarResponse(udpData: ByteArray): ByteArray {
     val message = Message(udpData)
     message.header.setFlag(Flags.QR.toInt())
     message.header.rcode = Rcode.NOERROR
@@ -16,7 +12,7 @@ fun soarResponse(clientPacketData: ByteBuffer, ipHeader: IPv4): ByteArray {
     return message.toWire()
 }
 
-fun handleDnsResponse(requestPacket: UDPModel, ipHeader: IPv4, responsePayload: ByteArray): ByteArray {
+fun handleDnsResponse(requestPacket: UDPModel, ipHeader: IpHeader, responsePayload: ByteArray): ByteArray {
     return createResponsePacket(ipHeader, requestPacket, responsePayload)
 }
 

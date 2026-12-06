@@ -18,7 +18,6 @@
 package com.kin.athena.service.vpn.network.transport.tcp
 
 import com.kin.athena.core.logging.Logger
-import com.kin.athena.service.vpn.network.transport.ipv4.IPv4
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -269,49 +268,6 @@ data class TCPHeader(
     @Synchronized
     fun getWindowScaleFactor(): UByte? = options.filterIsInstance<TCPOption.WindowScale>().firstOrNull()?.scaleFactor
 
-    @Synchronized
-    fun calculateChecksum(ipHeader: IPv4, payload: ByteArray? = null): Int {
-        this.checksum = 0
-
-        val headerBytes = this.toByteArray()
-
-        val payloadBytes = payload ?: ByteArray(0)
-        val totalLength = headerBytes.size + payloadBytes.size
-
-        val pseudoHeader = ByteBuffer.allocate(12)
-        pseudoHeader.order(ByteOrder.BIG_ENDIAN)
-        pseudoHeader.put(ipHeader.sourceIP.toIpByteArray()) // 4 bytes
-        pseudoHeader.put(ipHeader.destinationIP.toIpByteArray()) // 4 bytes
-        pseudoHeader.put(0.toByte()) // Zero
-        pseudoHeader.put(ipHeader.protocol.toByte()) // Protocol (TCP = 6)
-        pseudoHeader.putShort(totalLength.toShort()) // TCP length
-
-        // Combine pseudo-header, header, and payload
-        val totalSize = pseudoHeader.capacity() + headerBytes.size + payloadBytes.size
-        val fullBuffer = ByteBuffer.allocate(totalSize + (if (totalSize % 2 != 0) 1 else 0)) // Pad to even bytes
-        fullBuffer.order(ByteOrder.BIG_ENDIAN)
-        fullBuffer.put(pseudoHeader.array())
-        fullBuffer.put(headerBytes)
-        fullBuffer.put(payloadBytes)
-        if (totalSize % 2 != 0) {
-            fullBuffer.put(0.toByte()) // Padding byte
-        }
-
-        // Calculate checksum
-        fullBuffer.flip()
-        var sum = 0L
-        while (fullBuffer.hasRemaining()) {
-            sum += (fullBuffer.getShort().toInt() and 0xFFFF).toLong()
-        }
-        sum = (sum and 0xFFFF) + (sum shr 16) // Add carry
-        sum = (sum and 0xFFFF) + (sum shr 16) // Add carry again
-        val checksum = (sum xor 0xFFFF).toInt() and 0xFFFF // One's complement
-
-        // Update checksum field
-        this.checksum = checksum
-        return checksum
-    }
-
     companion object {
         // Rate limiting for malformed packet logging
         private var lastMalformedLogTime = 0L
@@ -477,14 +433,4 @@ data class TCPHeader(
 
         return buffer.array()
     }
-}
-
-@Synchronized
-fun Int.toIpByteArray(): ByteArray {
-    return byteArrayOf(
-        (this shr 24 and 0xFF).toByte(),
-        (this shr 16 and 0xFF).toByte(),
-        (this shr 8 and 0xFF).toByte(),
-        (this and 0xFF).toByte()
-    )
 }

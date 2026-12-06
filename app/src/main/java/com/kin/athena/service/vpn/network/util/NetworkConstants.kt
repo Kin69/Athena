@@ -59,12 +59,16 @@ object NetworkConstants {
     // TEST-NET-1 (RFC 5737), never a real host: excluded from the VPN only so Android does not isolate the tun
     const val ISOLATION_OFF_ROUTE: String = "192.0.2.255"
     const val VPN6_ADDRESS: String = "fd00:1:fd00:1:fd00:1:fd00:1"
+    const val ALL_TRAFFIC6: String = "::"
+    const val UPPER_HALF_TRAFFIC6: String = "8000::"
 
     const val ACTION_START_VPN = "com.kin.athena.START_VPN"
     const val ACTION_STOP_VPN = "com.kin.athena.vpn.controller.ACTION_STOP_VPN"
     // Set on a start by startForegroundService: the service calls startForeground first thing (boot, app update, or a
     // plain start that Android refused in the background)
     const val EXTRA_START_FOREGROUND = "com.kin.athena.vpn.controller.EXTRA_START_FOREGROUND"
+    // On the server's start: IPv6 is filtered and forwarded, otherwise refused
+    const val EXTRA_FORWARD_IPV6 = "com.kin.athena.vpn.controller.EXTRA_FORWARD_IPV6"
     // Who asked for the start, a StartSource tag (user, boot, update, sticky). Logs and the restart limit use it.
     const val EXTRA_START_SOURCE = "com.kin.athena.vpn.controller.EXTRA_START_SOURCE"
 
@@ -81,5 +85,7 @@ object NetworkConstants {
     const val TCP_PROTOCOL: Byte = 6
     const val UDP_PROTOCOL: Byte = 17
     const val ICMP_PROTOCOL: Byte = 1
+    const val ICMPV6_PROTOCOL: Byte = 58
+    const val FRAGMENT_HEADER: Byte = 44
     const val MAX_PACKET_LEN = 8 * 1024
 }

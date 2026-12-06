@@ -31,6 +31,7 @@ import com.kin.athena.service.firewall.model.FireWallModel
 import com.kin.athena.service.firewall.model.FirewallResult
 import com.kin.athena.service.firewall.utils.ConnectivityUtils
 import com.kin.athena.service.vpn.network.transport.dns.DNSModel
+import com.kin.athena.service.vpn.network.util.NetworkConstants
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -130,19 +131,25 @@ class AppRule @Inject constructor(
         // The type follows the default network at once (ConnectionStateManager's network callback). Ethernet and
         // other networks count as WIFI, see NetworkManager.getConnectionType.
         val isBlocked = when (networkConnectionStateManager.getCurrentConnectionType()) {
-            NetworkManager.ConnectionType.WIFI -> { packet.uid in wifiBlockedUids }
+            NetworkManager.ConnectionType.WIFI -> { packet.isBlocked(wifiBlockedUids) }
             NetworkManager.ConnectionType.MOBILE -> {
                 packet.networkType = NetworkManager.ConnectionType.MOBILE
-                packet.uid in cellularBlockedUids
+                packet.isBlocked(cellularBlockedUids)
             }
             // No network, for example between losing Wi-Fi and getting mobile data: fail closed. The next network
             // can be either type, and a connection let through now would be opened on it.
             NetworkManager.ConnectionType.NONE -> {
                 packet.networkType = NetworkManager.ConnectionType.NONE
-                packet.uid in wifiBlockedUids || packet.uid in cellularBlockedUids
+                packet.isBlocked(wifiBlockedUids) || packet.isBlocked(cellularBlockedUids)
             }
         }
 
         return if (isBlocked) FirewallResult.DROP else FirewallResult.ACCEPT
+    }
+
+    // IPv6 fails closed: a connection without a known owner can be one of a blocked app
+    private fun FireWallModel.isBlocked(blockedUids: IntArray): Boolean {
+        if (uid in blockedUids) return true
+        return isIPv6 && uid == Process.INVALID_UID && protocol != NetworkConstants.ICMP_PROTOCOL && blockedUids.isNotEmpty()
     }
 }

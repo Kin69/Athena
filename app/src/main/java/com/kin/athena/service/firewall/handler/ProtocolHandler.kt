@@ -17,26 +17,27 @@
 
 package com.kin.athena.service.firewall.handler
 
+import com.kin.athena.core.utils.extensions.toIp
 import com.kin.athena.service.vpn.network.util.NetworkConstants
 import com.kin.athena.service.firewall.model.FireWallModel
-import com.kin.athena.service.vpn.network.transport.extenions.toIp
 import com.kin.athena.service.vpn.network.transport.icmp.ICMPModel
-import com.kin.athena.service.vpn.network.transport.ipv4.IPv4
+import com.kin.athena.service.vpn.network.transport.ip.IpHeader
 import com.kin.athena.service.vpn.network.transport.tcp.TCPHeader
 import com.kin.athena.service.vpn.network.transport.udp.UDPModel
 
 interface ProtocolHandler {
-    fun handle(protocol: Any?, ipHeader: IPv4?): FireWallModel?
+    fun handle(protocol: Any?, ipHeader: IpHeader?): FireWallModel?
 }
 
 class ICMPHandler : ProtocolHandler {
-    override fun handle(protocol: Any?, ipHeader: IPv4?): FireWallModel? {
+    override fun handle(protocol: Any?, ipHeader: IpHeader?): FireWallModel? {
         return  if (protocol != null && ipHeader != null) {
            if (protocol is ICMPModel) {
                 FireWallModel(
                     sourceIP = ipHeader.sourceIP.toIp(),
                     destinationIP = ipHeader.destinationIP.toIp(),
                     protocol = NetworkConstants.ICMP_PROTOCOL,
+                    destination = ipHeader.destinationIP,
                 )
             } else null
         } else null
@@ -44,7 +45,7 @@ class ICMPHandler : ProtocolHandler {
 }
 
 class TCPHandler : ProtocolHandler {
-    override fun handle(protocol: Any?, ipHeader: IPv4?): FireWallModel? {
+    override fun handle(protocol: Any?, ipHeader: IpHeader?): FireWallModel? {
         return if (protocol != null && ipHeader != null) {
              if (protocol is TCPHeader) {
                 FireWallModel(
@@ -53,6 +54,7 @@ class TCPHandler : ProtocolHandler {
                     destinationPort = protocol.destinationPort,
                     sourcePort = protocol.sourcePort,
                     protocol = NetworkConstants.TCP_PROTOCOL,
+                    destination = ipHeader.destinationIP,
                 )
             } else null
         } else null
@@ -60,7 +62,7 @@ class TCPHandler : ProtocolHandler {
 }
 
 class UDPHandler : ProtocolHandler {
-    override fun handle(protocol: Any?, ipHeader: IPv4?): FireWallModel? {
+    override fun handle(protocol: Any?, ipHeader: IpHeader?): FireWallModel? {
         return if (protocol != null && ipHeader != null) {
             if (protocol is UDPModel) {
                 FireWallModel(
@@ -69,6 +71,7 @@ class UDPHandler : ProtocolHandler {
                     destinationPort = protocol.destinationPort,
                     sourcePort = protocol.sourcePort,
                     protocol = NetworkConstants.UDP_PROTOCOL,
+                    destination = ipHeader.destinationIP,
                 )
             } else null
         } else null

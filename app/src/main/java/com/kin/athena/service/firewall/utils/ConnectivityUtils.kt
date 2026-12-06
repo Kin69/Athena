@@ -35,24 +35,24 @@ import java.net.UnknownHostException
 import java.nio.ByteOrder
 import javax.inject.Inject
 
-fun isLocalIPv4(ip: String): Boolean {
-    try {
-        val octets = ip.split(".").map { it.toInt() }
-
-        if (octets.size != 4 || octets.any { it !in 0..255 }) {
-            return false
-        }
-
+/** The private, link-local and loopback addresses, IPv6's unique local ones among them. */
+fun isLocalIp(address: ByteArray): Boolean {
+    val first = address[0].toInt() and 0xFF
+    val second = address[1].toInt() and 0xFF
+    if (address.size == 16) {
         return when {
-            octets[0] == 10 -> true
-            octets[0] == 172 && octets[1] in 16..31 -> true
-            octets[0] == 192 && octets[1] == 168 -> true
-            octets[0] == 169 && octets[1] == 254 -> true
-            octets[0] == 127 -> true
-            else -> false
+            first and 0xFE == 0xFC -> true
+            first == 0xFE && second and 0xC0 == 0x80 -> true
+            else -> address.last() == 1.toByte() && address.count { it != 0.toByte() } == 1
         }
-    } catch (e: Exception) {
-        return false
+    }
+    return when {
+        first == 10 -> true
+        first == 172 && second in 16..31 -> true
+        first == 192 && second == 168 -> true
+        first == 169 && second == 254 -> true
+        first == 127 -> true
+        else -> false
     }
 }
 

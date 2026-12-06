@@ -15,14 +15,13 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-package com.kin.athena.service.vpn.network.transport.extenions
+package com.kin.athena.service.vpn.network.transport.ip
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.net.InetAddress
-import java.nio.ByteBuffer
-
-fun Int.toIp(): String {
-    val bytes = ByteBuffer.allocate(4).putInt(this).array()
-    return InetAddress.getByAddress(bytes).hostAddress ?: "Empty"
-}
+// Not a data class: the addresses are arrays
+class IpHeader(
+    val version: Int,
+    val headerLength: Int,
+    val protocol: Byte,
+    val sourceIP: ByteArray,
+    val destinationIP: ByteArray
+)

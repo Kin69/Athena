@@ -19,6 +19,7 @@ package com.kin.athena.data.service
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.IpPrefix
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -94,6 +95,11 @@ class ConnectionStateManager @Inject constructor(
     @Volatile
     private var currentConnectionType: NetworkManager.ConnectionType = networkManager.getCurrentConnectionType()
 
+    // The NAT64 prefix of the underlying network, Android 11+. Read on the tunnel thread.
+    @Volatile
+    var nat64Prefix: IpPrefix? = null
+        private set
+
     private var underlyingNetwork: Network? = null
     // The VPN was told underlyingNetwork. Until the first callback event it is told null (follow the default).
     private var underlyingDeclared = false
@@ -167,6 +173,7 @@ class ConnectionStateManager @Inject constructor(
             captiveSince = 0L
             handler.removeCallbacksAndMessages(NETWORK_DNS_TOKEN)
             updateNetworkDns("tunnel start")
+            onLinkChanged()
             // Not the start network yet: until the callback confirms it, the VPN follows the default network
             setUnderlyingNetwork(null, "tunnel start, until the first callback event")
         }
@@ -387,6 +394,7 @@ class ConnectionStateManager @Inject constructor(
         changedAt = maxOf(eventAt, changedAt)
         dnsUnanswered = 0
         updateNetworkDns(event)
+        onLinkChanged()
         val late = if (event.startsWith("recheck")) ", counted from the event ${SystemClock.uptimeMillis() - changedAt} ms ago" else ""
 
         val listener = listener
@@ -481,6 +489,7 @@ class ConnectionStateManager @Inject constructor(
         dnsUnanswered = 0
         Logger.debug { "[Conn] Underlying default network none (lost: $network is gone, $previousType->NONE)" }
         updateNetworkDns("lost")
+        onLinkChanged()
         listener?.onUnderlyingNetworkLost(network)
         setUnderlyingNetwork(null, "no network")
     }
@@ -536,6 +545,18 @@ class ConnectionStateManager @Inject constructor(
         listener?.onNetworkDns(target, server, captive)
     }
 
+    // Network thread only
+    private fun onLinkPropertiesChanged(network: Network) {
+        if (network != underlyingNetwork) return
+        updateNetworkDns("onLinkPropertiesChanged")
+        onLinkChanged()
+    }
+
+    // Network thread only
+    private fun onLinkChanged() {
+        nat64Prefix = underlyingNetwork?.let { networkManager.getNat64Prefix(it) }
+    }
+
     // Network thread only. Asks Android to check the captive [network] again: Android validates it once the user signed in.
     private fun recheckCaptive(network: Network) {
         if (network != networkDnsNetwork || !networkDnsCaptive) return
@@ -583,7 +604,7 @@ class ConnectionStateManager @Inject constructor(
 
         override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
             // Its DNS servers, from DHCP
-            if (networkCallback === this && network == underlyingNetwork) updateNetworkDns("onLinkPropertiesChanged")
+            if (networkCallback === this) onLinkPropertiesChanged(network)
         }
     }
 
@@ -627,7 +648,7 @@ class ConnectionStateManager @Inject constructor(
 
         override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
             // Its DNS servers, from DHCP
-            onHandlerIfCurrent { if (network == underlyingNetwork) updateNetworkDns("onLinkPropertiesChanged") }
+            onHandlerIfCurrent { onLinkPropertiesChanged(network) }
         }
 
         // [eventAt] is null for a re-check, which counts a change from the event that scheduled it
@@ -757,6 +778,15 @@ class NetworkManager @Inject constructor(
     fun getDnsServerV4(network: Network): Inet4Address? {
         return try {
             connectivityManager?.getLinkProperties(network)?.dnsServers?.firstOrNull { it is Inet4Address } as Inet4Address?
+        } catch (e: RuntimeException) {
+            null
+        }
+    }
+
+    fun getNat64Prefix(network: Network): IpPrefix? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        return try {
+            connectivityManager?.getLinkProperties(network)?.nat64Prefix
         } catch (e: RuntimeException) {
             null
         }

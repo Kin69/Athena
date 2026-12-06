@@ -18,6 +18,7 @@
 package com.kin.athena.service.firewall.rule
 
 import com.kin.athena.core.logging.Logger
+import com.kin.athena.core.utils.extensions.normalizeIp
 import com.kin.athena.domain.model.Ip
 import com.kin.athena.domain.usecase.log.LogUseCases
 import com.kin.athena.domain.usecase.networkFilter.NetworkFilterUseCases
@@ -38,7 +39,7 @@ class FilterRule @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
-    private var ips: List<Ip>? = null
+    private var ips: Set<String> = emptySet()
 
     init {
         // One collector for the life of the rule: it follows every change of the IP list by itself
@@ -47,7 +48,7 @@ class FilterRule @Inject constructor(
                 ifFailure = { Logger.error("Cannot observe the IP filter list: ${it.message}") },
                 ifSuccess = {
                     it.collect { ip ->
-                        ips = ip
+                        ips = ip.normalized()
                         Logger.debug { "[Rules] IP filter list loaded: ${ip.size} entries" }
                     }
                 }
@@ -65,7 +66,7 @@ class FilterRule @Inject constructor(
             ifFailure = { Logger.error("Cannot load the IP filter list: ${it.message}") },
             ifSuccess = {
                 val ip = it.first()
-                ips = ip
+                ips = ip.normalized()
                 Logger.debug { "[Rules] IP filter list reloaded: ${ip.size} entries" }
             }
         )
@@ -77,9 +78,10 @@ class FilterRule @Inject constructor(
         logUseCases: LogUseCases,
         result: FirewallResult
     ): FirewallResult {
-        val isBlocked = ips?.firstOrNull { it.ip == packet.destinationIP } == null
+        val isBlocked = packet.destinationIP in ips || packet.nat64IP in ips
 
-        return if (!isBlocked) FirewallResult.DROP else FirewallResult.ACCEPT
-
+        return if (isBlocked) FirewallResult.DROP else FirewallResult.ACCEPT
     }
+
+    private fun List<Ip>.normalized(): Set<String> = mapTo(HashSet()) { it.ip.normalizeIp() ?: it.ip }
 }

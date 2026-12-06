@@ -181,8 +181,9 @@ object RulesModule {
         customDomainRule: CustomDomainRule,
         logUseCases: LogUseCases,
         preferencesUseCases: PreferencesUseCases,
+        connectionStateManager: ConnectionStateManager,
         @ApplicationContext context: Context
     ): RuleHandler {
-        return RuleHandler(listOf(appRule, DNSRule, customDomainRule, filterRule, screenRule, httpRule, logRule), logUseCases, preferencesUseCases, context)
+        return RuleHandler(listOf(appRule, DNSRule, customDomainRule, filterRule, screenRule, httpRule, logRule), logUseCases, preferencesUseCases, connectionStateManager, context)
     }
 }
