@@ -345,6 +345,7 @@ struct nat_table {
     uint8_t *buf; // NAT_BUF_SIZE relay buffer
     struct unat_flow *uhash[NAT_HASH_SIZE];
     struct unat_flow *uall;
+    struct unat_flow *udead; // ended, freed by unat_reap
     int uflows;
     __be16 live6[SESSION_MAX]; // source ports of the IPv6 flows alive at the last clear
     int nlive6;
@@ -458,6 +459,7 @@ void unat_handle_udp(const struct arguments *args, uint8_t *pkt, size_t length, 
 void unat_event(const struct arguments *args, const struct epoll_event *ev);
 int unat_check(const struct arguments *args, int sessions, int maxsessions);
 int unat_clear(const struct arguments *args, int keep_dns);
+void unat_reap(struct nat_table *t);
 int unat_resend(const struct arguments *args);
 void unat_dns_reroute(const struct arguments *args);
 uint8_t *nat_reassemble(const struct arguments *args, const uint8_t *pkt, size_t length, size_t *outlen);

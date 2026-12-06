@@ -1008,6 +1008,7 @@ void nat_done(const struct arguments *args, int epoll_fd) {
     while (t->all != NULL)
         nat_free(t, t->all, epoll_fd);
     unat_clear(args, 0);
+    unat_reap(t);
     nat_reasm_free(t);
     for (int i = 0; i < 2; i++)
         while (t->npool[i] > 0)

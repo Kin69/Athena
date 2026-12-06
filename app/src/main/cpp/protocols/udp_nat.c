@@ -388,12 +388,12 @@ static int unat_dns_resend(const struct arguments *args, struct nat_table *t, st
     return 0;
 }
 
+// Ends a flow. Its memory is freed in the next unat_reap: the events being handled may still name it
 static void unat_free(struct nat_table *t, struct unat_flow *f) {
     unat_dns_forget(t, f);
-    if (f->fd >= 0) {
-        epoll_ctl(t->epoll_fd, EPOLL_CTL_DEL, f->fd, NULL);
-        close(f->fd);
-    }
+    epoll_ctl(t->epoll_fd, EPOLL_CTL_DEL, f->fd, NULL);
+    close(f->fd);
+    f->fd = -1;
     struct unat_flow **pp = &t->uhash[unat_hash(f->version, &f->saddr, f->source, f->dns)];
     while (*pp != NULL && *pp != f)
         pp = &(*pp)->hnext;
@@ -406,7 +406,17 @@ static void unat_free(struct nat_table *t, struct unat_flow *f) {
     if (f->next != NULL)
         f->next->prev = f->prev;
     t->uflows--;
-    ng_free(f, __FILE__, __LINE__);
+    f->next = t->udead;
+    t->udead = f;
+}
+
+// Event thread only, between two rounds of events
+void unat_reap(struct nat_table *t) {
+    while (t->udead != NULL) {
+        struct unat_flow *f = t->udead;
+        t->udead = f->next;
+        ng_free(f, __FILE__, __LINE__);
+    }
 }
 
 int unat_active(const struct arguments *args) {
@@ -768,7 +778,7 @@ void unat_handle_udp6(const struct arguments *args, uint8_t *pkt, size_t length,
 void unat_event(const struct arguments *args, const struct epoll_event *ev) {
     struct nat_table *t = args->ctx->nat;
     struct unat_flow *f = (struct unat_flow *) ev->data.ptr;
-    if (t == NULL)
+    if (t == NULL || f->fd < 0)
         return;
     if (ev->events & EPOLLERR)
         unat_errors(args, f);
@@ -831,6 +841,7 @@ int unat_check(const struct arguments *args, int sessions, int maxsessions) {
     struct nat_table *t = args->ctx->nat;
     if (t == NULL)
         return 0;
+    unat_reap(t);
     time_t now = time(NULL);
     int next = reasm6_check(args);
     struct unat_flow *f = t->uall;
