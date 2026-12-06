@@ -588,6 +588,9 @@ static void unat_forward(const struct arguments *args, const uint8_t *pkt, size_
         f->clamp = (uint8_t) (dns ? __atomic_load_n(&args->ctx->network_dns_clamp, __ATOMIC_ACQUIRE) : 0);
         f->fd = sock;
         f->created = get_ms();
+        if (version == 6 && time(NULL) - t->cleared < UNAT_SWITCH_TIMEOUT)
+            for (int i = 0; i < t->nlive6; i++)
+                f->alive |= (t->live6[i] == source);
         struct epoll_event ev;
         memset(&ev, 0, sizeof(ev));
         ev.events = EPOLLIN | EPOLLERR;
@@ -883,9 +886,13 @@ int unat_clear(const struct arguments *args, int keep_dns) {
     if (t == NULL)
         return 0;
     int n = 0, resent = 0;
+    t->nlive6 = 0;
+    t->cleared = time(NULL);
     struct unat_flow *f = t->uall;
     while (f != NULL) {
         struct unat_flow *next = f->next;
+        if (f->version == 6 && f->alive && t->nlive6 < SESSION_MAX)
+            t->live6[t->nlive6++] = f->source;
         if (keep_dns && f->dns && f->dns_query != NULL && f->dns_sent > 0) {
             f->dns_resends = 0;
             unat_dns_resend(args, t, f, "network lost");

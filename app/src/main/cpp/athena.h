@@ -104,6 +104,7 @@
 #define UNAT_PEERS 16 // remote endpoints per UDP mapping whose replies are let through
 #define UNAT_TIMEOUT 300 // seconds a UDP mapping lives without traffic while few sessions are in use (RFC 4787 REQ-5), shorter as they fill up (unat_check)
 #define UNAT_DNS_TIMEOUT 30 // seconds, a flow to the VPN's DNS address (RFC 4787 REQ-5a)
+#define UNAT_SWITCH_TIMEOUT 60 // seconds after a clear in which the IPv6 flows of before are not refused for lack of a network
 #define CAPTIVE_DNS_TTL 10 // seconds, the longest TTL of an answer from a captive network's DNS server, so its answers do not outlive the sign-in
 #define NEGATIVE_DNS_TTL 30 // seconds, the longest TTL of a negative DNS answer (NXDOMAIN, no records), which stays cached across network changes
 
@@ -287,7 +288,7 @@ struct unat_flow {
     long long dns_resend_at; // get_ms() of the next send of dns_query, 0 = none
     struct unat_peer peers[UNAT_PEERS];
     int npeers;
-    uint8_t alive; // a datagram went out
+    uint8_t alive; // a datagram went out, perhaps before the last clear
     uint64_t sent;
     uint64_t received;
 };
@@ -344,6 +345,9 @@ struct nat_table {
     struct unat_flow *uhash[NAT_HASH_SIZE];
     struct unat_flow *uall;
     int uflows;
+    __be16 live6[SESSION_MAX]; // source ports of the IPv6 flows alive at the last clear
+    int nlive6;
+    time_t cleared; // second of the last clear
     int dns_pending; // UDP flows with a dns_resend_at
     int dns_gen; // the network_dns_gen the DNS flows were moved for
     struct sockaddr_in6 dns6; // the network_dns6 of dns_gen
