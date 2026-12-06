@@ -209,7 +209,9 @@ JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni
 
 JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1set_1ipv6(JNIEnv *env, jobject instance, jlong context, jboolean forward) {
     if (context == 0) return;
-    __atomic_store_n(&((struct context *) context)->ipv6, forward ? 1 : 0, __ATOMIC_RELEASE);
+    struct context *ctx = (struct context *) context;
+    __atomic_store_n(&ctx->ipv6, forward ? 1 : 0, __ATOMIC_RELEASE);
+    wake_event_thread(ctx, "IPv6");
 }
 
 JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1set_1dns_1servers(JNIEnv *env, jobject instance, jlong context, jstring dnsV4) {

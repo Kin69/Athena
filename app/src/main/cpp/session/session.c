@@ -84,6 +84,20 @@ void reset_uid_sessions(const struct arguments *args, const jint *uids, int coun
     pthread_mutex_unlock(&args->ctx->lock);
 }
 
+// Event thread only, after jni_set_ipv6 switched IPv6 off: its TCP connections get an RST, IPv4 keeps running
+static void reset_ipv6_sessions(const struct arguments *args) {
+    if (pthread_mutex_lock(&args->ctx->lock)) {
+        log_android(ANDROID_LOG_ERROR, "Failed to lock mutex for resetting sessions");
+        return;
+    }
+
+    int nat = nat_reset(args, NULL, 0, 0, 6);
+
+    log_android(ANDROID_LOG_INFO, "Reset %d kernel TCP connections over IPv6, switched off", nat);
+
+    pthread_mutex_unlock(&args->ctx->lock);
+}
+
 // Event thread only, requested by jni_reset_sessions_before: the default network changed while the old one is still
 // up. Every TCP connection opened before the change was connect()ed on the old network, which Android stops using
 // (black-holed after the linger), so the apps get an RST and reconnect on the new network. Connections opened since
@@ -145,6 +159,7 @@ void *handle_events(void *a) {
     log_android(ANDROID_LOG_DEBUG, "Event loop started on tun %d, max sessions %d", args->tun, maxsessions);
 
     long long last_check = 0;
+    int had6 = 0;
     while (!args->ctx->stopping) {
         int recheck = 0;
         int timeout = EPOLL_TIMEOUT;
@@ -184,6 +199,11 @@ void *handle_events(void *a) {
             reset_uid_sessions(args, reset_uids, reset_count, reset_requested);
             ng_free(reset_uids, __FILE__, __LINE__);
         }
+
+        int ipv6 = __atomic_load_n(&args->ctx->ipv6, __ATOMIC_ACQUIRE);
+        if (had6 && !ipv6)
+            reset_ipv6_sessions(args);
+        had6 = ipv6;
 
         int isessions = 0;
         struct ng_session *s = args->ctx->ng_session;

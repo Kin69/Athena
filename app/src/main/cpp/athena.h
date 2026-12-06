@@ -84,7 +84,7 @@
 #define TCP_FILTER_DROP (-2)
 #define RESET_UIDS_MAX 4096 // pending uids for reset_uid_sessions
 
-// IPv4 TCP goes through the device kernel, NATed to a listener on the tun address (protocols/tcp_nat.c), and UDP
+// TCP goes through the device kernel, NATed to a listener on the tun address (protocols/tcp_nat.c), and UDP
 // through protected sockets (protocols/udp_nat.c). Athena is not excluded from its own VPN, every upstream socket is
 // protected.
 #define NAT_MARK 0xFD // protocol of the NAT's epoll handles, first byte like ng_session.protocol, not an IP protocol here
@@ -194,7 +194,7 @@ struct ng_session {
 
 struct nat_handle {
     uint8_t protocol; // NAT_MARK
-    uint8_t side; // NAT_APP, NAT_UP or NAT_LISTEN
+    uint8_t side; // NAT_APP, NAT_UP, NAT_LISTEN or NAT_LISTEN6
     struct nat_entry *entry;
 };
 
@@ -298,6 +298,13 @@ struct nat_table {
     __be32 tun_addr; // network notation
     __be32 next_addr; // tun_addr + 1, the source of the rewritten app packets
     struct nat_handle hlisten;
+    int has6; // the IPv6 listener is up, the fields below are set
+    time_t tried6; // second of the last try to set it up
+    int listen6_fd;
+    uint16_t listen6_port; // host notation
+    struct in6_addr tun6;
+    struct in6_addr next6; // tun6 + 1
+    struct nat_handle hlisten6;
     struct nat_entry **by_port; // 65536 slots, by NAT port
     struct nat_entry *hash[NAT_HASH_SIZE];
     struct nat_entry *all;
@@ -311,8 +318,9 @@ struct nat_table {
     int dns_pending; // UDP flows with a dns_resend_at
     int dns_gen; // the network_dns_gen the DNS flows were moved for
     time_t icmp_sent; // second of the last ICMP error for a blocked flow
-    int pool[NAT_POOL]; // protected upstream TCP sockets, not connected yet
-    int npool;
+    int pool[2][NAT_POOL]; // protected upstream TCP sockets, not connected yet, of IPv4 and of IPv6
+    int npool[2];
+    int used6; // an app connected over IPv6: its pool is filled too
     struct nat_reasm reasm[NAT_REASM_MAX];
 };
 
@@ -350,10 +358,6 @@ int check_tun(const struct arguments *args,
               int sessions, int maxsessions);
 
 void check_icmp_socket(const struct arguments *args, const struct epoll_event *ev);
-
-int is_lower_layer(int protocol);
-
-int is_upper_layer(int protocol);
 
 void handle_ip(const struct arguments *args,
                const uint8_t *buffer, size_t length,
@@ -405,6 +409,7 @@ void report_reset_before(const struct arguments *args, long long before, int res
 int protect_socket(const struct arguments *args, int sock);
 
 int nat_init(const struct arguments *args, int epoll_fd);
+void nat_init6(const struct arguments *args, int epoll_fd);
 void nat_done(const struct arguments *args, int epoll_fd);
 int nat_active(const struct arguments *args);
 void nat_handle_tcp(const struct arguments *args, uint8_t *pkt, size_t length, uint8_t *payload, int epoll_fd, int full);

@@ -24,9 +24,9 @@
 // (retransmission, SACK, persist, keepalive, half-close). The listener's packets to next:n come out of the tun and
 // are rewritten back to S:s -> A:a. The engine relays the accepted socket's bytes to an upstream socket that is
 // protected from the VPN. The app's SYN is held until the upstream connect succeeds, so a refused or unreachable
-// server still refuses the app's SYN with an RST.
+// server still refuses the app's SYN with an RST. IPv6 works the same way with a listener of its own (nat_init6).
 
-#include "../athena.h"
+#include "ip6.h"
 
 #include <ifaddrs.h>
 #include <net/if.h>
@@ -41,6 +41,7 @@
 #define NAT_APP 0
 #define NAT_UP 1
 #define NAT_LISTEN 2
+#define NAT_LISTEN6 3
 
 #define NAT_PUMP_MAX 4 // relay reads per direction and wake-up: a bulk transfer does not hold up the other connections
 
@@ -90,15 +91,47 @@ static void nat_rewrite(struct iphdr *ip, struct tcphdr *tcp, __be32 saddr, __be
     }
 }
 
+static void nat_rewrite6(struct ip6_hdr *ip, struct tcphdr *tcp, const struct in6_addr *saddr, __be16 source, const struct in6_addr *daddr, __be16 dest) {
+    csum_replace(&tcp->check, &ip->ip6_src, saddr, 8);
+    ip->ip6_src = *saddr;
+    csum_replace(&tcp->check, &ip->ip6_dst, daddr, 8);
+    ip->ip6_dst = *daddr;
+    csum_replace(&tcp->check, &tcp->source, &source, 1);
+    tcp->source = source;
+    csum_replace(&tcp->check, &tcp->dest, &dest, 1);
+    tcp->dest = dest;
+}
+
+// A packet of the app's connection to the listener, from the entry's NAT port
+static void nat_to_listener(const struct nat_table *t, const struct nat_entry *e, uint8_t *pkt, struct tcphdr *tcp) {
+    if (e->version == 4)
+        nat_rewrite((struct iphdr *) pkt, tcp, t->next_addr, htons(e->port), t->tun_addr, htons(t->listen_port));
+    else
+        nat_rewrite6((struct ip6_hdr *) pkt, tcp, &t->next6, htons(e->port), &t->tun6, htons(t->listen6_port));
+}
+
 // The folded sum of a TCP segment with its pseudo header: 0xFFFF when the checksum is right
-static uint16_t csum_fold_tcp(const struct iphdr *ip, const uint8_t *seg, size_t len) {
-    struct ippseudo pseudo;
-    memset(&pseudo, 0, sizeof(pseudo));
-    pseudo.ippseudo_src.s_addr = ip->saddr;
-    pseudo.ippseudo_dst.s_addr = ip->daddr;
-    pseudo.ippseudo_p = IPPROTO_TCP;
-    pseudo.ippseudo_len = htons((uint16_t) len);
-    uint32_t sum = calc_checksum(0, (uint8_t *) &pseudo, sizeof(pseudo));
+static uint16_t csum_fold_tcp(const uint8_t *pkt, const uint8_t *seg, size_t len) {
+    uint32_t sum;
+    if (pkt[0] >> 4 == 4) {
+        const struct iphdr *ip = (const struct iphdr *) pkt;
+        struct ippseudo pseudo;
+        memset(&pseudo, 0, sizeof(pseudo));
+        pseudo.ippseudo_src.s_addr = ip->saddr;
+        pseudo.ippseudo_dst.s_addr = ip->daddr;
+        pseudo.ippseudo_p = IPPROTO_TCP;
+        pseudo.ippseudo_len = htons((uint16_t) len);
+        sum = calc_checksum(0, (uint8_t *) &pseudo, sizeof(pseudo));
+    } else {
+        const struct ip6_hdr *ip = (const struct ip6_hdr *) pkt;
+        struct ip6_hdr_pseudo pseudo;
+        memset(&pseudo, 0, sizeof(pseudo));
+        pseudo.ip6ph_src = ip->ip6_src;
+        pseudo.ip6ph_dst = ip->ip6_dst;
+        pseudo.ip6ph_len = htonl((uint32_t) len);
+        pseudo.ip6ph_nxt = IPPROTO_TCP;
+        sum = calc_checksum(0, (uint8_t *) &pseudo, sizeof(pseudo));
+    }
     sum += calc_checksum(0, seg, len);
     while (sum >> 16)
         sum = (sum & 0xFFFF) + (sum >> 16);
@@ -111,8 +144,17 @@ static uint32_t nat_hash(__be32 saddr, __be16 source, __be32 daddr, __be16 dest)
     return (h >> 16) % NAT_HASH_SIZE;
 }
 
+static uint32_t nat_hash6(const struct in6_addr *saddr, __be16 source, const struct in6_addr *daddr, __be16 dest) {
+    uint32_t h = ((uint32_t) source << 16) | dest;
+    for (int i = 0; i < 4; i++)
+        h = (h ^ saddr->s6_addr32[i] ^ (daddr->s6_addr32[i] * 31)) * 2654435761u;
+    return (h >> 16) % NAT_HASH_SIZE;
+}
+
 static uint32_t nat_entry_hash(const struct nat_entry *e) {
-    return nat_hash(e->saddr.ip4, e->source, e->daddr.ip4, e->dest);
+    if (e->version == 4)
+        return nat_hash(e->saddr.ip4, e->source, e->daddr.ip4, e->dest);
+    return nat_hash6(&e->saddr.ip6, e->source, &e->daddr.ip6, e->dest);
 }
 
 static const char *nat_addr(int version, const void *addr, char *buf) {
@@ -120,8 +162,9 @@ static const char *nat_addr(int version, const void *addr, char *buf) {
     return buf;
 }
 
-// The IPv4 address of the tun interface: TUNGETIFF names it, else the first point-to-point tun* interface
-static int get_tun_address(int tun, __be32 *addr) {
+// The IPv4 or IPv6 address of the tun interface: TUNGETIFF names it, else the first point-to-point tun* interface. The
+// kernel gives it an fe80:: address too, which is not it.
+static int get_tun_address(int tun, int family, void *addr) {
     struct ifreq ifr;
     memset(&ifr, 0, sizeof(ifr));
     int named = (ioctl(tun, TUNGETIFF, &ifr) == 0);
@@ -135,11 +178,17 @@ static int get_tun_address(int tun, __be32 *addr) {
     }
     int found = 0;
     for (struct ifaddrs *ifa = list; ifa != NULL && !found; ifa = ifa->ifa_next) {
-        if (ifa->ifa_addr == NULL || ifa->ifa_addr->sa_family != AF_INET || ifa->ifa_name == NULL)
+        if (ifa->ifa_addr == NULL || ifa->ifa_addr->sa_family != family || ifa->ifa_name == NULL)
+            continue;
+        const struct in6_addr *ip6 = &((struct sockaddr_in6 *) ifa->ifa_addr)->sin6_addr;
+        if (family == AF_INET6 && IN6_IS_ADDR_LINKLOCAL(ip6))
             continue;
         if (named ? strcmp(ifa->ifa_name, ifr.ifr_name) == 0 :
             (strncmp(ifa->ifa_name, "tun", 3) == 0 && (ifa->ifa_flags & IFF_POINTOPOINT))) {
-            *addr = ((struct sockaddr_in *) ifa->ifa_addr)->sin_addr.s_addr;
+            if (family == AF_INET6)
+                memcpy(addr, ip6, sizeof(struct in6_addr));
+            else
+                memcpy(addr, &((struct sockaddr_in *) ifa->ifa_addr)->sin_addr, sizeof(struct in_addr));
             found = 1;
         }
     }
@@ -147,14 +196,9 @@ static int get_tun_address(int tun, __be32 *addr) {
     return found ? 0 : -1;
 }
 
-int nat_init(const struct arguments *args, int epoll_fd) {
-    __be32 tun_addr;
-    if (get_tun_address(args->tun, &tun_addr)) {
-        log_android(ANDROID_LOG_ERROR, "Kernel TCP: no address of the tun, IPv4 is dropped until there is one");
-        return -1;
-    }
-
-    int fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+// A listener on addr, which gets the port the kernel picked. -1 on failure
+static int nat_listen(struct sockaddr *addr, socklen_t alen) {
+    int fd = socket(addr->sa_family, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
     if (fd < 0) {
         log_android(ANDROID_LOG_ERROR, "Kernel TCP: listener socket error %d: %s", errno, strerror(errno));
         return -1;
@@ -162,18 +206,42 @@ int nat_init(const struct arguments *args, int epoll_fd) {
     // SO_REUSEADDR also keeps the kernel from giving an app's connection the listener's port as its local port
     int on = 1;
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
-    struct sockaddr_in addr;
-    memset(&addr, 0, sizeof(addr));
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = tun_addr;
-    addr.sin_port = 0;
-    socklen_t alen = sizeof(addr);
-    if (bind(fd, (struct sockaddr *) &addr, sizeof(addr)) || listen(fd, NAT_BACKLOG) ||
-        getsockname(fd, (struct sockaddr *) &addr, &alen)) {
+    if (bind(fd, addr, alen) || listen(fd, NAT_BACKLOG) || getsockname(fd, addr, &alen)) {
         log_android(ANDROID_LOG_ERROR, "Kernel TCP: listener error %d: %s", errno, strerror(errno));
         close(fd);
         return -1;
     }
+    return fd;
+}
+
+static int nat_watch_listener(int epoll_fd, int fd, struct nat_handle *h, uint8_t side) {
+    h->protocol = NAT_MARK;
+    h->side = side;
+    struct epoll_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.events = EPOLLIN | EPOLLERR;
+    ev.data.ptr = h;
+    if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, fd, &ev)) {
+        log_android(ANDROID_LOG_ERROR, "Kernel TCP: epoll add listener error %d: %s", errno, strerror(errno));
+        return -1;
+    }
+    return 0;
+}
+
+int nat_init(const struct arguments *args, int epoll_fd) {
+    __be32 tun_addr;
+    if (get_tun_address(args->tun, AF_INET, &tun_addr)) {
+        log_android(ANDROID_LOG_ERROR, "Kernel TCP: no address of the tun, IPv4 is dropped until there is one");
+        return -1;
+    }
+
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = tun_addr;
+    int fd = nat_listen((struct sockaddr *) &addr, sizeof(addr));
+    if (fd < 0)
+        return -1;
 
     struct nat_table *t = ng_calloc(1, sizeof(struct nat_table), "nat table");
     t->by_port = ng_calloc(65536, sizeof(struct nat_entry *), "nat ports");
@@ -184,15 +252,8 @@ int nat_init(const struct arguments *args, int epoll_fd) {
     t->tun_addr = tun_addr;
     t->next_addr = htonl(ntohl(tun_addr) + 1);
     t->next_port = NAT_PORT_MIN;
-    t->hlisten.protocol = NAT_MARK;
-    t->hlisten.side = NAT_LISTEN;
 
-    struct epoll_event ev;
-    memset(&ev, 0, sizeof(ev));
-    ev.events = EPOLLIN | EPOLLERR;
-    ev.data.ptr = &t->hlisten;
-    if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, fd, &ev)) {
-        log_android(ANDROID_LOG_ERROR, "Kernel TCP: epoll add listener error %d: %s", errno, strerror(errno));
+    if (nat_watch_listener(epoll_fd, fd, &t->hlisten, NAT_LISTEN)) {
         close(fd);
         ng_free(t->buf, __FILE__, __LINE__);
         ng_free(t->by_port, __FILE__, __LINE__);
@@ -204,6 +265,39 @@ int nat_init(const struct arguments *args, int epoll_fd) {
     log_android(ANDROID_LOG_WARN, "Kernel TCP: listening on %s:%u, NAT source %s", nat_addr(4, &t->tun_addr, a), t->listen_port, nat_addr(4, &t->next_addr, n));
     args->ctx->nat = t;
     return 0;
+}
+
+// Event thread only, for every IPv6 packet while IPv6 is on: sets up the IPv6 listener, tried at most once a second. The
+// IPv4 one keeps running whatever happens.
+void nat_init6(const struct arguments *args, int epoll_fd) {
+    struct nat_table *t = args->ctx->nat;
+    if (t->has6 || t->tried6 == time(NULL))
+        return;
+    t->tried6 = time(NULL);
+
+    struct sockaddr_in6 addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin6_family = AF_INET6;
+    if (get_tun_address(args->tun, AF_INET6, &addr.sin6_addr)) {
+        log_android(ANDROID_LOG_ERROR, "Kernel TCP: no IPv6 address of the tun, IPv6 TCP is refused until there is one");
+        return;
+    }
+    int fd = nat_listen((struct sockaddr *) &addr, sizeof(addr));
+    if (fd < 0)
+        return;
+    if (nat_watch_listener(epoll_fd, fd, &t->hlisten6, NAT_LISTEN6)) {
+        close(fd);
+        return;
+    }
+
+    t->listen6_fd = fd;
+    t->listen6_port = ntohs(addr.sin6_port);
+    t->tun6 = addr.sin6_addr;
+    t->next6 = addr.sin6_addr;
+    for (int i = 15; i >= 0 && ++t->next6.s6_addr[i] == 0; i--);
+    t->has6 = 1;
+    char a[INET6_ADDRSTRLEN], n[INET6_ADDRSTRLEN];
+    log_android(ANDROID_LOG_WARN, "Kernel TCP: listening on [%s]:%u, NAT source %s", nat_addr(6, &t->tun6, a), t->listen6_port, nat_addr(6, &t->next6, n));
 }
 
 static void nat_unhash(struct nat_table *t, struct nat_entry *e) {
@@ -291,9 +385,14 @@ static void nat_refuse(const struct arguments *args, const uint8_t *pkt, size_t 
         return;
     struct tcp_session rst;
     memset(&rst, 0, sizeof(struct tcp_session));
-    rst.version = 4;
-    rst.saddr.ip4 = ((const struct iphdr *) pkt)->saddr;
-    rst.daddr.ip4 = ((const struct iphdr *) pkt)->daddr;
+    rst.version = pkt[0] >> 4;
+    if (rst.version == 4) {
+        rst.saddr.ip4 = ((const struct iphdr *) pkt)->saddr;
+        rst.daddr.ip4 = ((const struct iphdr *) pkt)->daddr;
+    } else {
+        rst.saddr.ip6 = ((const struct ip6_hdr *) pkt)->ip6_src;
+        rst.daddr.ip6 = ((const struct ip6_hdr *) pkt)->ip6_dst;
+    }
     rst.source = tcp->source;
     rst.dest = tcp->dest;
     if (tcp->ack) {
@@ -335,8 +434,8 @@ static uint16_t nat_alloc_port(struct nat_table *t) {
 }
 
 // A new upstream TCP socket, protected from the VPN, nonblocking, TCP_NODELAY. -1 with errno on failure.
-static int nat_new_socket(const struct arguments *args) {
-    int sock = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+static int nat_new_socket(const struct arguments *args, int six) {
+    int sock = socket(six ? AF_INET6 : AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
     if (sock < 0)
         return -1;
     if (protect_socket(args, sock)) {
@@ -345,26 +444,28 @@ static int nat_new_socket(const struct arguments *args) {
         return -1;
     }
     int on = 1;
+    if (six)
+        setsockopt(sock, IPPROTO_IPV6, IPV6_V6ONLY, &on, sizeof(on));
     setsockopt(sock, SOL_TCP, TCP_NODELAY, &on, sizeof(on));
     return sock;
 }
 
 // Protecting a socket is a JNI call and an IPC to netd: a few protected sockets are kept ready (nat_pool_fill in the
 // periodic check), so a new connection does not wait for it
-static int nat_pool_take(const struct arguments *args) {
+static int nat_pool_take(const struct arguments *args, int six) {
     struct nat_table *t = args->ctx->nat;
-    if (t->npool > 0)
-        return t->pool[--t->npool];
-    return nat_new_socket(args);
+    if (t->npool[six] > 0)
+        return t->pool[six][--t->npool[six]];
+    return nat_new_socket(args, six);
 }
 
-static void nat_pool_fill(const struct arguments *args) {
+static void nat_pool_fill(const struct arguments *args, int six) {
     struct nat_table *t = args->ctx->nat;
-    while (t->npool < NAT_POOL) {
-        int sock = nat_new_socket(args);
+    while (t->npool[six] < NAT_POOL) {
+        int sock = nat_new_socket(args, six);
         if (sock < 0)
             return;
-        t->pool[t->npool++] = sock;
+        t->pool[six][t->npool[six]++] = sock;
     }
 }
 
@@ -376,8 +477,14 @@ static int nat_open_upstream(const struct arguments *args, const struct nat_entr
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = e->daddr.ip4;
     addr.sin_port = e->dest;
+    struct sockaddr_in6 addr6;
+    memset(&addr6, 0, sizeof(addr6));
+    addr6.sin6_family = AF_INET6;
+    addr6.sin6_addr = e->daddr.ip6;
+    addr6.sin6_port = e->dest;
+    int six = (e->version == 6);
     uint32_t own = 0;
-    if (e->daddr.ip4 == htonl(0xC6120001) && ntohs(e->dest) == 53) {
+    if (!six && e->daddr.ip4 == htonl(0xC6120001) && ntohs(e->dest) == 53) {
         own = __atomic_load_n(&args->ctx->network_dns, __ATOMIC_ACQUIRE);
         struct in_addr dns;
         if (own != 0)
@@ -386,7 +493,7 @@ static int nat_open_upstream(const struct arguments *args, const struct nat_entr
             addr.sin_addr = dns;
     }
 
-    int sock = nat_pool_take(args);
+    int sock = nat_pool_take(args, six);
     if (sock < 0)
         return -1;
     if (own != 0) {
@@ -396,7 +503,8 @@ static int nat_open_upstream(const struct arguments *args, const struct nat_entr
                         (unsigned long long) net, errno, strerror(errno));
     }
     int err;
-    if (connect(sock, (struct sockaddr *) &addr, sizeof(addr)) < 0 && errno != EINPROGRESS) {
+    if (connect(sock, six ? (struct sockaddr *) &addr6 : (struct sockaddr *) &addr, six ? sizeof(addr6) : sizeof(addr)) < 0 &&
+        errno != EINPROGRESS) {
         err = errno;
         close(sock);
         errno = err;
@@ -438,7 +546,7 @@ static void nat_from_app(const struct arguments *args, struct nat_table *t, stru
         if (full)
             return;
         // A SYN is checked before it opens anything (RFC 1122 4.2.2.7); later segments are checked by the kernel
-        if (csum_fold_tcp((struct iphdr *) pkt, payload, l4) != 0xFFFF)
+        if (csum_fold_tcp(pkt, payload, l4) != 0xFFFF)
             return;
 
         // The rules decide once per connection, on its SYN, with the same callback as the userspace engine. A
@@ -456,9 +564,14 @@ static void nat_from_app(const struct arguments *args, struct nat_table *t, stru
         }
 
         e = ng_calloc(1, sizeof(struct nat_entry), "nat entry");
-        e->version = 4;
-        e->saddr.ip4 = ((struct iphdr *) pkt)->saddr;
-        e->daddr.ip4 = ((struct iphdr *) pkt)->daddr;
+        e->version = pkt[0] >> 4;
+        if (e->version == 4) {
+            e->saddr.ip4 = ((struct iphdr *) pkt)->saddr;
+            e->daddr.ip4 = ((struct iphdr *) pkt)->daddr;
+        } else {
+            e->saddr.ip6 = ((struct ip6_hdr *) pkt)->ip6_src;
+            e->daddr.ip6 = ((struct ip6_hdr *) pkt)->ip6_dst;
+        }
         e->source = tcp->source;
         e->dest = tcp->dest;
         e->port = port;
@@ -502,6 +615,8 @@ static void nat_from_app(const struct arguments *args, struct nat_table *t, stru
         t->all = e;
         t->entries++;
         t->active++;
+        if (e->version == 6)
+            t->used6 = 1;
 
         if (nat_set_events(t, e, NAT_UP, EPOLLOUT | EPOLLERR, epoll_fd)) {
             nat_free(t, e, epoll_fd);
@@ -522,7 +637,7 @@ static void nat_from_app(const struct arguments *args, struct nat_table *t, stru
         e->rst = 1;
     if (tcp->fin)
         e->fin_app = 1;
-    nat_rewrite((struct iphdr *) pkt, tcp, t->next_addr, htons(e->port), t->tun_addr, htons(t->listen_port));
+    nat_to_listener(t, e, pkt, tcp);
     nat_write_tun(args, pkt, length);
 }
 
@@ -563,6 +678,48 @@ void nat_handle_tcp(const struct arguments *args, uint8_t *pkt, size_t length, u
     nat_from_app(args, t, e, pkt, length, payload, epoll_fd, full);
 }
 
+// Event thread only: an IPv6 TCP packet read from the tun, refused while IPv6 is off or has no listener
+void nat_handle_tcp6(const struct arguments *args, uint8_t *pkt, size_t length, uint8_t *l4, int epoll_fd, int full) {
+    struct nat_table *t = args->ctx->nat;
+    struct ip6_hdr *ip = (struct ip6_hdr *) pkt;
+    struct in6_addr src = ip->ip6_src, dst = ip->ip6_dst;
+    struct tcphdr *tcp = (struct tcphdr *) l4;
+    size_t len = length - (l4 - pkt);
+    if (len < sizeof(struct tcphdr) || tcp->doff < 5 || (size_t) tcp->doff * 4 > len)
+        return;
+
+    // From the listener to an app: back to the app's own connection
+    if (t != NULL && t->has6 && ntohs(tcp->source) == t->listen6_port && IN6_ARE_ADDR_EQUAL(&src, &t->tun6) &&
+        IN6_ARE_ADDR_EQUAL(&dst, &t->next6)) {
+        struct nat_entry *e = t->by_port[ntohs(tcp->dest)];
+        if (e == NULL || e->version != 6) {
+            log_android(ANDROID_LOG_DEBUG, "Kernel TCP: no IPv6 mapping for port %u, dropped", ntohs(tcp->dest));
+            return;
+        }
+        if (tcp->rst)
+            e->rst = 1;
+        if (tcp->fin)
+            e->fin_kernel = 1;
+        e->time = time(NULL);
+        nat_rewrite6(ip, tcp, &e->daddr.ip6, e->dest, &e->saddr.ip6, e->source);
+        nat_write_tun(args, pkt, length);
+        return;
+    }
+
+    if (t == NULL || !t->has6 || !__atomic_load_n(&args->ctx->ipv6, __ATOMIC_ACQUIRE)) {
+        if (csum_fold_tcp(pkt, l4, len) == 0xFFFF)
+            nat_refuse(args, pkt, length, l4);
+        return;
+    }
+
+    struct nat_entry *e = t->hash[nat_hash6(&src, tcp->source, &dst, tcp->dest)];
+    while (e != NULL && !(e->version == 6 && e->source == tcp->source && e->dest == tcp->dest &&
+                          IN6_ARE_ADDR_EQUAL(&e->saddr.ip6, &src) && IN6_ARE_ADDR_EQUAL(&e->daddr.ip6, &dst)))
+        e = e->hnext;
+
+    nat_from_app(args, t, e, pkt, length, l4, epoll_fd, full);
+}
+
 // The upstream connect of a held SYN finished
 static void nat_connected(const struct arguments *args, struct nat_table *t, struct nat_entry *e, uint32_t events, int epoll_fd) {
     int serr = 0;
@@ -587,7 +744,7 @@ static void nat_connected(const struct arguments *args, struct nat_table *t, str
         nat_finish(t, e, 1, epoll_fd, "epoll");
         return;
     }
-    nat_rewrite((struct iphdr *) e->syn, (struct tcphdr *) (e->syn + e->synl4), t->next_addr, htons(e->port), t->tun_addr, htons(t->listen_port));
+    nat_to_listener(t, e, e->syn, (struct tcphdr *) (e->syn + e->synl4));
     nat_write_tun(args, e->syn, e->synlen);
     ng_free(e->syn, __FILE__, __LINE__);
     e->syn = NULL;
@@ -680,11 +837,14 @@ static void nat_pump(const struct arguments *args, struct nat_table *t, struct n
     }
 }
 
-static void nat_accept(const struct arguments *args, struct nat_table *t, int epoll_fd) {
+static void nat_accept(const struct arguments *args, struct nat_table *t, int version, int epoll_fd) {
     for (;;) {
-        struct sockaddr_in peer;
+        union {
+            struct sockaddr_in ip4;
+            struct sockaddr_in6 ip6;
+        } peer;
         socklen_t plen = sizeof(peer);
-        int fd = accept4(t->listen_fd, (struct sockaddr *) &peer, &plen, SOCK_NONBLOCK | SOCK_CLOEXEC);
+        int fd = accept4(version == 4 ? t->listen_fd : t->listen6_fd, (struct sockaddr *) &peer, &plen, SOCK_NONBLOCK | SOCK_CLOEXEC);
         if (fd < 0) {
             if (errno == EINTR || errno == ECONNABORTED)
                 continue;
@@ -692,9 +852,10 @@ static void nat_accept(const struct arguments *args, struct nat_table *t, int ep
                 log_android(ANDROID_LOG_ERROR, "Kernel TCP: accept error %d: %s", errno, strerror(errno));
             return;
         }
-        uint16_t port = ntohs(peer.sin_port);
+        uint16_t port = ntohs(version == 4 ? peer.ip4.sin_port : peer.ip6.sin6_port);
+        int next = (version == 4 ? peer.ip4.sin_addr.s_addr == t->next_addr : IN6_ARE_ADDR_EQUAL(&peer.ip6.sin6_addr, &t->next6));
         struct nat_entry *e = t->by_port[port];
-        if (e == NULL || e->version != 4 || peer.sin_addr.s_addr != t->next_addr || e->state != NAT_FORWARDED) {
+        if (e == NULL || e->version != version || !next || e->state != NAT_FORWARDED) {
             // Reset or timed out meanwhile: the app gets an RST
             log_android(ANDROID_LOG_DEBUG, "Kernel TCP: accepted port %u without a waiting mapping (%s), reset",
                         port, e == NULL ? "none" : nat_state_name(e->state));
@@ -718,8 +879,8 @@ void nat_event(const struct arguments *args, const struct epoll_event *ev, int e
     struct nat_handle *h = (struct nat_handle *) ev->data.ptr;
     if (t == NULL)
         return;
-    if (h->side == NAT_LISTEN) {
-        nat_accept(args, t, epoll_fd);
+    if (h->side == NAT_LISTEN || h->side == NAT_LISTEN6) {
+        nat_accept(args, t, h->side == NAT_LISTEN ? 4 : 6, epoll_fd);
         return;
     }
 
@@ -764,7 +925,9 @@ int nat_check(const struct arguments *args, int epoll_fd) {
     struct nat_table *t = args->ctx->nat;
     if (t == NULL)
         return 0;
-    nat_pool_fill(args);
+    nat_pool_fill(args, 0);
+    if (t->used6)
+        nat_pool_fill(args, 1);
     time_t now = time(NULL);
     int next = 0;
     struct nat_entry *e = t->all;
@@ -798,7 +961,7 @@ int nat_check(const struct arguments *args, int epoll_fd) {
 }
 
 // Event thread only, under ctx->lock: resets the NAT'ed connections of uids (count > 0), or those created before
-// before (> 0), or all (all). The apps get an RST from the kernel through the tun, the servers one from close().
+// before (> 0), or all (all), or all over IPv6 (all 6). The apps get an RST from the kernel through the tun, the servers one from close().
 // A clear drops held SYNs silently, as a clear frees userspace sessions in LISTEN. Returns the number reset.
 int nat_reset(const struct arguments *args, const jint *uids, int count, long long before, int all) {
     struct nat_table *t = args->ctx->nat;
@@ -810,14 +973,14 @@ int nat_reset(const struct arguments *args, const jint *uids, int count, long lo
     while (e != NULL) {
         struct nat_entry *n = e->next;
         if (e->state != NAT_CLOSED) {
-            int match = all;
+            int match = (all == 6 ? e->version == 6 : all);
             for (int i = 0; i < count && !match; i++)
                 match = (uids[i] == e->uid);
             if (!match && before > 0)
                 match = (e->created < before);
             if (match) {
                 if (e->state == NAT_PENDING) {
-                    if (!all)
+                    if (all != 1)
                         nat_refuse(args, e->syn, e->synlen, e->syn + e->synl4);
                     nat_free(t, e, epoll_fd);
                 } else
@@ -839,8 +1002,13 @@ void nat_done(const struct arguments *args, int epoll_fd) {
         nat_free(t, t->all, epoll_fd);
     unat_clear(args, 0);
     nat_reasm_free(t);
-    while (t->npool > 0)
-        close(t->pool[--t->npool]);
+    for (int i = 0; i < 2; i++)
+        while (t->npool[i] > 0)
+            close(t->pool[i][--t->npool[i]]);
+    if (t->has6) {
+        epoll_ctl(epoll_fd, EPOLL_CTL_DEL, t->listen6_fd, NULL);
+        close(t->listen6_fd);
+    }
     epoll_ctl(epoll_fd, EPOLL_CTL_DEL, t->listen_fd, NULL);
     close(t->listen_fd);
     ng_free(t->buf, __FILE__, __LINE__);
