@@ -333,92 +333,53 @@ void ng_delete_alloc(void *ptr, const char *file, int line) {
 #endif
 }
 
-// Returns TCP_FILTER_DROP if the packet is dropped, otherwise the uid that owns the connection (-1 if unknown)
-jint filter_tcp_packet(const struct arguments *args, const uint8_t *data, size_t length, const char *direction) {
-    if (args == NULL || args->env == NULL || args->instance == NULL || data == NULL) {
-        return -1; // Allow packet if arguments are invalid, owner unknown
-    }
-    
+// Asks one of TunnelManager's filter callbacks. One that cannot be called or throws gives drop: without a verdict nothing
+// leaves the device
+static jint call_filter(const struct arguments *args, const char *method, const char *sig, const uint8_t *data, size_t length, const char *direction, jint drop) {
+    if (args == NULL || args->env == NULL || args->instance == NULL || data == NULL)
+        return drop;
+
     JNIEnv *env = args->env;
-    
     jclass cls = (*env)->GetObjectClass(env, args->instance);
-    if (cls == NULL) return -1;
-    
-    jmethodID methodID = (*env)->GetMethodID(env, cls, "onTcpPacketReceived", "([BILjava/lang/String;)I");
-    if (methodID == NULL) {
-        (*env)->DeleteLocalRef(env, cls);
-        return -1;
+    jmethodID methodID = (cls == NULL ? NULL : (*env)->GetMethodID(env, cls, method, sig));
+    jbyteArray dataArray = (methodID == NULL ? NULL : (*env)->NewByteArray(env, (jsize) length));
+    jstring directionStr = (dataArray == NULL ? NULL : (*env)->NewStringUTF(env, direction));
+
+    int failed = (directionStr == NULL);
+    jint result = drop;
+    if (!failed) {
+        (*env)->SetByteArrayRegion(env, dataArray, 0, (jsize) length, (const jbyte *) data);
+        if (sig[strlen(sig) - 1] == 'Z')
+            result = (*env)->CallBooleanMethod(env, args->instance, methodID, dataArray, (jint) length, directionStr);
+        else
+            result = (*env)->CallIntMethod(env, args->instance, methodID, dataArray, (jint) length, directionStr);
     }
-    
-    jbyteArray dataArray = (*env)->NewByteArray(env, (jsize)length);
-    if (dataArray == NULL) {
-        (*env)->DeleteLocalRef(env, cls);
-        return -1;
-    }
-    
-    (*env)->SetByteArrayRegion(env, dataArray, 0, (jsize)length, (const jbyte*)data);
-    
-    jstring directionStr = (*env)->NewStringUTF(env, direction);
-    if (directionStr == NULL) {
-        (*env)->DeleteLocalRef(env, dataArray);
-        (*env)->DeleteLocalRef(env, cls);
-        return -1;
-    }
-    
-    jint result = (*env)->CallIntMethod(env, args->instance, methodID, dataArray, (jint)length, directionStr);
-    // An escaped Throwable leaves the result undefined (0 would read as "allowed, uid 0"), and a pending exception
-    // makes the next JNI calls illegal: drop the packet
+    // A pending exception leaves the result undefined and makes the next JNI calls illegal
     if ((*env)->ExceptionCheck(env)) {
         (*env)->ExceptionClear(env);
-        log_android(ANDROID_LOG_ERROR, "TCP filter threw, dropping the packet");
-        result = TCP_FILTER_DROP;
+        failed = 1;
     }
-    
-    (*env)->DeleteLocalRef(env, dataArray);
-    (*env)->DeleteLocalRef(env, directionStr);
-    (*env)->DeleteLocalRef(env, cls);
-    
+    if (failed) {
+        log_android(ANDROID_LOG_ERROR, "%s failed, dropping the packet", method);
+        result = drop;
+    }
+
+    if (directionStr != NULL)
+        (*env)->DeleteLocalRef(env, directionStr);
+    if (dataArray != NULL)
+        (*env)->DeleteLocalRef(env, dataArray);
+    if (cls != NULL)
+        (*env)->DeleteLocalRef(env, cls);
     return result;
 }
 
+// Returns TCP_FILTER_DROP if the packet is dropped, otherwise the uid that owns the connection (-1 if unknown)
+jint filter_tcp_packet(const struct arguments *args, const uint8_t *data, size_t length, const char *direction) {
+    return call_filter(args, "onTcpPacketReceived", "([BILjava/lang/String;)I", data, length, direction, TCP_FILTER_DROP);
+}
+
 jboolean filter_udp_packet(const struct arguments *args, const uint8_t *data, size_t length, const char *direction) {
-    if (args == NULL || args->env == NULL || args->instance == NULL || data == NULL) {
-        return JNI_TRUE; // Allow packet if arguments are invalid
-    }
-    
-    JNIEnv *env = args->env;
-    
-    jclass cls = (*env)->GetObjectClass(env, args->instance);
-    if (cls == NULL) return JNI_TRUE;
-    
-    jmethodID methodID = (*env)->GetMethodID(env, cls, "onUdpPacketReceived", "([BILjava/lang/String;)Z");
-    if (methodID == NULL) {
-        (*env)->DeleteLocalRef(env, cls);
-        return JNI_TRUE;
-    }
-    
-    jbyteArray dataArray = (*env)->NewByteArray(env, (jsize)length);
-    if (dataArray == NULL) {
-        (*env)->DeleteLocalRef(env, cls);
-        return JNI_TRUE;
-    }
-    
-    (*env)->SetByteArrayRegion(env, dataArray, 0, (jsize)length, (const jbyte*)data);
-    
-    jstring directionStr = (*env)->NewStringUTF(env, direction);
-    if (directionStr == NULL) {
-        (*env)->DeleteLocalRef(env, dataArray);
-        (*env)->DeleteLocalRef(env, cls);
-        return JNI_TRUE;
-    }
-    
-    jboolean result = (*env)->CallBooleanMethod(env, args->instance, methodID, dataArray, (jint)length, directionStr);
-    
-    (*env)->DeleteLocalRef(env, dataArray);
-    (*env)->DeleteLocalRef(env, directionStr);
-    (*env)->DeleteLocalRef(env, cls);
-    
-    return result;
+    return (jboolean) call_filter(args, "onUdpPacketReceived", "([BILjava/lang/String;)Z", data, length, direction, JNI_FALSE);
 }
 
 // Tells TunnelManager.onUpstreamDns that a forwarded DNS query sent at sent (get_ms) got no answer and nothing was
@@ -492,41 +453,5 @@ int protect_socket(const struct arguments *args, int sock) {
 }
 
 jboolean filter_icmp_packet(const struct arguments *args, const uint8_t *data, size_t length, const char *direction) {
-    if (args == NULL || args->env == NULL || args->instance == NULL || data == NULL) {
-        return JNI_TRUE; // Allow packet if arguments are invalid
-    }
-    
-    JNIEnv *env = args->env;
-    
-    jclass cls = (*env)->GetObjectClass(env, args->instance);
-    if (cls == NULL) return JNI_TRUE;
-    
-    jmethodID methodID = (*env)->GetMethodID(env, cls, "onIcmpPacketReceived", "([BILjava/lang/String;)Z");
-    if (methodID == NULL) {
-        (*env)->DeleteLocalRef(env, cls);
-        return JNI_TRUE;
-    }
-    
-    jbyteArray dataArray = (*env)->NewByteArray(env, (jsize)length);
-    if (dataArray == NULL) {
-        (*env)->DeleteLocalRef(env, cls);
-        return JNI_TRUE;
-    }
-    
-    (*env)->SetByteArrayRegion(env, dataArray, 0, (jsize)length, (const jbyte*)data);
-    
-    jstring directionStr = (*env)->NewStringUTF(env, direction);
-    if (directionStr == NULL) {
-        (*env)->DeleteLocalRef(env, dataArray);
-        (*env)->DeleteLocalRef(env, cls);
-        return JNI_TRUE;
-    }
-    
-    jboolean result = (*env)->CallBooleanMethod(env, args->instance, methodID, dataArray, (jint)length, directionStr);
-    
-    (*env)->DeleteLocalRef(env, dataArray);
-    (*env)->DeleteLocalRef(env, directionStr);
-    (*env)->DeleteLocalRef(env, cls);
-    
-    return result;
+    return (jboolean) call_filter(args, "onIcmpPacketReceived", "([BILjava/lang/String;)Z", data, length, direction, JNI_FALSE);
 }
