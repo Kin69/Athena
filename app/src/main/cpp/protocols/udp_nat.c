@@ -971,7 +971,7 @@ void unat_dns_reroute(const struct arguments *args) {
         struct unat_flow *next = f->next;
         if (f->dns)
             f->clamp = clamp;
-        if (f->dns && (f->net != net || f->family != to.sa.sa_family)) {
+        if (f->dns && (f->net != net || unat_peer(f, &to) < 0)) {
             int sock = (f->dns_query != NULL && f->dns_sent > 0 ? unat_socket(args, to.sa.sa_family, net) : -1);
             struct epoll_event ev;
             memset(&ev, 0, sizeof(ev));

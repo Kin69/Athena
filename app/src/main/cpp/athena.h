@@ -123,7 +123,7 @@ struct context {
     long long reset_before; // atomic: the event thread resets the TCP sessions created before this get_ms(), 0 = none
     long long reset_before_requested; // get_ms() of the pending request, for the log
     long long clear_requested; // get_ms() of the pending clear, for the log
-    pthread_mutex_t reset_lock; // guards reset_uids, reset_count and reset_requested
+    pthread_mutex_t reset_lock; // guards reset_uids, reset_count, reset_requested and network_dns6
     jint *reset_uids; // pending: the event thread resets the TCP sessions of these uids, NULL = none
     int reset_count;
     long long reset_requested; // get_ms() of the first pending reset request, for the log

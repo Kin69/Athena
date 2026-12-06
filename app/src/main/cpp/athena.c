@@ -230,6 +230,18 @@ JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni
     }
 }
 
+static void set_network_dns6(struct context *ctx, const struct sockaddr_in6 *dns) {
+    if (pthread_mutex_lock(&ctx->reset_lock)) {
+        log_android(ANDROID_LOG_ERROR, "Failed to lock the IPv6 DNS server");
+        return;
+    }
+    if (dns != NULL)
+        ctx->network_dns6 = *dns;
+    else
+        memset(&ctx->network_dns6, 0, sizeof(ctx->network_dns6));
+    pthread_mutex_unlock(&ctx->reset_lock);
+}
+
 // The underlying network's own DNS server (dns, host notation) answers the VPN's DNS address instead of dns_server_v4, on
 // sockets bound to the network (net, Network.getNetworkHandle): with Automatic DNS, or while the network is a captive
 // portal. clamp: a captive portal, whose answers must not outlive the sign-in (CAPTIVE_DNS_TTL). dns 0 = dns_server_v4
@@ -238,6 +250,7 @@ JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni
 JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1set_1network_1dns(JNIEnv *env, jobject instance, jlong context, jint dns, jlong net, jboolean clamp) {
     if (context == 0) return;
     struct context *ctx = (struct context *) context;
+    set_network_dns6(ctx, NULL);
     __atomic_store_n(&ctx->network_dns_clamp, (dns != 0 && clamp) ? 1 : 0, __ATOMIC_RELEASE);
     if (dns != 0) {
         __atomic_store_n(&ctx->network_dns_net, (uint64_t) net, __ATOMIC_RELEASE);
@@ -252,6 +265,40 @@ JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni
         __atomic_store_n(&ctx->network_dns_net, 0, __ATOMIC_RELEASE);
         log_android(ANDROID_LOG_INFO, "DNS of the fixed server: %s", ctx->dns_server_v4);
     }
+    __atomic_add_fetch(&ctx->network_dns_gen, 1, __ATOMIC_ACQ_REL);
+    wake_event_thread(ctx, "Network DNS");
+}
+
+// The same for a network that has only IPv6 DNS servers (dns, 16 bytes), until the next jni_set_network_dns. NULL = none
+// anymore.
+JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1set_1network_1dns6(JNIEnv *env, jobject instance, jlong context, jbyteArray dns, jint scope, jlong net, jboolean clamp) {
+    if (context == 0) return;
+    struct context *ctx = (struct context *) context;
+    struct sockaddr_in6 addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin6_family = AF_INET6;
+    addr.sin6_port = htons(53);
+    addr.sin6_scope_id = (uint32_t) scope;
+    if (dns != NULL && (*env)->GetArrayLength(env, dns) == 16) {
+        jbyte *bytes = (*env)->GetByteArrayElements(env, dns, NULL);
+        if (bytes == NULL) return;
+        memcpy(&addr.sin6_addr, bytes, 16);
+        (*env)->ReleaseByteArrayElements(env, dns, bytes, JNI_ABORT);
+    }
+    if (IN6_IS_ADDR_UNSPECIFIED(&addr.sin6_addr)) {
+        set_network_dns6(ctx, NULL);
+        __atomic_add_fetch(&ctx->network_dns_gen, 1, __ATOMIC_ACQ_REL);
+        wake_event_thread(ctx, "Network DNS");
+        return;
+    }
+
+    set_network_dns6(ctx, &addr);
+    __atomic_store_n(&ctx->network_dns_clamp, clamp ? 1 : 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&ctx->network_dns_net, (uint64_t) net, __ATOMIC_RELEASE);
+    __atomic_store_n(&ctx->network_dns, 0, __ATOMIC_RELEASE);
+    char text[INET6_ADDRSTRLEN];
+    inet_ntop(AF_INET6, &addr.sin6_addr, text, sizeof(text));
+    log_android(ANDROID_LOG_INFO, "DNS of the network: %s%%%d on network %lld%s, instead of %s", text, scope, (long long) net, clamp ? " (captive portal)" : "", ctx->dns_server_v4);
     __atomic_add_fetch(&ctx->network_dns_gen, 1, __ATOMIC_ACQ_REL);
     wake_event_thread(ctx, "Network DNS");
 }

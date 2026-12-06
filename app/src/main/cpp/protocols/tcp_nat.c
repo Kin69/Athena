@@ -487,12 +487,16 @@ static int nat_open_upstream(const struct arguments *args, const struct nat_entr
     addr6.sin6_addr = e->daddr.ip6;
     addr6.sin6_port = e->dest;
     int six = (e->version == 6);
-    uint32_t own = 0;
+    int own = 0;
     if (!six && e->daddr.ip4 == htonl(0xC6120001) && ntohs(e->dest) == 53) {
-        own = __atomic_load_n(&args->ctx->network_dns, __ATOMIC_ACQUIRE);
+        uint32_t dns4 = __atomic_load_n(&args->ctx->network_dns, __ATOMIC_ACQUIRE);
         struct in_addr dns;
-        if (own != 0)
-            addr.sin_addr.s_addr = own;
+        six = (dns4 == 0 && args->ctx->nat->dns6.sin6_family == AF_INET6);
+        own = (dns4 != 0 || six);
+        if (six)
+            addr6 = args->ctx->nat->dns6;
+        else if (own)
+            addr.sin_addr.s_addr = dns4;
         else if (inet_pton(AF_INET, args->ctx->dns_server_v4, &dns) == 1)
             addr.sin_addr = dns;
     }
@@ -500,7 +504,7 @@ static int nat_open_upstream(const struct arguments *args, const struct nat_entr
     int sock = nat_pool_take(args, six);
     if (sock < 0)
         return -1;
-    if (own != 0) {
+    if (own) {
         uint64_t net = __atomic_load_n(&args->ctx->network_dns_net, __ATOMIC_ACQUIRE);
         if (net != 0 && android_setsocknetwork((net_handle_t) net, sock))
             log_android(ANDROID_LOG_WARN, "Kernel TCP: binding the DNS socket to network %llu error %d: %s",
