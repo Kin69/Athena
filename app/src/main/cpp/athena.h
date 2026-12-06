@@ -245,22 +245,33 @@ struct nat_entry {
     uint64_t bytes[2]; // relayed to fd[i]
 };
 
+union unat_addr {
+    __be32 ip4; // network notation
+    struct in6_addr ip6;
+};
+
+union unat_sock {
+    struct sockaddr sa;
+    struct sockaddr_in in4;
+    struct sockaddr_in6 in6;
+};
+
 struct unat_peer {
-    __be32 addr; // where the datagrams go, network notation
-    __be16 port;
-    __be32 dst; // what the app addressed (the VPN DNS address for a redirected query)
+    union unat_sock to; // where the datagrams go
+    union unat_addr dst; // what the app addressed (the VPN DNS address for a redirected query)
     time_t time;
 };
 
 struct unat_flow {
     uint8_t protocol; // UNAT_MARK
+    uint8_t version; // 4 or 6, of the app's datagrams
     uint8_t dns; // the app's datagrams to the VPN's DNS address, forwarded to the DNS server
     uint64_t net; // DNS flows: the net_handle_t the socket is bound to (network_dns_net when it was made), 0 = none
     uint8_t clamp; // DNS flows: answers get their TTLs lowered to CAPTIVE_DNS_TTL (network_dns_clamp)
     struct unat_flow *hnext;
     struct unat_flow *next;
     struct unat_flow *prev;
-    __be32 saddr; // the app's address and port, network notation
+    union unat_addr saddr; // the app's address and port, network notation
     __be16 source;
     int fd;
     long long created; // get_ms()

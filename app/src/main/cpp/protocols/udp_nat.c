@@ -130,27 +130,51 @@ static void write_icmp4_error(const struct arguments *args, __be32 from, __be32 
     write_ip4(args, from, app, IPPROTO_ICMP, l4, sizeof(l4));
 }
 
-static uint32_t unat_hash(__be32 saddr, __be16 source, uint8_t dns) {
-    uint32_t h = (saddr ^ ((uint32_t) source << 16) ^ dns) * 2654435761u;
+static uint32_t unat_hash(uint8_t version, const union unat_addr *saddr, __be16 source, uint8_t dns) {
+    uint32_t a = saddr->ip4;
+    if (version == 6)
+        a ^= saddr->ip6.s6_addr32[1] ^ saddr->ip6.s6_addr32[2] ^ saddr->ip6.s6_addr32[3];
+    uint32_t h = (a ^ ((uint32_t) source << 16) ^ dns) * 2654435761u;
     return (h >> 16) % NAT_HASH_SIZE;
+}
+
+static int unat_same_addr(uint8_t version, const union unat_addr *a, const union unat_addr *b) {
+    return (version == 4 ? a->ip4 == b->ip4 : memcmp(&a->ip6, &b->ip6, 16) == 0);
+}
+
+static int unat_same_sock(const union unat_sock *a, const union unat_sock *b) {
+    if (a->sa.sa_family != b->sa.sa_family)
+        return 0;
+    if (a->sa.sa_family == AF_INET)
+        return a->in4.sin_addr.s_addr == b->in4.sin_addr.s_addr && a->in4.sin_port == b->in4.sin_port;
+    return a->in6.sin6_port == b->in6.sin6_port && memcmp(&a->in6.sin6_addr, &b->in6.sin6_addr, 16) == 0;
+}
+
+static socklen_t unat_socklen(const union unat_sock *a) {
+    return (a->sa.sa_family == AF_INET ? sizeof(a->in4) : sizeof(a->in6));
+}
+
+// The port is at the same place in both families
+static __be16 unat_port(const union unat_sock *a) {
+    return a->in4.sin_port;
 }
 
 // The upstream address of the VPN's DNS address: the underlying network's own DNS server (jni_set_network_dns), else the
 // fixed DNS server
-static void unat_dns_server(const struct arguments *args, struct sockaddr_in *to) {
+static void unat_dns_server(const struct arguments *args, union unat_sock *to) {
     memset(to, 0, sizeof(*to));
-    to->sin_family = AF_INET;
-    to->sin_port = htons(53);
+    to->in4.sin_family = AF_INET;
+    to->in4.sin_port = htons(53);
     uint32_t own = __atomic_load_n(&args->ctx->network_dns, __ATOMIC_ACQUIRE);
     if (own != 0) {
-        to->sin_addr.s_addr = own;
+        to->in4.sin_addr.s_addr = own;
         return;
     }
     struct in_addr server;
     if (inet_pton(AF_INET, args->ctx->dns_server_v4, &server) == 1)
-        to->sin_addr = server;
+        to->in4.sin_addr = server;
     else
-        to->sin_addr.s_addr = htonl(0x09090909);
+        to->in4.sin_addr.s_addr = htonl(0x09090909);
 }
 
 // The network new DNS sockets are bound to: the underlying network while its own DNS server is used, 0 = none
@@ -161,8 +185,8 @@ static uint64_t unat_dns_net(const struct arguments *args) {
 }
 
 // A new upstream socket, protected from the VPN and, with net, bound to that network. -1 on failure.
-static int unat_socket(const struct arguments *args, uint64_t net) {
-    int sock = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, IPPROTO_UDP);
+static int unat_socket(const struct arguments *args, int family, uint64_t net) {
+    int sock = socket(family, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, IPPROTO_UDP);
     if (sock < 0) {
         log_android(ANDROID_LOG_ERROR, "UDP relay: socket error %d: %s", errno, strerror(errno));
         return -1;
@@ -264,10 +288,10 @@ static int unat_dns_resend(const struct arguments *args, struct nat_table *t, st
         unat_dns_forget(t, f);
         return 0;
     }
-    struct sockaddr_in to;
+    union unat_sock to;
     unat_dns_server(args, &to);
     long long now = get_ms();
-    if (sendto(f->fd, f->dns_query, f->dns_qlen, MSG_NOSIGNAL, (struct sockaddr *) &to, sizeof(to)) < 0) {
+    if (sendto(f->fd, f->dns_query, f->dns_qlen, MSG_NOSIGNAL, &to.sa, unat_socklen(&to)) < 0) {
         int err = errno;
         if (unat_no_network(err) || err == EAGAIN || err == EINTR) {
             f->dns_unsent = 1;
@@ -294,7 +318,7 @@ static void unat_free(struct nat_table *t, struct unat_flow *f) {
         epoll_ctl(t->epoll_fd, EPOLL_CTL_DEL, f->fd, NULL);
         close(f->fd);
     }
-    struct unat_flow **pp = &t->uhash[unat_hash(f->saddr, f->source, f->dns)];
+    struct unat_flow **pp = &t->uhash[unat_hash(f->version, &f->saddr, f->source, f->dns)];
     while (*pp != NULL && *pp != f)
         pp = &(*pp)->hnext;
     if (*pp == f)
@@ -312,6 +336,115 @@ static void unat_free(struct nat_table *t, struct unat_flow *f) {
 int unat_active(const struct arguments *args) {
     struct nat_table *t = args->ctx->nat;
     return (t == NULL ? 0 : t->uflows);
+}
+
+// Sends an allowed datagram of the app (pkt, from saddr:source to dst) to to, from its mapping's upstream socket
+static void unat_forward(const struct arguments *args, const uint8_t *pkt, const union unat_addr *saddr, __be16 source, const union unat_addr *dst,
+                         union unat_sock *to, uint8_t dns, const uint8_t *data, size_t datalen, int epoll_fd, int full) {
+    struct nat_table *t = args->ctx->nat;
+    uint8_t version = pkt[0] >> 4;
+    struct unat_flow *f = t->uhash[unat_hash(version, saddr, source, dns)];
+    while (f != NULL && !(f->version == version && unat_same_addr(version, &f->saddr, saddr) && f->source == source && f->dns == dns))
+        f = f->hnext;
+
+    // A DNS flow made for another DNS server (another network, or the network became or stopped being captive) gets a
+    // new socket, bound to the network whose DNS server it uses
+    uint64_t net = (dns ? unat_dns_net(args) : 0);
+    if (dns)
+        unat_dns_server(args, to);
+    if (f != NULL && dns && f->net != net) {
+        log_android(ANDROID_LOG_DEBUG, "UDP relay: DNS mapping for :%u made for network %llu, now %llu: new socket",
+                    ntohs(f->source), (unsigned long long) f->net, (unsigned long long) net);
+        unat_free(t, f);
+        f = NULL;
+    }
+
+    if (f == NULL) {
+        if (full)
+            return;
+        int sock = unat_socket(args, to->sa.sa_family, net);
+        if (sock < 0)
+            return;
+        int on = 1;
+        if (version == 4 && ((struct iphdr *) pkt)->daddr == INADDR_BROADCAST)
+            setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &on, sizeof(on));
+
+        f = ng_calloc(1, sizeof(struct unat_flow), "udp flow");
+        f->protocol = UNAT_MARK;
+        f->version = version;
+        f->saddr = *saddr;
+        f->source = source;
+        f->dns = dns;
+        f->net = net;
+        f->clamp = (uint8_t) (dns ? __atomic_load_n(&args->ctx->network_dns_clamp, __ATOMIC_ACQUIRE) : 0);
+        f->fd = sock;
+        f->created = get_ms();
+        struct epoll_event ev;
+        memset(&ev, 0, sizeof(ev));
+        ev.events = EPOLLIN | EPOLLERR;
+        ev.data.ptr = f;
+        if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, sock, &ev)) {
+            log_android(ANDROID_LOG_ERROR, "UDP relay: epoll add error %d: %s", errno, strerror(errno));
+            close(sock);
+            ng_free(f, __FILE__, __LINE__);
+            return;
+        }
+        uint32_t h = unat_hash(f->version, &f->saddr, f->source, f->dns);
+        f->hnext = t->uhash[h];
+        t->uhash[h] = f;
+        f->next = t->uall;
+        if (t->uall != NULL)
+            t->uall->prev = f;
+        t->uall = f;
+        t->uflows++;
+        log_android(ANDROID_LOG_DEBUG, "UDP relay: new mapping for :%u%s", ntohs(f->source), dns ? " (VPN DNS)" : "");
+    }
+    f->time = time(NULL);
+
+    if (dns && f->dns_sent == 0)
+        f->dns_sent = get_ms();
+
+    // The peers the app sent to: the only sources whose replies are let through
+    int slot = -1, oldest = 0;
+    for (int i = 0; i < f->npeers; i++) {
+        if (unat_same_sock(&f->peers[i].to, to)) {
+            slot = i;
+            break;
+        }
+        if (f->peers[i].time < f->peers[oldest].time)
+            oldest = i;
+    }
+    if (slot < 0)
+        slot = (f->npeers < UNAT_PEERS ? f->npeers++ : oldest);
+    f->peers[slot].to = *to;
+    f->peers[slot].dst = *dst;
+    f->peers[slot].time = f->time;
+
+    int err = 0;
+    if (sendto(f->fd, data, datalen, MSG_NOSIGNAL, &to->sa, unat_socklen(to)) < 0) {
+        err = errno;
+        if (err != EAGAIN && err != EINTR)
+            log_android(ANDROID_LOG_DEBUG, "UDP relay: sendto :%u error %d: %s", ntohs(unat_port(to)), err, strerror(err));
+    } else
+        f->sent += datalen;
+
+    // A DNS query is kept until its answer: sent again if none comes in DNS_RESEND_MS, at once when the network is
+    // lost (unat_clear), and every DNS_RETRY_MS while there is no network to send it on
+    if (dns)
+        unat_dns_forget(t, f);
+    if (dns && datalen <= DNS_QUERY_MAX) {
+        f->dns_query = ng_malloc(datalen, "dns query");
+        memcpy(f->dns_query, data, datalen);
+        f->dns_qlen = (uint16_t) datalen;
+        f->dns_resends = 0;
+        f->dns_unsent = (err != 0);
+        if (err == 0)
+            unat_dns_schedule(t, f, get_ms() + DNS_RESEND_MS);
+        else if (unat_no_network(err) || err == EAGAIN || err == EINTR)
+            unat_dns_schedule(t, f, get_ms() + DNS_RETRY_MS);
+        else
+            unat_dns_forget(t, f);
+    }
 }
 
 // Event thread only: an IPv4 UDP datagram from an app (header validated, reassembled)
@@ -355,119 +488,22 @@ void unat_handle_udp(const struct arguments *args, uint8_t *pkt, size_t length, 
         return;
     }
 
-    struct unat_flow *f = t->uhash[unat_hash(ip->saddr, udp->source, dns)];
-    while (f != NULL && !(f->saddr == ip->saddr && f->source == udp->source && f->dns == dns))
-        f = f->hnext;
-
-    // A DNS flow made for another DNS server (another network, or the network became or stopped being captive) gets a
-    // new socket, bound to the network whose DNS server it uses
-    uint64_t net = (dns ? unat_dns_net(args) : 0);
-    if (f != NULL && dns && f->net != net) {
-        log_android(ANDROID_LOG_DEBUG, "UDP relay: DNS mapping for :%u made for network %llu, now %llu: new socket",
-                    ntohs(f->source), (unsigned long long) f->net, (unsigned long long) net);
-        unat_free(t, f);
-        f = NULL;
-    }
-
-    if (f == NULL) {
-        if (full)
-            return;
-        int sock = unat_socket(args, net);
-        if (sock < 0)
-            return;
-        int on = 1;
-        if (ip->daddr == INADDR_BROADCAST)
-            setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &on, sizeof(on));
-
-        f = ng_calloc(1, sizeof(struct unat_flow), "udp flow");
-        f->protocol = UNAT_MARK;
-        f->saddr = ip->saddr;
-        f->source = udp->source;
-        f->dns = dns;
-        f->net = net;
-        f->clamp = (uint8_t) (dns ? __atomic_load_n(&args->ctx->network_dns_clamp, __ATOMIC_ACQUIRE) : 0);
-        f->fd = sock;
-        f->created = get_ms();
-        struct epoll_event ev;
-        memset(&ev, 0, sizeof(ev));
-        ev.events = EPOLLIN | EPOLLERR;
-        ev.data.ptr = f;
-        if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, sock, &ev)) {
-            log_android(ANDROID_LOG_ERROR, "UDP relay: epoll add error %d: %s", errno, strerror(errno));
-            close(sock);
-            ng_free(f, __FILE__, __LINE__);
-            return;
-        }
-        uint32_t h = unat_hash(f->saddr, f->source, f->dns);
-        f->hnext = t->uhash[h];
-        t->uhash[h] = f;
-        f->next = t->uall;
-        if (t->uall != NULL)
-            t->uall->prev = f;
-        t->uall = f;
-        t->uflows++;
-        log_android(ANDROID_LOG_DEBUG, "UDP relay: new mapping for :%u%s", ntohs(f->source), dns ? " (VPN DNS)" : "");
-    }
-    f->time = time(NULL);
-
-    struct sockaddr_in to;
+    union unat_addr saddr, dst;
+    memset(&saddr, 0, sizeof(saddr));
+    memset(&dst, 0, sizeof(dst));
+    saddr.ip4 = ip->saddr;
+    dst.ip4 = ip->daddr;
+    union unat_sock to;
     memset(&to, 0, sizeof(to));
-    to.sin_family = AF_INET;
-    to.sin_addr.s_addr = ip->daddr;
-    to.sin_port = udp->dest;
-    if (dns) {
-        unat_dns_server(args, &to);
-        if (f->dns_sent == 0)
-            f->dns_sent = get_ms();
-    }
-
-    // The peers the app sent to: the only sources whose replies are let through
-    int slot = -1, oldest = 0;
-    for (int i = 0; i < f->npeers; i++) {
-        if (f->peers[i].addr == to.sin_addr.s_addr && f->peers[i].port == to.sin_port) {
-            slot = i;
-            break;
-        }
-        if (f->peers[i].time < f->peers[oldest].time)
-            oldest = i;
-    }
-    if (slot < 0)
-        slot = (f->npeers < UNAT_PEERS ? f->npeers++ : oldest);
-    f->peers[slot].addr = to.sin_addr.s_addr;
-    f->peers[slot].port = to.sin_port;
-    f->peers[slot].dst = ip->daddr;
-    f->peers[slot].time = f->time;
-
-    int err = 0;
-    if (sendto(f->fd, data, datalen, MSG_NOSIGNAL, (struct sockaddr *) &to, sizeof(to)) < 0) {
-        err = errno;
-        if (err != EAGAIN && err != EINTR)
-            log_android(ANDROID_LOG_DEBUG, "UDP relay: sendto :%u error %d: %s", ntohs(to.sin_port), err, strerror(err));
-    } else
-        f->sent += datalen;
-
-    // A DNS query is kept until its answer: sent again if none comes in DNS_RESEND_MS, at once when the network is
-    // lost (unat_clear), and every DNS_RETRY_MS while there is no network to send it on
-    if (dns)
-        unat_dns_forget(t, f);
-    if (dns && datalen <= DNS_QUERY_MAX) {
-        f->dns_query = ng_malloc(datalen, "dns query");
-        memcpy(f->dns_query, data, datalen);
-        f->dns_qlen = (uint16_t) datalen;
-        f->dns_resends = 0;
-        f->dns_unsent = (err != 0);
-        if (err == 0)
-            unat_dns_schedule(t, f, get_ms() + DNS_RESEND_MS);
-        else if (unat_no_network(err) || err == EAGAIN || err == EINTR)
-            unat_dns_schedule(t, f, get_ms() + DNS_RETRY_MS);
-        else
-            unat_dns_forget(t, f);
-    }
+    to.in4.sin_family = AF_INET;
+    to.in4.sin_addr.s_addr = ip->daddr;
+    to.in4.sin_port = udp->dest;
+    unat_forward(args, pkt, &saddr, udp->source, &dst, &to, dns, data, datalen, epoll_fd, full);
 }
 
-static int unat_peer(const struct unat_flow *f, __be32 addr, __be16 port) {
+static int unat_peer(const struct unat_flow *f, const union unat_sock *from) {
     for (int i = 0; i < f->npeers; i++)
-        if (f->peers[i].addr == addr && f->peers[i].port == port)
+        if (unat_same_sock(&f->peers[i].to, from))
             return i;
     return -1;
 }
@@ -477,9 +513,10 @@ static void unat_errors(const struct arguments *args, struct unat_flow *f) {
     for (int n = 0; n < 16; n++) {
         uint8_t data[64];
         uint8_t control[256];
-        struct sockaddr_in to;
+        union unat_sock to;
         struct iovec iov = {data, sizeof(data)};
         struct msghdr msg;
+        memset(&to, 0, sizeof(to));
         memset(&msg, 0, sizeof(msg));
         msg.msg_name = &to;
         msg.msg_namelen = sizeof(to);
@@ -496,16 +533,16 @@ static void unat_errors(const struct arguments *args, struct unat_flow *f) {
             struct sock_extended_err *ee = (struct sock_extended_err *) CMSG_DATA(c);
             if (ee->ee_origin != SO_EE_ORIGIN_ICMP)
                 continue;
-            int p = unat_peer(f, to.sin_addr.s_addr, to.sin_port);
+            int p = unat_peer(f, &to);
             if (p < 0)
                 continue;
             struct sockaddr_in *offender = (struct sockaddr_in *) SO_EE_OFFENDER(ee);
-            __be32 dst = f->peers[p].dst; // what the app sent to (198.18.0.1 for the VPN DNS)
+            __be32 dst = f->peers[p].dst.ip4; // what the app sent to (198.18.0.1 for the VPN DNS)
             __be32 from = (f->dns || offender->sin_family != AF_INET ? dst : offender->sin_addr.s_addr);
             log_android(ANDROID_LOG_DEBUG, "UDP relay: ICMP %u/%u for :%u -> :%u, passed to the app",
-                        ee->ee_type, ee->ee_code, ntohs(f->source), ntohs(to.sin_port));
-            write_icmp4_error(args, from, f->saddr, ee->ee_type, ee->ee_code, ee->ee_info,
-                              f->saddr, f->source, dst, f->dns ? htons(53) : to.sin_port, sizeof(struct udphdr) + (size_t) r);
+                        ee->ee_type, ee->ee_code, ntohs(f->source), ntohs(unat_port(&to)));
+            write_icmp4_error(args, from, f->saddr.ip4, ee->ee_type, ee->ee_code, ee->ee_info,
+                              f->saddr.ip4, f->source, dst, f->dns ? htons(53) : unat_port(&to), sizeof(struct udphdr) + (size_t) r);
         }
     }
 }
@@ -521,9 +558,9 @@ void unat_event(const struct arguments *args, const struct epoll_event *ev) {
     if (!(ev->events & EPOLLIN))
         return;
     for (int n = 0; n < UDP_YIELD; n++) {
-        struct sockaddr_in from;
+        union unat_sock from;
         socklen_t flen = sizeof(from);
-        ssize_t r = recvfrom(f->fd, t->buf, NAT_BUF_SIZE, MSG_DONTWAIT, (struct sockaddr *) &from, &flen);
+        ssize_t r = recvfrom(f->fd, t->buf, NAT_BUF_SIZE, MSG_DONTWAIT, &from.sa, &flen);
         if (r < 0) {
             if (errno == EAGAIN || errno == EINTR)
                 return;
@@ -531,11 +568,11 @@ void unat_event(const struct arguments *args, const struct epoll_event *ev) {
             unat_errors(args, f);
             return;
         }
-        int p = unat_peer(f, from.sin_addr.s_addr, from.sin_port);
+        int p = unat_peer(f, &from);
         if (p < 0) {
             // Not from anyone the app sent to (RFC 4787 address and port-dependent filtering): never attributed
             // to another source
-            log_android(ANDROID_LOG_DEBUG, "UDP relay: datagram for :%u from an unknown peer :%u, dropped", ntohs(f->source), ntohs(from.sin_port));
+            log_android(ANDROID_LOG_DEBUG, "UDP relay: datagram for :%u from an unknown peer :%u, dropped", ntohs(f->source), ntohs(unat_port(&from)));
             continue;
         }
         f->time = time(NULL);
@@ -564,8 +601,8 @@ void unat_event(const struct arguments *args, const struct epoll_event *ev) {
             if (clamped > 0)
                 log_android(ANDROID_LOG_DEBUG, "UDP relay: negative DNS answer for :%u, %d TTLs lowered to %d s", ntohs(f->source), clamped, NEGATIVE_DNS_TTL);
         }
-        write_udp4(args, f->dns ? htonl(VPN_DNS4) : from.sin_addr.s_addr, f->dns ? htons(53) : from.sin_port,
-                   f->saddr, f->source, t->buf, (size_t) r);
+        write_udp4(args, f->dns ? htonl(VPN_DNS4) : from.in4.sin_addr.s_addr, f->dns ? htons(53) : unat_port(&from),
+                   f->saddr.ip4, f->source, t->buf, (size_t) r);
     }
 }
 
@@ -657,7 +694,7 @@ void unat_dns_reroute(const struct arguments *args) {
     t->dns_gen = __atomic_load_n(&args->ctx->network_dns_gen, __ATOMIC_ACQUIRE);
     uint64_t net = unat_dns_net(args);
     uint8_t clamp = (uint8_t) __atomic_load_n(&args->ctx->network_dns_clamp, __ATOMIC_ACQUIRE);
-    struct sockaddr_in to;
+    union unat_sock to;
     unat_dns_server(args, &to);
     int moved = 0, closed = 0;
     struct unat_flow *f = t->uall;
@@ -666,7 +703,7 @@ void unat_dns_reroute(const struct arguments *args) {
         if (f->dns)
             f->clamp = clamp;
         if (f->dns && f->net != net) {
-            int sock = (f->dns_query != NULL && f->dns_sent > 0 ? unat_socket(args, net) : -1);
+            int sock = (f->dns_query != NULL && f->dns_sent > 0 ? unat_socket(args, to.sa.sa_family, net) : -1);
             struct epoll_event ev;
             memset(&ev, 0, sizeof(ev));
             ev.events = EPOLLIN | EPOLLERR;
@@ -685,9 +722,8 @@ void unat_dns_reroute(const struct arguments *args) {
                 f->fd = sock;
                 f->net = net;
                 f->npeers = 1;
-                f->peers[0].addr = to.sin_addr.s_addr;
-                f->peers[0].port = to.sin_port;
-                f->peers[0].dst = htonl(VPN_DNS4);
+                f->peers[0].to = to;
+                f->peers[0].dst.ip4 = htonl(VPN_DNS4);
                 f->peers[0].time = time(NULL);
                 f->dns_resends = 0;
                 unat_dns_resend(args, t, f, "DNS server changed");
