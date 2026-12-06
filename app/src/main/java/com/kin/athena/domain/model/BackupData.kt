@@ -57,7 +57,8 @@ data class SettingsBackup(
     val autoUpdateInterval: Long,
     val useNetworkDnsOnCaptivePortal: Boolean = true,
     // Missing in backups from before "Automatic (network DNS)": they restore the fixed default server, as before
-    val useNetworkDns: Boolean = false
+    val useNetworkDns: Boolean = false,
+    val allowIpv6: Boolean = false
 )
 
 @Serializable

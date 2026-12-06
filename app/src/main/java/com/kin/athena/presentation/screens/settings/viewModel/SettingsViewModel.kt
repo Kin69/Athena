@@ -215,11 +215,15 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    // firewallRunning, vpnRestartTimes and the root and Shizuku fields are written by the firewalls: keep their stored values, not this copy
-    private suspend fun save(settings: Settings) = preferenceUseCases.updateSettings.execute { stored ->
+    // firewallRunning, vpnRestartTimes and the IPv6, root and Shizuku fields are written by the firewalls: keep their stored
+    // values, not this copy. allowIpv6 only counts when the user changed it, as the VPN can turn it off.
+    private suspend fun save(settings: Settings, ipv6Changed: Boolean = false) = preferenceUseCases.updateSettings.execute { stored ->
         settings.copy(
             firewallRunning = stored.firewallRunning,
             vpnRestartTimes = stored.vpnRestartTimes,
+            allowIpv6 = if (ipv6Changed) settings.allowIpv6 else stored.allowIpv6,
+            ipv6Starts = if (ipv6Changed) "" else stored.ipv6Starts,
+            ipv6LeakBuild = stored.ipv6LeakBuild,
             rootRulesInstalled = stored.rootRulesInstalled,
             rootBootId = stored.rootBootId,
             shizukuOwnedAppIds = stored.shizukuOwnedAppIds,
@@ -233,6 +237,7 @@ class SettingsViewModel @Inject constructor(
 
     fun update(newSettings: Settings, onSuccess: (() -> Unit)? = null) {
         val oldSettings = _settings.value
+        val ipv6Changed = oldSettings.allowIpv6 != newSettings.allowIpv6
         Logger.debug { "[Settings] Changed ${settingsDiff(oldSettings, newSettings)}" }
         _settings.value = newSettings.copy()
 
@@ -245,7 +250,7 @@ class SettingsViewModel @Inject constructor(
 
         viewModelScope.launch {
             try {
-                save(newSettings).fold(
+                save(newSettings, ipv6Changed).fold(
                     ifSuccess = {
                         // Root mode turned off: its rules go before another mode starts
                         if (oldSettings.useRootMode == true && newSettings.useRootMode != true) firewallManager.leaveRoot()
@@ -259,6 +264,8 @@ class SettingsViewModel @Inject constructor(
                             Logger.debug { "[Settings] useNetworkDnsOnCaptivePortal changed, updating the captive portal DNS" }
                             firewallManager.updateCaptivePortalDns()
                         }
+
+                        if (ipv6Changed) firewallManager.updateIpv6()
 
                         onSuccess?.invoke()
                     },

@@ -86,7 +86,8 @@ class BackupManager @Inject constructor(
                     trackerProtection = settings.trackerProtection,
                     autoUpdateInterval = settings.autoUpdateInterval,
                     useNetworkDnsOnCaptivePortal = settings.useNetworkDnsOnCaptivePortal,
-                    useNetworkDns = settings.useNetworkDns
+                    useNetworkDns = settings.useNetworkDns,
+                    allowIpv6 = settings.allowIpv6
                 )
             } else {
                 SettingsBackup(
@@ -115,7 +116,8 @@ class BackupManager @Inject constructor(
                     trackerProtection = false,
                     autoUpdateInterval = 24 * 60 * 60 * 1000L,
                     useNetworkDnsOnCaptivePortal = true,
-                    useNetworkDns = true
+                    useNetworkDns = true,
+                    allowIpv6 = false
                 )
             }
 
@@ -245,7 +247,8 @@ class BackupManager @Inject constructor(
                     trackerProtection = s.trackerProtection,
                     autoUpdateInterval = s.autoUpdateInterval,
                     useNetworkDnsOnCaptivePortal = s.useNetworkDnsOnCaptivePortal,
-                    useNetworkDns = s.useNetworkDns
+                    useNetworkDns = s.useNetworkDns,
+                    allowIpv6 = s.allowIpv6
                 )
                 onSettingsRestored(settings)
             }

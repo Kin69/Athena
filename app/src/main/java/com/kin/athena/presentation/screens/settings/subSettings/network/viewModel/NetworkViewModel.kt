@@ -47,12 +47,4 @@ class IpDialogViewModel @Inject constructor(
         Logger.error(text.text)
         _dialogIpv4TextField.value = text
     }
-
-    private val _dialogIpv6TextField: MutableState<TextFieldValue> = mutableStateOf(TextFieldValue(""))
-    val dialogIpv6TextField: State<TextFieldValue> = _dialogIpv6TextField
-
-
-    fun updateIpv6DialogText(text: TextFieldValue) {
-        _dialogIpv6TextField.value = text
-    }
 }

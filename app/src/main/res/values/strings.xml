@@ -357,6 +357,8 @@
     <string name="network_interface_ipv4_desc">IPv4 network interface</string>
     <string name="network_interface_ipv6">Interface IPv6</string>
     <string name="network_interface_ipv6_desc">IPv6 network interface</string>
+    <string name="network_ipv6">IPv6</string>
+    <string name="network_ipv6_desc">Let apps use IPv6, with the same rules</string>
     <string name="network_block_wifi_screen_off">Block WiFi When Screen Off</string>
     <string name="network_block_wifi_screen_off_desc">Disable WiFi when screen turns off</string>
     <string name="network_block_cellular_screen_off">Block Cellular When Screen Off</string>

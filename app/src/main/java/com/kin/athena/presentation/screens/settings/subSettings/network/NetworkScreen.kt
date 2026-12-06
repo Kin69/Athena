@@ -18,17 +18,18 @@
 package com.kin.athena.presentation.screens.settings.subSettings.network
 
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CallMissedOutgoing
 import androidx.compose.ui.res.stringResource
 import androidx.compose.material.icons.filled.CallMissedOutgoing
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MultipleStop
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.SignalCellularConnectedNoInternet0Bar
 import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material.icons.filled.WifiOff
-import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.ArrowDropUp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,7 +67,6 @@ fun NetworkScreen(
     val context = LocalContext.current
     val networkViewModel = hiltViewModel<IpDialogViewModel>().apply {
         updateIpv4DialogText(TextFieldValue(settings.settings.value.ipv4 ?: ""))
-        updateIpv6DialogText(TextFieldValue(settings.settings.value.ipv6 ?: ""))
     }
 
     SettingsScaffold(
@@ -164,30 +164,13 @@ fun NetworkScreen(
             )
 
             SettingsBox(
-                title = stringResource(R.string.network_interface_ipv6),
-                description = stringResource(R.string.network_interface_ipv6_desc),
-                icon = IconType.VectorIcon(Icons.Rounded.ArrowDropDown),
-                isEnabled = !(settings.settings.value.useRootMode ?: false),
-                actionType = SettingType.CUSTOM,
-                customAction = { onExit ->
-                    LaunchedEffect(Unit) {
-                        networkViewModel.updateIpv6DialogText(TextFieldValue(settings.settings.value.ipv6 ?: ""))
-                    }
-
-                    IpDialog(
-                        onExit = {
-                            networkViewModel.updateIpv6DialogText(TextFieldValue(settings.settings.value.ipv6 ?: ""))
-                            onExit()
-                        },
-                        textFieldValue = networkViewModel.dialogIpv6TextField.value,
-                        onValueChange = networkViewModel::updateIpv6DialogText,
-                        onFinished = {
-                            settings.update(settings.settings.value.copy(ipv6 = networkViewModel.dialogIpv6TextField.value.text))
-                            onExit()
-                        },
-                        allowOnlyIPv6 = true,
-                    )
-                }
+                title = stringResource(R.string.network_ipv6),
+                description = stringResource(R.string.network_ipv6_desc),
+                icon = IconType.VectorIcon(Icons.Filled.Language),
+                actionType = SettingType.SWITCH,
+                isEnabled = settings.settings.value.useRootMode != true && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
+                variable = settings.settings.value.allowIpv6,
+                onSwitchEnabled = { settings.update(settings.settings.value.copy(allowIpv6 = it)) },
             )
             }
             settingsContainer {
