@@ -449,6 +449,8 @@ static int nat_new_socket(const struct arguments *args, int six) {
         setsockopt(sock, IPPROTO_IPV6, IPV6_V6ONLY, &on, sizeof(on));
     setsockopt(sock, SOL_TCP, TCP_NODELAY, &on, sizeof(on));
     setsockopt(sock, SOL_SOCKET, SO_OOBINLINE, &on, sizeof(on));
+    int retries = NAT_SYN_RETRIES;
+    setsockopt(sock, SOL_TCP, TCP_SYNCNT, &retries, sizeof(retries));
     return sock;
 }
 
@@ -520,6 +522,40 @@ int nat_active(const struct arguments *args) {
     return (t == NULL ? 0 : t->active);
 }
 
+// Event thread only, when all sessions are in use: ends the one idle longest, so a new one fits. A network with dead hosts
+// or an app with a new UDP port per query would hold all of them for minutes. Returns 0 if none is idle.
+int nat_evict(const struct arguments *args) {
+    struct nat_table *t = args->ctx->nat;
+    time_t now = time(NULL);
+    time_t oldest = now - EVICT_IDLE;
+    struct nat_entry *tcp = NULL;
+    for (struct nat_entry *e = t->all; e != NULL; e = e->next)
+        if (e->state != NAT_CLOSED && e->time < (e->state == NAT_RELAY ? now - EVICT_TCP_IDLE : now) && e->time < oldest) {
+            tcp = e;
+            oldest = e->time;
+        }
+    struct unat_flow *udp = NULL;
+    for (struct unat_flow *f = t->uall; f != NULL; f = f->next)
+        if (f->time < oldest) {
+            udp = f;
+            oldest = f->time;
+        }
+    struct ng_session *icmp = NULL;
+    for (struct ng_session *s = args->ctx->ng_session; s != NULL; s = s->next)
+        if (!s->icmp.stop && s->icmp.time < oldest) {
+            icmp = s;
+            oldest = s->icmp.time;
+        }
+
+    if (icmp != NULL)
+        icmp->icmp.stop = 1;
+    else if (udp != NULL)
+        unat_free(t, udp);
+    else if (tcp != NULL)
+        nat_finish(t, tcp, 1, t->epoll_fd, "replaced by a new session");
+    return icmp != NULL || udp != NULL || tcp != NULL;
+}
+
 static void nat_write_tun(const struct arguments *args, uint8_t *pkt, size_t length) {
     ssize_t res = write(args->tun, pkt, length);
     if (res != (ssize_t) length)
@@ -545,8 +581,6 @@ static void nat_from_app(const struct arguments *args, struct nat_table *t, stru
             nat_refuse(args, pkt, length, payload);
             return;
         }
-        if (full)
-            return;
         // A SYN is checked before it opens anything (RFC 1122 4.2.2.7); later segments are checked by the kernel
         if (csum_fold_tcp(pkt, payload, l4) != 0xFFFF)
             return;
@@ -559,6 +593,8 @@ static void nat_from_app(const struct arguments *args, struct nat_table *t, stru
             return;
         }
 
+        if (full && !nat_evict(args))
+            return;
         uint16_t port = nat_alloc_port(t);
         if (port == 0) {
             log_android(ANDROID_LOG_ERROR, "Kernel TCP: NAT ports exhausted (%d mappings), SYN dropped", t->entries);

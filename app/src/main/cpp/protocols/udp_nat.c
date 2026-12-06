@@ -389,7 +389,7 @@ static int unat_dns_resend(const struct arguments *args, struct nat_table *t, st
 }
 
 // Ends a flow. Its memory is freed in the next unat_reap: the events being handled may still name it
-static void unat_free(struct nat_table *t, struct unat_flow *f) {
+void unat_free(struct nat_table *t, struct unat_flow *f) {
     unat_dns_forget(t, f);
     epoll_ctl(t->epoll_fd, EPOLL_CTL_DEL, f->fd, NULL);
     close(f->fd);
@@ -578,7 +578,7 @@ static void unat_forward(const struct arguments *args, const uint8_t *pkt, size_
 
     int created = (f == NULL);
     if (created) {
-        if (full)
+        if (full && !nat_evict(args))
             return;
         int sock = unat_socket(args, to->sa.sa_family, net);
         if (sock < 0)
@@ -864,15 +864,16 @@ int unat_check(const struct arguments *args, int sessions, int maxsessions) {
         }
         // The mappings count against maxsessions, and new TCP connections and UDP flows are dropped while it is reached.
         // An app that opens a new UDP socket per query or per second fills it within minutes at a fixed 300 s, so the
-        // lifetime shrinks with the load, as in the NetGuard engine (get_udp_timeout), but never below 5 s.
+        // lifetime shrinks with the load, as in the NetGuard engine (get_udp_timeout). When all are in use the flow idle
+        // longest makes room for a new one (nat_evict).
         int timeout = (f->dns ? UNAT_DNS_TIMEOUT : UNAT_TIMEOUT);
         if (maxsessions > 0 && sessions > 0) {
             int scale = 100 - sessions * 100 / maxsessions;
             if (scale < 0)
                 scale = 0;
             timeout = timeout * scale / 100;
-            if (timeout < 5)
-                timeout = 5;
+            if (timeout < (f->dns ? EVICT_IDLE : UNAT_TIMEOUT_MIN))
+                timeout = (f->dns ? EVICT_IDLE : UNAT_TIMEOUT_MIN);
         }
         if (f->time + timeout < now)
             unat_free(t, f);

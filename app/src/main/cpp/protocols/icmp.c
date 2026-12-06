@@ -19,17 +19,10 @@
 
 #include "ip6.h"
 
-int get_icmp_timeout(const struct icmp_session *u, int sessions, int maxsessions) {
-    int timeout = (u->version == 6 ? ICMP6_TIMEOUT : ICMP_TIMEOUT);
-    int scale = 100 - sessions * 100 / maxsessions;
-    return timeout * scale / 100;
-}
-
-int check_icmp_session(const struct arguments *args, struct ng_session *s, int sessions, int maxsessions) {
+int check_icmp_session(const struct arguments *args, struct ng_session *s) {
     time_t now = time(NULL);
-    int timeout = get_icmp_timeout(&s->icmp, sessions, maxsessions);
 
-    if (s->icmp.stop || s->icmp.time + timeout < now) {
+    if (s->icmp.stop || s->icmp.time + ICMP_TIMEOUT < now) {
         char source[INET6_ADDRSTRLEN + 1];
         char dest[INET6_ADDRSTRLEN + 1];
         if (s->icmp.version == 4) {

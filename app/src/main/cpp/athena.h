@@ -66,8 +66,7 @@
 #define ICMP4_MAXMSG (IP_MAXPACKET - 20 - 8) // bytes (socket)
 #define ICMP6_MAXMSG (IPV6_MAXPACKET - 40 - 8) // bytes (socket)
 
-#define ICMP_TIMEOUT 5 // seconds
-#define ICMP6_TIMEOUT 60 // seconds (RFC 5508 REQ-2)
+#define ICMP_TIMEOUT 60 // seconds (RFC 5508 REQ-2)
 
 #define UDP_YIELD 10 // packets
 #define DNS_ANSWER_TIMEOUT 5 // seconds, a forwarded DNS query without answer by then counts as unanswered
@@ -76,10 +75,12 @@
 #define DNS_RETRY_MS 100 // ms, a forwarded DNS query that could not be sent (no network during a switch) is tried again
 #define DNS_QUERY_MAX 1500 // bytes, a larger forwarded DNS query is not kept for a resend
 
-#define TCP_IDLE_TIMEOUT 3600 // seconds ~net.inet.tcp.keepidle
+#define TCP_IDLE_TIMEOUT 7440 // seconds (RFC 5382 REQ-5: 2 h 4 min)
 
 #define SESSION_LIMIT 40 // percent
 #define SESSION_MAX (1024 * SESSION_LIMIT / 100) // number
+#define EVICT_IDLE 5 // seconds a session is idle at least before a new one may replace it when all are in use
+#define EVICT_TCP_IDLE 3600 // seconds, the same for an open TCP connection
 
 // TunnelManager.onTcpPacketReceived: the packet is dropped. Other values are the owner uid, -1 if unknown.
 #define TCP_FILTER_DROP (-2)
@@ -93,7 +94,8 @@
 #define NAT_HASH_SIZE 4096 // buckets of the app 4-tuple index
 #define NAT_BACKLOG 4096 // listener backlog (the kernel caps it at net.core.somaxconn), bionic's SOMAXCONN 128 overflows on bursts of connects
 #define NAT_BUF_SIZE 65536 // bytes, one relay read
-#define NAT_CONNECT_TIMEOUT 20 // seconds ~TCP_INIT_TIMEOUT: upstream connect, then the kernel's handshake
+#define NAT_CONNECT_TIMEOUT 240 // seconds (RFC 5382 REQ-5): upstream connect, then the kernel's handshake
+#define NAT_SYN_RETRIES 7 // of an upstream connect, about 255 s: the kernel's 6 are less than RFC 9293 3.8.3's 3 minutes
 #define NAT_CLOSED_TIMEOUT 10 // seconds a closed connection keeps its mapping for the last RST/FIN/ACK
 #define NAT_POOL 32 // protected upstream TCP sockets kept ready
 #define NAT_TUN_MTU 8192 // bytes, NetworkConstants.MAX_PACKET_LEN: larger datagrams to the tun are fragmented
@@ -104,6 +106,7 @@
 #define UNAT_MARK 0xFE // protocol of the UDP relay's epoll handles, first byte like ng_session.protocol
 #define UNAT_PEERS 16 // remote endpoints per UDP mapping whose replies are let through
 #define UNAT_TIMEOUT 300 // seconds a UDP mapping lives without traffic while few sessions are in use (RFC 4787 REQ-5), shorter as they fill up (unat_check)
+#define UNAT_TIMEOUT_MIN 120 // seconds it lives however many are in use (RFC 4787 REQ-5)
 #define UNAT_DNS_TIMEOUT 30 // seconds, a flow to the VPN's DNS address (RFC 4787 REQ-5a)
 #define UNAT_SWITCH_TIMEOUT 60 // seconds after a clear in which the IPv6 flows of before are not refused for lack of a network
 #define CAPTIVE_DNS_TTL 10 // seconds, the longest TTL of an answer from a captive network's DNS server, so its answers do not outlive the sign-in
@@ -380,11 +383,7 @@ void clear_sessions(const struct arguments *args, long long requested);
 void reset_uid_sessions(const struct arguments *args, const jint *uids, int count, long long requested);
 void reset_sessions_before(const struct arguments *args, long long before, long long requested);
 
-int check_icmp_session(const struct arguments *args,
-                       struct ng_session *s,
-                       int sessions, int maxsessions);
-
-int get_icmp_timeout(const struct icmp_session *u, int sessions, int maxsessions);
+int check_icmp_session(const struct arguments *args, struct ng_session *s);
 
 uint16_t get_mtu();
 
@@ -450,6 +449,7 @@ int nat_init(const struct arguments *args, int epoll_fd);
 void nat_init6(const struct arguments *args, int epoll_fd);
 void nat_done(const struct arguments *args, int epoll_fd);
 int nat_active(const struct arguments *args);
+int nat_evict(const struct arguments *args);
 void nat_handle_tcp(const struct arguments *args, uint8_t *pkt, size_t length, uint8_t *payload, int epoll_fd, int full);
 void nat_event(const struct arguments *args, const struct epoll_event *ev, int epoll_fd);
 int nat_check(const struct arguments *args, int epoll_fd);
@@ -459,6 +459,7 @@ void unat_handle_udp(const struct arguments *args, uint8_t *pkt, size_t length, 
 void unat_event(const struct arguments *args, const struct epoll_event *ev);
 int unat_check(const struct arguments *args, int sessions, int maxsessions);
 int unat_clear(const struct arguments *args, int keep_dns);
+void unat_free(struct nat_table *t, struct unat_flow *f);
 void unat_reap(struct nat_table *t);
 int unat_resend(const struct arguments *args);
 void unat_dns_reroute(const struct arguments *args);

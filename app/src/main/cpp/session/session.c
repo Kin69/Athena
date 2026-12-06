@@ -226,9 +226,9 @@ void *handle_events(void *a) {
                 struct ng_session *sl = NULL;
                 s = args->ctx->ng_session;
                 while (s != NULL) {
-                    int del = check_icmp_session(args, s, sessions, maxsessions);
+                    int del = check_icmp_session(args, s);
                     if (!s->icmp.stop && !del) {
-                        int stimeout = s->icmp.time + get_icmp_timeout(&s->icmp, sessions, maxsessions) - now + 1;
+                        int stimeout = s->icmp.time + ICMP_TIMEOUT - now + 1;
                         if (stimeout > 0 && stimeout < timeout)
                             timeout = stimeout;
                     }
