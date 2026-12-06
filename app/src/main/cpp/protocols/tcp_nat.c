@@ -380,8 +380,7 @@ static void nat_finish(struct nat_table *t, struct nat_entry *e, int abort, int 
 // else <SEQ=0><ACK=SEG.SEQ+SEG.LEN><CTL=RST,ACK>
 static void nat_refuse(const struct arguments *args, const uint8_t *pkt, size_t length, const uint8_t *l4) {
     const struct tcphdr *tcp = (const struct tcphdr *) l4;
-    int syn = (tcp->syn && !tcp->ack);
-    if (tcp->rst && !syn)
+    if (tcp->rst)
         return;
     struct tcp_session rst;
     memset(&rst, 0, sizeof(struct tcp_session));
@@ -400,7 +399,7 @@ static void nat_refuse(const struct arguments *args, const uint8_t *pkt, size_t 
         write_tcp(args, &rst, NULL, 0, 0, 0, 0, 1);
     } else {
         uint16_t datalen = (uint16_t) (length - (l4 - pkt) - tcp->doff * 4);
-        rst.remote_seq = ntohl(tcp->seq) + datalen + (syn || tcp->fin ? 1 : 0);
+        rst.remote_seq = ntohl(tcp->seq) + datalen + (tcp->syn || tcp->fin ? 1 : 0);
         write_tcp(args, &rst, NULL, 0, 0, 1, 0, 1);
     }
 }
@@ -528,7 +527,7 @@ static void nat_write_tun(const struct arguments *args, uint8_t *pkt, size_t len
 static void nat_from_app(const struct arguments *args, struct nat_table *t, struct nat_entry *e, uint8_t *pkt, size_t length, uint8_t *payload, int epoll_fd, int full) {
     struct tcphdr *tcp = (struct tcphdr *) payload;
     size_t l4 = length - (payload - pkt);
-    int syn = (tcp->syn && !tcp->ack);
+    int syn = (tcp->syn && !tcp->ack && !tcp->rst);
     time_t now = time(NULL);
 
     // A new connection on a 4-tuple whose old one is over gets a new NAT port, see sing-tun's TCPNat.Lookup
@@ -630,15 +629,20 @@ static void nat_from_app(const struct arguments *args, struct nat_table *t, stru
     }
 
     e->time = now;
-    // Nothing but the SYN's own retransmits can come before the SYN-ACK
-    if (e->state == NAT_PENDING)
+    // Nothing but the SYN's own retransmits can come before the SYN-ACK, or an RST: the app gave up
+    if (e->state == NAT_PENDING) {
+        if (tcp->rst)
+            nat_finish(t, e, 1, epoll_fd, "app reset");
         return;
+    }
     if (tcp->rst)
         e->rst = 1;
     if (tcp->fin)
         e->fin_app = 1;
     nat_to_listener(t, e, pkt, tcp);
     nat_write_tun(args, pkt, length);
+    if (tcp->rst && e->state == NAT_FORWARDED)
+        nat_finish(t, e, 1, epoll_fd, "app reset");
 }
 
 // Event thread only: an IPv4 TCP packet read from the tun
