@@ -293,6 +293,7 @@ struct unat_flow {
     struct unat_peer peers[UNAT_PEERS];
     int npeers;
     uint8_t alive; // a datagram went out, perhaps before the last clear
+    uint8_t group; // one went to a multicast or broadcast address: any host of the LAN may answer
     uint64_t sent;
     uint64_t received;
 };

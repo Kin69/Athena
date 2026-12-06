@@ -266,9 +266,10 @@ static int unat_socket(const struct arguments *args, int family, uint64_t net) {
         log_android(ANDROID_LOG_WARN, "UDP relay: binding the DNS socket to network %llu error %d: %s",
                     (unsigned long long) net, errno, strerror(errno));
     int on = 1;
-    if (family == AF_INET)
+    if (family == AF_INET) {
         setsockopt(sock, SOL_IP, IP_RECVERR, &on, sizeof(on));
-    else {
+        setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &on, sizeof(on));
+    } else {
         // Never IPv4 through a mapped address, the IPv4 rules have not seen it
         if (setsockopt(sock, IPPROTO_IPV6, IPV6_V6ONLY, &on, sizeof(on))) {
             log_android(ANDROID_LOG_ERROR, "UDP relay: IPV6_V6ONLY error %d: %s", errno, strerror(errno));
@@ -422,6 +423,17 @@ void unat_reap(struct nat_table *t) {
 int unat_active(const struct arguments *args) {
     struct nat_table *t = args->ctx->nat;
     return (t == NULL ? 0 : t->uflows);
+}
+
+static int unat_lan(__be32 addr) {
+    uint32_t a = ntohl(addr);
+    return ((a >> 24) == 10 || (a >> 20) == 0xAC1 || (a >> 16) == 0xC0A8 || (a >> 16) == 0xA9FE);
+}
+
+// Multicast or broadcast: 224.0.0.0/4, 255.255.255.255, or x.x.x.255 of a LAN
+static int unat_group(__be32 addr) {
+    uint32_t a = ntohl(addr);
+    return ((a >> 28) == 14 || a == 0xFFFFFFFF || ((a & 0xFF) == 0xFF && unat_lan(addr)));
 }
 
 static int unat_peer(const struct unat_flow *f, const union unat_sock *from) {
@@ -583,9 +595,6 @@ static void unat_forward(const struct arguments *args, const uint8_t *pkt, size_
         int sock = unat_socket(args, to->sa.sa_family, net);
         if (sock < 0)
             return;
-        int on = 1;
-        if (version == 4 && ((struct iphdr *) pkt)->daddr == INADDR_BROADCAST)
-            setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &on, sizeof(on));
 
         f = ng_calloc(1, sizeof(struct unat_flow), "udp flow");
         f->protocol = UNAT_MARK;
@@ -622,6 +631,8 @@ static void unat_forward(const struct arguments *args, const uint8_t *pkt, size_
         log_android(ANDROID_LOG_DEBUG, "UDP relay: new mapping for :%u%s", ntohs(f->source), dns ? " (VPN DNS)" : "");
     }
     f->time = time(NULL);
+    if (version == 4 && unat_group(dst->ip4))
+        f->group = 1;
 
     if (dns && f->dns_sent == 0)
         f->dns_sent = get_ms();
@@ -796,7 +807,7 @@ void unat_event(const struct arguments *args, const struct epoll_event *ev) {
             return;
         }
         int p = unat_peer(f, &from);
-        if (p < 0) {
+        if (p < 0 && !(f->group && unat_lan(from.in4.sin_addr.s_addr))) {
             // Not from anyone the app sent to (RFC 4787 address and port-dependent filtering): never attributed
             // to another source
             log_android(ANDROID_LOG_DEBUG, "UDP relay: datagram for :%u from an unknown peer :%u, dropped", ntohs(f->source), ntohs(unat_port(&from)));
