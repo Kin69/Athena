@@ -99,6 +99,7 @@
 #define NAT_REASM_MAX 16 // IPv4 datagrams being reassembled at once
 #define NAT_REASM_RANGES 64 // received ranges per datagram
 #define NAT_REASM_TIMEOUT 30 // seconds, then an incomplete datagram is discarded (RFC 1122 3.3.2)
+#define NAT_REASM6_TIMEOUT 60 // seconds, the same for IPv6 (RFC 8200 4.5)
 #define UNAT_MARK 0xFE // protocol of the UDP relay's epoll handles, first byte like ng_session.protocol
 #define UNAT_PEERS 16 // remote endpoints per UDP mapping whose replies are let through
 #define UNAT_TIMEOUT 300 // seconds a UDP mapping lives without traffic while few sessions are in use (RFC 4787 REQ-5), shorter as they fill up (unat_check)
@@ -304,6 +305,19 @@ struct nat_reasm {
     int nranges;
 };
 
+struct nat_reasm6 {
+    time_t time; // of the first-arriving fragment, 0 = free slot
+    uint8_t *buf; // 65536 bytes of payload and a map of its 8-byte units, NULL = discarded, and so is the rest
+    struct in6_addr saddr;
+    struct in6_addr daddr;
+    uint32_t id;
+    uint8_t hdr[sizeof(struct ip6_hdr) + sizeof(struct ip6_frag)]; // the first fragment's headers
+    size_t first; // the first fragment's payload, 0 = not yet
+    size_t end; // of the last byte received
+    size_t received;
+    size_t total; // payload length, known from the last fragment, 0 = not yet
+};
+
 struct nat_table {
     int epoll_fd; // of the loop that runs the NAT
     int listen_fd;
@@ -335,6 +349,8 @@ struct nat_table {
     int npool[2];
     int used6; // an app connected over IPv6: its pool is filled too
     struct nat_reasm reasm[NAT_REASM_MAX];
+    struct nat_reasm6 reasm6[NAT_REASM_MAX];
+    const uint8_t *fragmented6; // the last packet of nat_reassemble6: the app's kernel fragmented it, upstream may too
 };
 
 // IPv6

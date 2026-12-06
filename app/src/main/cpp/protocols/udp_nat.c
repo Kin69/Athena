@@ -42,6 +42,8 @@
 
 static uint16_t ip_id = 1;
 
+static int reasm6_check(const struct arguments *args);
+
 static uint16_t csum_fold(uint32_t sum) {
     while (sum >> 16)
         sum = (sum & 0xFFFF) + (sum >> 16);
@@ -437,8 +439,10 @@ static void unat_error6(const struct arguments *args, const struct unat_flow *f,
     icmp6_error_from(args, from, pkt, length, ee->ee_type, ee->ee_code, ee->ee_info);
 }
 
-// ICMP errors the kernel queued for the flow's datagrams (IP_RECVERR), passed on to the app
-static void unat_errors(const struct arguments *args, struct unat_flow *f) {
+// ICMP errors the kernel queued for the flow's datagrams (IP_RECVERR), passed on to the app. Returns the path MTU that the
+// last datagram did not fit (IPV6_DONTFRAG), 0 = none.
+static uint32_t unat_errors(const struct arguments *args, struct unat_flow *f) {
+    uint32_t mtu = 0;
     for (int n = 0; n < 16; n++) {
         uint8_t data[64];
         uint8_t control[256];
@@ -455,9 +459,11 @@ static void unat_errors(const struct arguments *args, struct unat_flow *f) {
         msg.msg_controllen = sizeof(control);
         ssize_t r = recvmsg(f->fd, &msg, MSG_ERRQUEUE | MSG_DONTWAIT);
         if (r < 0)
-            return;
+            break;
         for (struct cmsghdr *c = CMSG_FIRSTHDR(&msg); c != NULL; c = CMSG_NXTHDR(&msg, c)) {
             struct sock_extended_err *ee = (struct sock_extended_err *) CMSG_DATA(c);
+            if (c->cmsg_level == IPPROTO_IPV6 && c->cmsg_type == IPV6_RECVERR && ee->ee_origin == SO_EE_ORIGIN_LOCAL && ee->ee_errno == EMSGSIZE)
+                mtu = ee->ee_info;
             if (c->cmsg_level == IPPROTO_IPV6 && c->cmsg_type == IPV6_RECVERR && ee->ee_origin == SO_EE_ORIGIN_ICMP6) {
                 int p = unat_peer(f, &to);
                 if (p < 0)
@@ -485,6 +491,46 @@ static void unat_errors(const struct arguments *args, struct unat_flow *f) {
                               f->saddr.ip4, f->source, dst, f->dns ? htons(53) : unat_port(&to), sizeof(struct udphdr) + (size_t) r);
         }
     }
+    return mtu;
+}
+
+// Sends a datagram of an IPv6 app, in fragments only if it came in fragments. One that does not fit the path gets a
+// Packet Too Big (RFC 8200 5), as from a router.
+static ssize_t unat_send6(const struct arguments *args, struct unat_flow *f, const uint8_t *pkt, size_t length,
+                          const union unat_sock *to, const uint8_t *data, size_t datalen) {
+    struct iovec iov = {(void *) data, datalen};
+    union {
+        struct cmsghdr c;
+        uint8_t buf[CMSG_SPACE(sizeof(int))];
+    } control;
+    struct msghdr msg;
+    memset(&control, 0, sizeof(control));
+    memset(&msg, 0, sizeof(msg));
+    msg.msg_name = (void *) &to->sa;
+    msg.msg_namelen = sizeof(to->in6);
+    msg.msg_iov = &iov;
+    msg.msg_iovlen = 1;
+    msg.msg_control = &control;
+    msg.msg_controllen = sizeof(control);
+    control.c.cmsg_level = IPPROTO_IPV6;
+    control.c.cmsg_type = IPV6_DONTFRAG;
+    control.c.cmsg_len = CMSG_LEN(sizeof(int));
+    *((int *) CMSG_DATA(&control.c)) = (pkt != args->ctx->nat->fragmented6);
+
+    ssize_t res = sendmsg(f->fd, &msg, MSG_NOSIGNAL);
+    for (int i = 0; i < 2 && res < 0 && errno != EAGAIN && errno != EINTR; i++) {
+        int err = errno;
+        uint32_t mtu = unat_errors(args, f);
+        if (mtu > 0)
+            icmp6_error(args, pkt, length, ICMP6_PACKET_TOO_BIG, 0, mtu);
+        if (mtu > 0 || i > 0) {
+            errno = err;
+            break;
+        }
+        // Perhaps the error of an earlier datagram, returned once instead of sending this one
+        res = sendmsg(f->fd, &msg, MSG_NOSIGNAL);
+    }
+    return res;
 }
 
 // Sends an allowed datagram of the app (pkt, from saddr:source to dst) to to, from its mapping's upstream socket
@@ -571,12 +617,8 @@ static void unat_forward(const struct arguments *args, const uint8_t *pkt, size_
     f->peers[slot].time = f->time;
 
     int err = 0;
-    ssize_t res = sendto(f->fd, data, datalen, MSG_NOSIGNAL, &to->sa, unat_socklen(to));
-    if (res < 0 && version == 6 && errno != EAGAIN && errno != EINTR) {
-        // An error of an earlier datagram is returned once instead of sending this one
-        unat_errors(args, f);
-        res = sendto(f->fd, data, datalen, MSG_NOSIGNAL, &to->sa, unat_socklen(to));
-    }
+    ssize_t res = (version == 6 ? unat_send6(args, f, pkt, length, to, data, datalen) :
+                   sendto(f->fd, data, datalen, MSG_NOSIGNAL, &to->sa, unat_socklen(to)));
     if (res < 0) {
         err = errno;
         if (err != EAGAIN && err != EINTR)
@@ -703,6 +745,7 @@ void unat_handle_udp6(const struct arguments *args, uint8_t *pkt, size_t length,
     to.in6.sin6_addr = ip->ip6_dst;
     to.in6.sin6_port = udp->dest;
     unat_forward(args, pkt, length, &saddr, udp->source, &dst, &to, 0, l4 + sizeof(struct udphdr), ulen - sizeof(struct udphdr), epoll_fd, full);
+    args->ctx->nat->fragmented6 = NULL;
 }
 
 // Event thread only: an upstream socket of a UDP mapping is readable or has errors
@@ -773,7 +816,7 @@ int unat_check(const struct arguments *args, int sessions, int maxsessions) {
     if (t == NULL)
         return 0;
     time_t now = time(NULL);
-    int next = 0;
+    int next = reasm6_check(args);
     struct unat_flow *f = t->uall;
     while (f != NULL) {
         struct unat_flow *n = f->next;
@@ -916,10 +959,6 @@ int unat_resend(const struct arguments *args) {
     return (int) (next < 0 ? -1 : next);
 }
 
-uint8_t *nat_reassemble6(const struct arguments *args, const uint8_t *pkt, size_t length, size_t frag, size_t *outlen) {
-    return NULL;
-}
-
 // IPv4 reassembly (RFC 791 3.2, RFC 1122 3.3.2, RFC 815 hole tracking by merged ranges). Returns a complete
 // datagram (ng_malloc, the caller frees) when pkt completes one, else NULL.
 uint8_t *nat_reassemble(const struct arguments *args, const uint8_t *pkt, size_t length, size_t *outlen) {
@@ -1015,7 +1054,149 @@ uint8_t *nat_reassemble(const struct arguments *args, const uint8_t *pkt, size_t
     return out;
 }
 
+static void reasm6_free(struct nat_reasm6 *r) {
+    if (r->buf != NULL)
+        ng_free(r->buf, __FILE__, __LINE__);
+    memset(r, 0, sizeof(*r));
+}
+
+// Gives up the IPv6 packets that miss fragments for too long (RFC 8200 4.5). Returns the seconds until the next one, 0 = none.
+static int reasm6_check(const struct arguments *args) {
+    struct nat_table *t = args->ctx->nat;
+    time_t now = time(NULL);
+    int next = 0;
+    for (int i = 0; i < NAT_REASM_MAX; i++) {
+        struct nat_reasm6 *r = &t->reasm6[i];
+        if (r->time == 0)
+            continue;
+        int left = (int) (r->time + NAT_REASM6_TIMEOUT - now);
+        if (left <= 0) {
+            if (r->buf != NULL && r->first > 0) {
+                uint8_t *pkt = ng_malloc(sizeof(r->hdr) + r->first, "reassembly time exceeded");
+                memcpy(pkt, r->hdr, sizeof(r->hdr));
+                memcpy(pkt + sizeof(r->hdr), r->buf, r->first);
+                icmp6_error(args, pkt, sizeof(r->hdr) + r->first, ICMP6_TIME_EXCEEDED, ICMP6_TIME_EXCEED_REASSEMBLY, 0);
+                ng_free(pkt, __FILE__, __LINE__);
+            }
+            reasm6_free(r);
+        } else if (next == 0 || left < next)
+            next = left;
+    }
+    return next;
+}
+
+// The packet of a fragment's headers and the whole payload, without the fragment header
+static uint8_t *reasm6_packet(const uint8_t *hdr, const uint8_t *data, size_t datalen, size_t *outlen) {
+    *outlen = sizeof(struct ip6_hdr) + datalen;
+    uint8_t *out = ng_malloc(*outlen, "reassembled6");
+    memcpy(out, hdr, sizeof(struct ip6_hdr));
+    memcpy(out + sizeof(struct ip6_hdr), data, datalen);
+    struct ip6_hdr *ip = (struct ip6_hdr *) out;
+    ip->ip6_nxt = hdr[sizeof(struct ip6_hdr)];
+    ip->ip6_plen = htons(datalen);
+    return out;
+}
+
+// IPv6 reassembly (RFC 8200 4.5). Overlapping fragments discard the packet (RFC 5722), an atomic fragment is a packet of
+// its own (RFC 6946).
+uint8_t *nat_reassemble6(const struct arguments *args, const uint8_t *pkt, size_t length, size_t frag, size_t *outlen) {
+    struct nat_table *t = args->ctx->nat;
+    const size_t hl = sizeof(struct ip6_hdr) + sizeof(struct ip6_frag);
+    if (frag != sizeof(struct ip6_hdr) || length < hl)
+        return NULL;
+    const struct ip6_hdr *ip = (const struct ip6_hdr *) pkt;
+    const struct ip6_frag *fh = (const struct ip6_frag *) (pkt + frag);
+    const uint8_t *data = pkt + hl;
+    size_t n = length - hl;
+    size_t off = ntohs(fh->ip6f_offlg) & 0xFFF8;
+    int more = ntohs(fh->ip6f_offlg) & 1;
+    uint32_t id = fh->ip6f_ident;
+
+    if (off == 0 && !more)
+        return reasm6_packet(pkt, data, n, outlen);
+    if (more && (n & 7)) {
+        icmp6_error(args, pkt, length, ICMP6_PARAM_PROB, ICMP6_PARAMPROB_HEADER, 4); // the payload length
+        return NULL;
+    }
+    if (off + n > 65535) {
+        icmp6_error(args, pkt, length, ICMP6_PARAM_PROB, ICMP6_PARAMPROB_HEADER, (uint32_t) frag + 2); // the fragment offset
+        return NULL;
+    }
+    if (n == 0)
+        return NULL;
+    if (off == 0 && fh->ip6f_nxt == IPPROTO_TCP && n < sizeof(struct tcphdr)) {
+        icmp6_error(args, pkt, length, ICMP6_PARAM_PROB, 3, 0); // the first fragment has not all headers (RFC 7112)
+        return NULL;
+    }
+
+    reasm6_check(args);
+    struct in6_addr saddr = ip->ip6_src, daddr = ip->ip6_dst;
+    struct nat_reasm6 *r = NULL, *freeslot = NULL;
+    for (int i = 0; i < NAT_REASM_MAX; i++) {
+        struct nat_reasm6 *x = &t->reasm6[i];
+        if (x->time == 0)
+            freeslot = x;
+        else if (x->id == id && memcmp(&x->saddr, &saddr, 16) == 0 && memcmp(&x->daddr, &daddr, 16) == 0)
+            r = x;
+    }
+    if (r == NULL) {
+        if (freeslot == NULL)
+            return NULL;
+        r = freeslot;
+        r->buf = ng_malloc(65536 + 8192, "reassembly6");
+        memset(r->buf + 65536, 0, 8192);
+        r->saddr = saddr;
+        r->daddr = daddr;
+        r->id = id;
+        r->time = time(NULL);
+    }
+    if (r->buf == NULL)
+        return NULL;
+
+    // The map has 2 for the unit that starts a fragment and 1 for its other ones
+    uint8_t *map = r->buf + 65536;
+    size_t from = off / 8, to = (off + n + 7) / 8;
+    int same = (map[from] == 2 && (to == 8192 || map[to] != 1) && memcmp(r->buf + off, data, n) == 0);
+    int overlap = 0;
+    for (size_t i = from; i < to; i++) {
+        overlap |= map[i];
+        if (i > from && map[i] != 1)
+            same = 0;
+    }
+    if (same && (more || r->total == off + n))
+        return NULL; // a duplicate
+    if (overlap || (r->total != 0 && (!more || off + n > r->total)) || (!more && r->end > off + n)) {
+        log_android(ANDROID_LOG_DEBUG, "Overlapping IPv6 fragments, packet discarded");
+        ng_free(r->buf, __FILE__, __LINE__);
+        r->buf = NULL;
+        return NULL;
+    }
+
+    memcpy(r->buf + off, data, n);
+    memset(map + from, 1, to - from);
+    map[from] = 2;
+    r->received += n;
+    if (off + n > r->end)
+        r->end = off + n;
+    if (off == 0) {
+        memcpy(r->hdr, pkt, hl);
+        r->first = n;
+    }
+    if (!more)
+        r->total = off + n;
+    if (r->received != r->total)
+        return NULL;
+
+    uint8_t *out = reasm6_packet(r->hdr, r->buf, r->total, outlen);
+    reasm6_free(r);
+    t->fragmented6 = out;
+    log_android(ANDROID_LOG_DEBUG, "Reassembled a %zu-byte IPv6 packet", *outlen);
+    return out;
+}
+
 void nat_reasm_free(struct nat_table *t) {
+    for (int i = 0; i < NAT_REASM_MAX; i++)
+        reasm6_free(&t->reasm6[i]);
     for (int i = 0; i < NAT_REASM_MAX; i++)
         if (t->reasm[i].buf != NULL) {
             ng_free(t->reasm[i].buf, __FILE__, __LINE__);
