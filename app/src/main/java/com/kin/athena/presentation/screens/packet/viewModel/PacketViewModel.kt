@@ -25,6 +25,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kin.athena.core.logging.Logger
+import com.kin.athena.core.utils.extensions.normalizeIp
 import com.kin.athena.domain.model.Ip
 import com.kin.athena.domain.model.Log
 import com.kin.athena.domain.usecase.log.LogUseCases
@@ -64,10 +65,13 @@ class PacketViewModel @Inject constructor(
         }
     }
 
+    // An older rule can hold the same address in another spelling
+    fun blockedIps(ip: String): List<Ip> = _blockedIps.value.filter { it.ip == ip || it.ip.normalizeIp() == ip }
+
     fun deleteIp(ip: String) {
         Logger.debug { "[UI] IP filter remove ip=$ip (from packet log)" }
         viewModelScope.launch {
-            networkFilterUseCases.deleteIp.execute(ip)
+            blockedIps(ip).forEach { networkFilterUseCases.deleteIp.execute(it.ip) }
             firewallManager.updateFirewallRules(null)
         }
     }

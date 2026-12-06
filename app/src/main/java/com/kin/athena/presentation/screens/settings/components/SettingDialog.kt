@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.kin.athena.R
+import com.kin.athena.core.utils.extensions.toIpBytes
 import com.kin.athena.presentation.components.material.MaterialTextField
 
 @Composable
@@ -96,31 +97,11 @@ fun IpDialog(
     onValueChange: (TextFieldValue) -> Unit,
     onFinished: () -> Unit,
     allowOnlyIPv4: Boolean = false,
-    allowOnlyIPv6: Boolean = false,
 ) {
     val context = LocalContext.current
 
     fun isValidIp(ip: String): Boolean {
-        val ipv4Regex = Regex(
-            "^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$"
-        )
-        val ipv6Regex = Regex(
-            "^(([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|(([0-9a-fA-F]{1,4}:){1,7}:)|(([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4})|" +
-                    "(([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2})|(([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3})|" +
-                    "(([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4})|(([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5})|" +
-                    "([0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6}))|(:((:[0-9a-fA-F]{1,4}){1,7}|:))|" +
-                    "(fe80:(:[0-9a-fA-F]{0,4}){0,4}%[0-9a-zA-Z]{1,})|" +
-                    "::(ffff(:0{1,4}){0,1}:){0,1}((25[0-5]|(2[0-4]|1{0,1}[0-9]|[1-9]|)[0-9])\\.){3,3}" +
-                    "(25[0-5]|(2[0-4]|1{0,1}[0-9]|[1-9]|)[0-9])|" +
-                    "([0-9a-fA-F]{1,4}:){1,4}:((25[0-5]|(2[0-4]|1{0,1}[0-9]|[1-9]|)[0-9])\\.){3,3}" +
-                    "(25[0-5]|(2[0-4]|1{0,1}[0-9]|[1-9]|)[0-9]))$"
-        )
-
-        return when {
-            allowOnlyIPv4 -> ipv4Regex.matches(ip)
-            allowOnlyIPv6 -> ipv6Regex.matches(ip)
-            else -> ipv4Regex.matches(ip) || ipv6Regex.matches(ip)
-        }
+        return ip.toIpBytes() != null && !(allowOnlyIPv4 && ':' in ip)
     }
 
     SettingDialog(
@@ -132,7 +113,6 @@ fun IpDialog(
             Text(
                 text = when {
                     allowOnlyIPv4 -> "IPv4 Address"
-                    allowOnlyIPv6 -> "IPv6 Address"
                     else -> "IP Address"
                 },
                 style = MaterialTheme.typography.labelMedium,
@@ -153,7 +133,6 @@ fun IpDialog(
                     onValueChange = onValueChange,
                     placeholder = when {
                         allowOnlyIPv4 -> "192.168.1.1"
-                        allowOnlyIPv6 -> "2001:db8::1"
                         else -> "Enter IP address"
                     },
                     singleLine = true,

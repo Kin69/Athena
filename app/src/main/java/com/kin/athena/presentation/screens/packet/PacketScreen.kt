@@ -94,7 +94,7 @@ private fun PacketDetails(log: Log, packetViewModel: PacketViewModel) {
                 title = stringResource(id = R.string.packet_block),
                 description = stringResource(id = R.string.packet_block_desc, log.destinationIP),
                 actionType = SettingType.SWITCH,
-                variable = packetViewModel.blockedIps.value.contains(Ip(ip = log.destinationIP)),
+                variable = packetViewModel.blockedIps(log.destinationIP).isNotEmpty(),
                 onSwitchEnabled = {
                     if (it) {
                         packetViewModel.addIp(Ip(ip = log.destinationIP))
@@ -124,13 +124,13 @@ private fun PacketDetails(log: Log, packetViewModel: PacketViewModel) {
             SettingsBox(
                 icon = IconType.VectorIcon(Icons.Rounded.LocationOn),
                 title = stringResource(id = R.string.packet_source),
-                description = "${log.sourceIP}:${log.sourcePort}",
+                description = socketAddress(log.sourceIP, log.sourcePort),
                 actionType = SettingType.TEXT
             )
             SettingsBox(
                 icon = IconType.VectorIcon(Icons.Rounded.LocationOn),
                 title = stringResource(id = R.string.packet_destination),
-                description = "${log.destinationIP}:${log.destinationPort}",
+                description = socketAddress(log.destinationIP, log.destinationPort),
                 actionType = SettingType.TEXT
             )
         }
@@ -163,3 +163,5 @@ private fun PacketDetails(log: Log, packetViewModel: PacketViewModel) {
         }
     }
 }
+
+private fun socketAddress(ip: String, port: String): String = if (':' in ip) "[$ip]:$port" else "$ip:$port"

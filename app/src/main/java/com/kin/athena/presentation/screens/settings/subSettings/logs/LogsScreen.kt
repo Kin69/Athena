@@ -494,7 +494,7 @@ fun LogDetails(logs: List<Log>, navController: NavController) {
                         modifier = Modifier
                             .weight(2f)
                             .padding(horizontal = 8.dp),
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center
                     )

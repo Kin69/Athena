@@ -19,6 +19,7 @@ package com.kin.athena.domain.usecase.networkFilter
 
 import com.kin.athena.core.utils.Error
 import com.kin.athena.core.utils.Result
+import com.kin.athena.core.utils.extensions.normalizeIp
 import com.kin.athena.domain.model.Ip
 import com.kin.athena.domain.repository.NetworkFilterRepository
 import javax.inject.Inject
@@ -28,7 +29,7 @@ class AddIp @Inject constructor(
 ) {
     suspend fun execute(ip: Ip): Result<Unit, Error> {
         return try {
-            networkFilterRepository.insertIp(ip)
+            networkFilterRepository.insertIp(Ip(ip.ip.normalizeIp() ?: ip.ip))
             Result.Success(Unit)
         } catch (e: Exception) {
             Result.Failure(Error.ServerError(e.message ?: "Error while adding ip $ip"))

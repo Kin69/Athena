@@ -394,9 +394,10 @@ private fun PackageDetails(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = if (pair.first.length > 20) "${pair.first.take(20)}..." else pair.first
+                                        text = pair.first,
+                                        modifier = Modifier.weight(1f)
                                     )
-                                    Spacer(modifier = Modifier.weight(1f))
+                                    Spacer(modifier = Modifier.width(20.dp))
                                     Text(text = pair.second.toString())
                                     Spacer(modifier = Modifier.width(20.dp))
                                     Icon(
