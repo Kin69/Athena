@@ -17,7 +17,7 @@
     Copyright 2015-2024 by Marcel Bokhorst (M66B)
 */
 
-// IPv4 UDP relay of the kernel TCP engine, after SagerNet/sing-tun's UDP NAT (GPL-3.0-or-later):
+// UDP relay of the kernel TCP engine, after SagerNet/sing-tun's UDP NAT (GPL-3.0-or-later):
 // - one upstream socket per app source address and port, whatever the destination (endpoint-independent mapping,
 //   RFC 4787 REQ-1), protected from the VPN;
 // - a reply is accepted only from an address and port the app sent to, and reaches the app with its real source
@@ -28,8 +28,10 @@
 // - ICMP errors for the flow (IP_RECVERR) go back to the app as ICMP (RFC 1122 4.1.3.3, RFC 5508 REQ-4);
 // - a blocked new flow gets ICMP administratively prohibited (RFC 5508 REQ-8), DNS queries keep the blocked answer;
 // - the mapping lives UNAT_TIMEOUT seconds without traffic (RFC 4787 REQ-5, REQ-11), less as the sessions fill up;
-// - the UDP length and a nonzero checksum are verified before anything is used (RFC 768, RFC 1122 4.1.3.4).
-// IPv4 fragments are reassembled before this (nat_reassemble), and replies larger than the tun MTU are fragmented.
+// - the UDP length and a nonzero checksum are verified before anything is used (RFC 768, RFC 1122 4.1.3.4), and IPv6
+//   has no zero checksum (RFC 8200 8.1).
+// Fragments are reassembled before this (nat_reassemble), and replies larger than the tun MTU are fragmented.
+// IPv6 apps have their own flows and AF_INET6 sockets. Without IPv6 upstream their first datagram is refused at once.
 
 #include "ip6.h"
 
@@ -147,6 +149,21 @@ void unat_write6(const struct arguments *args, struct in6_addr saddr, struct in6
     ng_free(buf, __FILE__, __LINE__);
 }
 
+static void write_udp6(const struct arguments *args, struct in6_addr saddr, __be16 source, struct in6_addr daddr, __be16 dest, const uint8_t *data, size_t datalen) {
+    size_t len = sizeof(struct udphdr) + datalen;
+    uint8_t *l4 = ng_malloc(len, "udp6 write");
+    struct udphdr *udp = (struct udphdr *) l4;
+    udp->source = source;
+    udp->dest = dest;
+    udp->len = htons(len);
+    udp->check = 0;
+    memcpy(l4 + sizeof(struct udphdr), data, datalen);
+    uint16_t sum = ~calc_checksum(unat_pseudo6(saddr, daddr, IPPROTO_UDP, len), l4, len);
+    udp->check = (sum == 0 ? 0xFFFF : sum);
+    unat_write6(args, saddr, daddr, IPPROTO_UDP, l4, len);
+    ng_free(l4, __FILE__, __LINE__);
+}
+
 // An ICMP error to the app about its datagram inner_src:sport -> inner_dst:dport (RFC 792: IP header + 8 bytes)
 static void write_icmp4_error(const struct arguments *args, __be32 from, __be32 app, uint8_t type, uint8_t code, uint32_t info,
                               __be32 inner_src, __be16 sport, __be32 inner_dst, __be16 dport, size_t inner_udplen) {
@@ -243,7 +260,17 @@ static int unat_socket(const struct arguments *args, int family, uint64_t net) {
         log_android(ANDROID_LOG_WARN, "UDP relay: binding the DNS socket to network %llu error %d: %s",
                     (unsigned long long) net, errno, strerror(errno));
     int on = 1;
-    setsockopt(sock, SOL_IP, IP_RECVERR, &on, sizeof(on));
+    if (family == AF_INET)
+        setsockopt(sock, SOL_IP, IP_RECVERR, &on, sizeof(on));
+    else {
+        // Never IPv4 through a mapped address, the IPv4 rules have not seen it
+        if (setsockopt(sock, IPPROTO_IPV6, IPV6_V6ONLY, &on, sizeof(on))) {
+            log_android(ANDROID_LOG_ERROR, "UDP relay: IPV6_V6ONLY error %d: %s", errno, strerror(errno));
+            close(sock);
+            return -1;
+        }
+        setsockopt(sock, IPPROTO_IPV6, IPV6_RECVERR, &on, sizeof(on));
+    }
     return sock;
 }
 
@@ -381,8 +408,87 @@ int unat_active(const struct arguments *args) {
     return (t == NULL ? 0 : t->uflows);
 }
 
+static int unat_peer(const struct unat_flow *f, const union unat_sock *from) {
+    for (int i = 0; i < f->npeers; i++)
+        if (unat_same_sock(&f->peers[i].to, from))
+            return i;
+    return -1;
+}
+
+// An ICMPv6 error about the app's datagram to dst:dest, of which data is the start
+static void unat_error6(const struct arguments *args, const struct unat_flow *f, struct in6_addr from, struct in6_addr dst, __be16 dest,
+                        const struct sock_extended_err *ee, const uint8_t *data, size_t datalen) {
+    uint8_t pkt[sizeof(struct ip6_hdr) + sizeof(struct udphdr) + 64] __attribute__((aligned(4)));
+    struct ip6_hdr *ip = (struct ip6_hdr *) pkt;
+    struct udphdr *udp = (struct udphdr *) (pkt + sizeof(struct ip6_hdr));
+    size_t length = sizeof(pkt) - 64 + datalen;
+    memset(pkt, 0, sizeof(pkt));
+    ip->ip6_vfc = IPV6_VERSION;
+    ip->ip6_plen = htons(sizeof(struct udphdr) + datalen);
+    ip->ip6_nxt = IPPROTO_UDP;
+    ip->ip6_hlim = IPDEFTTL;
+    ip->ip6_src = f->saddr.ip6;
+    ip->ip6_dst = dst;
+    udp->source = f->source;
+    udp->dest = dest;
+    udp->len = htons(sizeof(struct udphdr) + datalen);
+    memcpy(udp + 1, data, datalen);
+    udp->check = ~calc_checksum(unat_pseudo6(ip->ip6_src, dst, IPPROTO_UDP, sizeof(struct udphdr) + datalen), (uint8_t *) udp, sizeof(struct udphdr) + datalen);
+    icmp6_error_from(args, from, pkt, length, ee->ee_type, ee->ee_code, ee->ee_info);
+}
+
+// ICMP errors the kernel queued for the flow's datagrams (IP_RECVERR), passed on to the app
+static void unat_errors(const struct arguments *args, struct unat_flow *f) {
+    for (int n = 0; n < 16; n++) {
+        uint8_t data[64];
+        uint8_t control[256];
+        union unat_sock to;
+        struct iovec iov = {data, sizeof(data)};
+        struct msghdr msg;
+        memset(&to, 0, sizeof(to));
+        memset(&msg, 0, sizeof(msg));
+        msg.msg_name = &to;
+        msg.msg_namelen = sizeof(to);
+        msg.msg_iov = &iov;
+        msg.msg_iovlen = 1;
+        msg.msg_control = control;
+        msg.msg_controllen = sizeof(control);
+        ssize_t r = recvmsg(f->fd, &msg, MSG_ERRQUEUE | MSG_DONTWAIT);
+        if (r < 0)
+            return;
+        for (struct cmsghdr *c = CMSG_FIRSTHDR(&msg); c != NULL; c = CMSG_NXTHDR(&msg, c)) {
+            struct sock_extended_err *ee = (struct sock_extended_err *) CMSG_DATA(c);
+            if (c->cmsg_level == IPPROTO_IPV6 && c->cmsg_type == IPV6_RECVERR && ee->ee_origin == SO_EE_ORIGIN_ICMP6) {
+                int p = unat_peer(f, &to);
+                if (p < 0)
+                    continue;
+                struct sockaddr_in6 *offender = (struct sockaddr_in6 *) SO_EE_OFFENDER(ee);
+                int known = (offender->sin6_family == AF_INET6 && !IN6_IS_ADDR_LINKLOCAL(&offender->sin6_addr));
+                log_android(ANDROID_LOG_DEBUG, "UDP relay: ICMPv6 %u/%u for :%u -> :%u, passed to the app",
+                            ee->ee_type, ee->ee_code, ntohs(f->source), ntohs(unat_port(&to)));
+                unat_error6(args, f, known ? offender->sin6_addr : f->peers[p].dst.ip6, f->peers[p].dst.ip6, unat_port(&to), ee, data, (size_t) r);
+                continue;
+            }
+            if (c->cmsg_level != SOL_IP || c->cmsg_type != IP_RECVERR)
+                continue;
+            if (ee->ee_origin != SO_EE_ORIGIN_ICMP)
+                continue;
+            int p = unat_peer(f, &to);
+            if (p < 0)
+                continue;
+            struct sockaddr_in *offender = (struct sockaddr_in *) SO_EE_OFFENDER(ee);
+            __be32 dst = f->peers[p].dst.ip4; // what the app sent to (198.18.0.1 for the VPN DNS)
+            __be32 from = (f->dns || offender->sin_family != AF_INET ? dst : offender->sin_addr.s_addr);
+            log_android(ANDROID_LOG_DEBUG, "UDP relay: ICMP %u/%u for :%u -> :%u, passed to the app",
+                        ee->ee_type, ee->ee_code, ntohs(f->source), ntohs(unat_port(&to)));
+            write_icmp4_error(args, from, f->saddr.ip4, ee->ee_type, ee->ee_code, ee->ee_info,
+                              f->saddr.ip4, f->source, dst, f->dns ? htons(53) : unat_port(&to), sizeof(struct udphdr) + (size_t) r);
+        }
+    }
+}
+
 // Sends an allowed datagram of the app (pkt, from saddr:source to dst) to to, from its mapping's upstream socket
-static void unat_forward(const struct arguments *args, const uint8_t *pkt, const union unat_addr *saddr, __be16 source, const union unat_addr *dst,
+static void unat_forward(const struct arguments *args, const uint8_t *pkt, size_t length, const union unat_addr *saddr, __be16 source, const union unat_addr *dst,
                          union unat_sock *to, uint8_t dns, const uint8_t *data, size_t datalen, int epoll_fd, int full) {
     struct nat_table *t = args->ctx->nat;
     uint8_t version = pkt[0] >> 4;
@@ -402,7 +508,8 @@ static void unat_forward(const struct arguments *args, const uint8_t *pkt, const
         f = NULL;
     }
 
-    if (f == NULL) {
+    int created = (f == NULL);
+    if (created) {
         if (full)
             return;
         int sock = unat_socket(args, to->sa.sa_family, net);
@@ -464,12 +571,28 @@ static void unat_forward(const struct arguments *args, const uint8_t *pkt, const
     f->peers[slot].time = f->time;
 
     int err = 0;
-    if (sendto(f->fd, data, datalen, MSG_NOSIGNAL, &to->sa, unat_socklen(to)) < 0) {
+    ssize_t res = sendto(f->fd, data, datalen, MSG_NOSIGNAL, &to->sa, unat_socklen(to));
+    if (res < 0 && version == 6 && errno != EAGAIN && errno != EINTR) {
+        // An error of an earlier datagram is returned once instead of sending this one
+        unat_errors(args, f);
+        res = sendto(f->fd, data, datalen, MSG_NOSIGNAL, &to->sa, unat_socklen(to));
+    }
+    if (res < 0) {
         err = errno;
         if (err != EAGAIN && err != EINTR)
             log_android(ANDROID_LOG_DEBUG, "UDP relay: sendto :%u error %d: %s", ntohs(unat_port(to)), err, strerror(err));
-    } else
+    } else {
+        f->alive = 1;
         f->sent += datalen;
+    }
+
+    // No IPv6 upstream: the app hears it at once and uses IPv4. A flow that worked before waits out a network switch.
+    if (version == 6 && unat_no_network(err) && !f->alive) {
+        icmp6_error(args, pkt, length, ICMP6_DST_UNREACH, 6, 0); // reject route: a connected socket ignores codes 0 and 3
+        if (created)
+            unat_free(t, f);
+        return;
+    }
 
     // A DNS query is kept until its answer: sent again if none comes in DNS_RESEND_MS, at once when the network is
     // lost (unat_clear), and every DNS_RETRY_MS while there is no network to send it on
@@ -541,53 +664,45 @@ void unat_handle_udp(const struct arguments *args, uint8_t *pkt, size_t length, 
     to.in4.sin_family = AF_INET;
     to.in4.sin_addr.s_addr = ip->daddr;
     to.in4.sin_port = udp->dest;
-    unat_forward(args, pkt, &saddr, udp->source, &dst, &to, dns, data, datalen, epoll_fd, full);
+    unat_forward(args, pkt, length, &saddr, udp->source, &dst, &to, dns, data, datalen, epoll_fd, full);
 }
 
-static int unat_peer(const struct unat_flow *f, const union unat_sock *from) {
-    for (int i = 0; i < f->npeers; i++)
-        if (unat_same_sock(&f->peers[i].to, from))
-            return i;
-    return -1;
-}
-
-// ICMP errors the kernel queued for the flow's datagrams (IP_RECVERR), passed on to the app
-static void unat_errors(const struct arguments *args, struct unat_flow *f) {
-    for (int n = 0; n < 16; n++) {
-        uint8_t data[64];
-        uint8_t control[256];
-        union unat_sock to;
-        struct iovec iov = {data, sizeof(data)};
-        struct msghdr msg;
-        memset(&to, 0, sizeof(to));
-        memset(&msg, 0, sizeof(msg));
-        msg.msg_name = &to;
-        msg.msg_namelen = sizeof(to);
-        msg.msg_iov = &iov;
-        msg.msg_iovlen = 1;
-        msg.msg_control = control;
-        msg.msg_controllen = sizeof(control);
-        ssize_t r = recvmsg(f->fd, &msg, MSG_ERRQUEUE | MSG_DONTWAIT);
-        if (r < 0)
-            return;
-        for (struct cmsghdr *c = CMSG_FIRSTHDR(&msg); c != NULL; c = CMSG_NXTHDR(&msg, c)) {
-            if (c->cmsg_level != SOL_IP || c->cmsg_type != IP_RECVERR)
-                continue;
-            struct sock_extended_err *ee = (struct sock_extended_err *) CMSG_DATA(c);
-            if (ee->ee_origin != SO_EE_ORIGIN_ICMP)
-                continue;
-            int p = unat_peer(f, &to);
-            if (p < 0)
-                continue;
-            struct sockaddr_in *offender = (struct sockaddr_in *) SO_EE_OFFENDER(ee);
-            __be32 dst = f->peers[p].dst.ip4; // what the app sent to (198.18.0.1 for the VPN DNS)
-            __be32 from = (f->dns || offender->sin_family != AF_INET ? dst : offender->sin_addr.s_addr);
-            log_android(ANDROID_LOG_DEBUG, "UDP relay: ICMP %u/%u for :%u -> :%u, passed to the app",
-                        ee->ee_type, ee->ee_code, ntohs(f->source), ntohs(unat_port(&to)));
-            write_icmp4_error(args, from, f->saddr.ip4, ee->ee_type, ee->ee_code, ee->ee_info,
-                              f->saddr.ip4, f->source, dst, f->dns ? htons(53) : unat_port(&to), sizeof(struct udphdr) + (size_t) r);
-        }
+// Event thread only: an IPv6 UDP datagram from an app (header validated, reassembled)
+void unat_handle_udp6(const struct arguments *args, uint8_t *pkt, size_t length, uint8_t *l4, int epoll_fd, int full) {
+    struct ip6_hdr *ip = (struct ip6_hdr *) pkt;
+    struct udphdr *udp = (struct udphdr *) l4;
+    size_t l4len = length - (l4 - pkt);
+    if (l4len < sizeof(struct udphdr))
+        return;
+    uint16_t ulen = ntohs(udp->len);
+    if (ulen < sizeof(struct udphdr) || ulen > l4len) {
+        log_android(ANDROID_LOG_DEBUG, "UDP relay: length %u outside 8..%zu, dropped", ulen, l4len);
+        return;
     }
+    if (udp->check == 0 || calc_checksum(unat_pseudo6(ip->ip6_src, ip->ip6_dst, IPPROTO_UDP, ulen), l4, ulen) != 0xFFFF) {
+        log_android(ANDROID_LOG_DEBUG, "UDP relay: bad checksum, dropped");
+        return;
+    }
+    if (ulen < l4len) {
+        length = (l4 - pkt) + ulen;
+        ip->ip6_plen = htons(length - sizeof(struct ip6_hdr));
+    }
+
+    if (!filter_udp_packet(args, pkt, length, "TUN_IN")) {
+        if (ntohs(udp->dest) != 53)
+            icmp6_error(args, pkt, length, ICMP6_DST_UNREACH, ICMP6_DST_UNREACH_ADMIN, 0);
+        return;
+    }
+
+    union unat_addr saddr, dst;
+    saddr.ip6 = ip->ip6_src;
+    dst.ip6 = ip->ip6_dst;
+    union unat_sock to;
+    memset(&to, 0, sizeof(to));
+    to.in6.sin6_family = AF_INET6;
+    to.in6.sin6_addr = ip->ip6_dst;
+    to.in6.sin6_port = udp->dest;
+    unat_forward(args, pkt, length, &saddr, udp->source, &dst, &to, 0, l4 + sizeof(struct udphdr), ulen - sizeof(struct udphdr), epoll_fd, full);
 }
 
 // Event thread only: an upstream socket of a UDP mapping is readable or has errors
@@ -644,8 +759,11 @@ void unat_event(const struct arguments *args, const struct epoll_event *ev) {
             if (clamped > 0)
                 log_android(ANDROID_LOG_DEBUG, "UDP relay: negative DNS answer for :%u, %d TTLs lowered to %d s", ntohs(f->source), clamped, NEGATIVE_DNS_TTL);
         }
-        write_udp4(args, f->dns ? htonl(VPN_DNS4) : from.in4.sin_addr.s_addr, f->dns ? htons(53) : unat_port(&from),
-                   f->saddr.ip4, f->source, t->buf, (size_t) r);
+        if (f->version == 6)
+            write_udp6(args, from.in6.sin6_addr, unat_port(&from), f->saddr.ip6, f->source, t->buf, (size_t) r);
+        else
+            write_udp4(args, f->dns ? htonl(VPN_DNS4) : from.in4.sin_addr.s_addr, f->dns ? htons(53) : unat_port(&from),
+                       f->saddr.ip4, f->source, t->buf, (size_t) r);
     }
 }
 
@@ -796,6 +914,10 @@ int unat_resend(const struct arguments *args) {
         f = f->next;
     }
     return (int) (next < 0 ? -1 : next);
+}
+
+uint8_t *nat_reassemble6(const struct arguments *args, const uint8_t *pkt, size_t length, size_t frag, size_t *outlen) {
+    return NULL;
 }
 
 // IPv4 reassembly (RFC 791 3.2, RFC 1122 3.3.2, RFC 815 hole tracking by merged ranges). Returns a complete

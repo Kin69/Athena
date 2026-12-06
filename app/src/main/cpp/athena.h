@@ -284,6 +284,7 @@ struct unat_flow {
     long long dns_resend_at; // get_ms() of the next send of dns_query, 0 = none
     struct unat_peer peers[UNAT_PEERS];
     int npeers;
+    uint8_t alive; // a datagram went out
     uint64_t sent;
     uint64_t received;
 };
