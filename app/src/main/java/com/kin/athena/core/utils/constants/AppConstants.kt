@@ -59,6 +59,8 @@ object AppConstants {
             "https://raw.githubusercontent.com/DandelionSprout/adfilt/master/Alternate%20versions%20Anti-Malware%20List/AntiMalwareHosts.txt",
             // HaGeZi Threat Intelligence Feeds (mini): malware, phishing and scam names. About 5,000 of DandelionSprout's are not in it.
             "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/tif.mini.txt",
+            // CERT Polska's Warning List: phishing and scam domains, updated hourly. Free for any use, including commercial.
+            "https://hole.cert.pl/domains/v2/domains_adblock.txt",
         )
         val AD_PROTECTION = listOf(
             // HaGeZi Multi Pro: ads, trackers, metrics and telemetry, with few false positives

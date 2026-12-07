@@ -175,8 +175,9 @@ object BlocklistParser {
     /**
      * [rule] with the ABP modifiers that follow [start] in [line], or null when one of them makes the rule about
      * something else than a DNS query for the host. Like AdGuard Home, "$important", "$badfilter" and negated request
-     * types are kept, and every other modifier ("$third-party", "$domain=", "$script", "$popup", "$document",
-     * "$denyallow=", "$dnstype=", "$client=", ...) skips the rule.
+     * types are kept. "$all" blocks every request to the host, which for DNS is the plain rule. Every other
+     * modifier ("$third-party", "$domain=", "$script", "$popup", "$document", "$denyallow=", "$dnstype=", "$client=",
+     * ...) skips the rule.
      */
     private fun withModifiers(rule: BlocklistRule, line: String, start: Int): BlocklistRule? {
         var important = false
@@ -185,6 +186,7 @@ object BlocklistParser {
             when (modifier.trim()) {
                 "important" -> important = true
                 "badfilter" -> badFilter = true
+                "all" -> {}
                 in NEGATED_REQUEST_TYPES -> {}
                 else -> return null
             }
