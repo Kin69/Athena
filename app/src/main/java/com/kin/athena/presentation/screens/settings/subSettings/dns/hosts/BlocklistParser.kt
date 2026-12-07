@@ -141,6 +141,8 @@ object BlocklistParser {
             val domain = line.substring(4, line.indexOf("^"))
                 .lowercase()
                 .trim()
+                // "@@||*.x^" allows x and its subdomains, as "||*.x^" blocks them
+                .removePrefix("*.")
 
             if (domain.isNotEmpty() && isValidDomain(domain)) {
                 return BlocklistRule.WhitelistDomain(domain)
