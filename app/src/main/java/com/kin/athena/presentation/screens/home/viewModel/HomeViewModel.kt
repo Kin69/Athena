@@ -36,7 +36,6 @@ import com.kin.athena.core.utils.extensions.currentApplication
 import com.kin.athena.core.utils.extensions.getApplicationIcon
 import com.kin.athena.core.utils.extensions.refreshUpdatedApplication
 import com.kin.athena.data.service.PackageScanner
-import com.kin.athena.data.service.PrivateDnsMonitor
 import com.kin.athena.domain.model.Application
 import com.kin.athena.domain.model.PackageChange
 import com.kin.athena.domain.model.Settings
@@ -56,10 +55,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -74,8 +71,7 @@ class HomeViewModel @Inject constructor(
     val firewallManager: FirewallManager,
     val shizukuController: ShizukuFirewallController,
     val rootFirewall: RootFirewall,
-    private val hostsManager: HostsManager,
-    privateDnsMonitor: PrivateDnsMonitor
+    private val hostsManager: HostsManager
 ) : ViewModel() {
     
     // Professional state management
@@ -142,10 +138,6 @@ class HomeViewModel @Inject constructor(
     val firewallClicked: State<Boolean> get() = _firewallClicked
 
     val rootAccess: StateFlow<RootAccess> = RootShell.access
-
-    // The strict Private DNS hostname that gets around the DNS blocklists in VPN mode, see PrivateDnsMonitor
-    val privateDnsHostname: StateFlow<String?> =
-        privateDnsMonitor.strictHostname.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val _oldHostsFile = mutableStateOf(false)
     val oldHostsFile: State<Boolean> get() = _oldHostsFile

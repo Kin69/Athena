@@ -199,12 +199,10 @@ class RuleHandler @Inject constructor(
 
         // A custom allowlist entry overrides the DNS blocklists, as it overrides the custom blocklist. So does the name of
         // Android's Private DNS server in strict mode, which lists of encrypted DNS servers have: Android can look it up
-        // through the VPN's DNS, and in strict mode no name resolves without it. Not Firefox's canary, which the DNS rule
-        // always blocks, also while signing in to a captive portal.
-        val canary = dnsModel != null && DNSRule.isFirefoxCanary(dnsModel.domainName)
-        val allowlisted = !canary && dnsModel != null && (customDomainRule?.isAllowlisted(dnsModel.domainName) == true ||
+        // through the VPN's DNS, and in strict mode no name resolves without it.
+        val allowlisted = dnsModel != null && (customDomainRule?.isAllowlisted(dnsModel.domainName) == true ||
             isPrivateDnsServer(dnsModel.domainName))
-        val signIn = captiveSignIn && !canary
+        val signIn = captiveSignIn
         var result = FirewallResult.ACCEPT
         var decidedBy: FirewallRule? = null
         packet.apply {

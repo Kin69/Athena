@@ -159,7 +159,6 @@
         <item quantity="one">%d system app can\'t be blocked in root mode</item>
         <item quantity="other">%d system apps can\'t be blocked in root mode</item>
     </plurals>
-    <string name="home_private_dns_strict">Private DNS (%1$s) gets around domain blocking. Tap and set Private DNS to Automatic or Off</string>
     <string name="home_restore_hosts">Restore the hosts file</string>
     <string name="home_restore_hosts_desc">An older version of Athena left its blocklist in your hosts file. Restore the original with root</string>
     <string name="home_shizuku_waiting">Start or restart Shizuku to turn the firewall on</string>

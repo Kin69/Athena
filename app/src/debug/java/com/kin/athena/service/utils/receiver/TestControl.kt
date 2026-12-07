@@ -43,7 +43,6 @@ import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.HostSt
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.RuleDatabase
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.RuleDatabaseUpdateWorker
 import com.kin.athena.service.firewall.model.FirewallResult
-import com.kin.athena.service.firewall.rule.DNSRule
 import com.kin.athena.service.firewall.utils.FirewallStatus
 import com.kin.athena.service.utils.manager.FirewallManager
 import com.kin.athena.service.utils.manager.FirewallMode
@@ -486,7 +485,6 @@ class TestControl @Inject constructor(
                 val shadow = found?.second.orEmpty()
                 val by = when (log.packetStatus) {
                     FirewallResult.DNS_BLOCKED -> when {
-                        DNSRule.isFirefoxCanary(name) -> "canary"
                         inLists.isNotEmpty() -> "list"
                         matcher == null -> ""
                         else -> "other"

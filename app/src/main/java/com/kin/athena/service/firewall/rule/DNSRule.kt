@@ -31,14 +31,6 @@ class DNSRule @Inject constructor(
 ) : FirewallRule {
     private var isDnsBlockingEnabled = true
 
-    companion object {
-        // Firefox's canary domain: blocked, Firefox does not use its own DNS over HTTPS, which the blocklists cannot
-        // see. Blocked while DNS blocking is on, whatever the lists and allowlists say.
-        private const val FIREFOX_CANARY = "use-application-dns.net"
-
-        fun isFirefoxCanary(name: String): Boolean = name.trimEnd('.').equals(FIREFOX_CANARY, ignoreCase = true)
-    }
-
     suspend fun updateBlocklist(progressCallback: (suspend (Int) -> Unit)? = null) {
         val startedAt = SystemClock.uptimeMillis()
         Logger.debug { "[Blocklist] DNS rule reloading the blocklist, blocking=$isDnsBlockingEnabled" }
@@ -72,10 +64,6 @@ class DNSRule @Inject constructor(
         }
         
         dnsModel?.let {
-            if (isFirefoxCanary(dnsModel.domainName)) {
-                Logger.info("Blocked ${dnsModel.domainName}, Firefox turns off its own DNS over HTTPS")
-                return FirewallResult.DNS_BLOCKED
-            }
             if (ruleDatabase.isBlocked(dnsModel.domainName)) {
                 Logger.info("Blocked ${dnsModel.domainName}")
                 return FirewallResult.DNS_BLOCKED

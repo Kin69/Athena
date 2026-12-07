@@ -130,7 +130,6 @@ import com.kin.athena.presentation.screens.settings.components.SettingDialog
 import com.kin.athena.presentation.screens.settings.components.SettingType
 import com.kin.athena.presentation.screens.settings.components.SettingsBox
 import com.kin.athena.presentation.components.material.MaterialText
-import com.kin.athena.presentation.screens.home.components.PrivateDnsStatusLine
 import com.kin.athena.presentation.screens.home.components.RootStatusLine
 import com.kin.athena.presentation.screens.home.components.message
 import com.kin.athena.presentation.screens.home.components.ShizukuStatusLine
@@ -191,7 +190,6 @@ fun HomeScreen(
     val rootAccess = homeViewModel.rootAccess.collectAsState()
     val rootMessage = homeViewModel.rootFirewall.message.collectAsState()
     val rootNotBlockable = homeViewModel.rootFirewall.notBlockable.collectAsState()
-    val privateDnsHostname = homeViewModel.privateDnsHostname.collectAsState()
     val isShizukuMode = settingsViewModel.settings.value.useShizukuMode == true
     val isRootMode = settingsViewModel.settings.value.useRootMode == true
     val context = LocalContext.current
@@ -378,14 +376,7 @@ fun HomeScreen(
                     }
                 }
             } else {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    // Strict Private DNS gets around the DNS blocklists while the VPN filters
-                    val dnsBypassed = isFirewallManager.value == FirewallStatus.ONLINE && homeViewModel.firewallManager.isDnsBlockingEnabled()
-                    PrivateDnsStatusLine(if (dnsBypassed) privateDnsHostname.value else null)
-                    Box(modifier = Modifier.weight(1f)) {
-                        HomeScreenContent(settingsViewModel, homeViewModel, context, onApplicationClicked)
-                    }
-                }
+                HomeScreenContent(settingsViewModel, homeViewModel, context, onApplicationClicked)
             }
         }
     )
