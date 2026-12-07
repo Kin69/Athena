@@ -340,6 +340,17 @@ class TunnelManager(
         }
     }
 
+    // Called by the native engine on the tunnel thread: true when the host name of the first plain-HTTP request on a
+    // connection of uid to destination is blocked. An error lets it through, the connection itself was allowed.
+    private fun onHttpHost(host: String, uid: Int, destination: ByteArray, destinationPort: Int, sourcePort: Int): Boolean {
+        return try {
+            ruleHandler.isHttpHostBlocked(host, uid, destination, destinationPort, sourcePort)
+        } catch (e: Exception) {
+            Logger.error("Error checking the HTTP host $host: ${e.message}", e)
+            false
+        }
+    }
+
     // The TCP, UDP or ICMP header and what follows it
     private fun ByteArray.payload(ipHeader: IpHeader, length: Int): ByteBuffer {
         return ByteBuffer.wrap(this, ipHeader.headerLength, length - ipHeader.headerLength).slice()

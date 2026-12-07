@@ -233,6 +233,51 @@ class RuleHandler @Inject constructor(
     }
 
     /**
+     * Whether [host], the name a plain-HTTP request on a TCP connection of [uid] asks for (its Host header), is blocked,
+     * by the same domain rules as a DNS query of it: the user's allowlist and blocklist, the DNS blocklists, the Private
+     * DNS server and Wi-Fi sign-in exceptions. The per-app and IP rules decided on the connection already. Captive portal
+     * checks are never blocked. A blocked name is logged like a blocked query. Called on the tunnel thread, for apps that
+     * skip the VPN's DNS.
+     */
+    fun isHttpHostBlocked(host: String, uid: Int, destination: ByteArray, destinationPort: Int, sourcePort: Int): Boolean {
+        // Athena's own downloads were never subject to the rules
+        if (uid == android.os.Process.myUid()) return false
+        val name = host.lowercase().trimEnd('.')
+        if (name in CAPTIVE_CHECK_HOSTS) return false
+        val dnsModel = DNSModel(0, 0, 1, 0, 0, 0, name, 1, 1)
+        val packet = FireWallModel(
+            destinationIP = destination.toIp(),
+            destinationPort = destinationPort,
+            sourcePort = sourcePort,
+            protocol = NetworkConstants.TCP_PROTOCOL,
+            uid = uid,
+            destination = destination,
+        )
+        val allowlisted = customDomainRule?.isAllowlisted(name) == true || isPrivateDnsServer(name)
+        val signIn = captiveSignIn
+        var result = FirewallResult.ACCEPT
+        var decidedBy: FirewallRule? = null
+        for (rule in filterRules) {
+            if (rule !is DNSRule && rule !is CustomDomainRule) continue
+            if ((allowlisted || signIn) && rule is DNSRule) continue
+            val ruleResult = rule.check(packet, dnsModel, logUseCases, result)
+            if (result == FirewallResult.ACCEPT && ruleResult != FirewallResult.ACCEPT) {
+                result = ruleResult
+                decidedBy = rule
+            }
+        }
+        // Allowed names are not logged: the connection itself was
+        if (result != FirewallResult.ACCEPT) rules.last().check(packet, dnsModel, logUseCases, result)
+        if (Logger.isDebug) {
+            Logger.debug {
+                "[Pkt] HTTP uid=$uid :$sourcePort -> ${packet.destinationIP}:$destinationPort host=$name -> $result " +
+                    "by=${decidedBy?.javaClass?.simpleName ?: if (allowlisted) "CustomDomainRule(allow)" else if (signIn) "none(sign-in)" else "none"}"
+            }
+        }
+        return result != FirewallResult.ACCEPT
+    }
+
+    /**
      * Debug builds only. Called for every checked packet: a TCP SYN, but every UDP packet, so each flow (protocol,
      * source port, destination) is logged once per result and then at most once a minute.
      */
@@ -254,5 +299,16 @@ class RuleHandler @Inject constructor(
     private companion object {
         // 64:ff9b::, the NAT64 prefix every network may use
         val NAT64_PREFIX = byteArrayOf(0, 0x64, 0xFF.toByte(), 0x9B.toByte()).copyOf(16)
+
+        // The plain-HTTP captive portal checks of Android, browsers and other systems. A blocklist entry for one of
+        // them must not make an app think the network has no internet, or keep it from finding a portal's sign-in.
+        val CAPTIVE_CHECK_HOSTS = setOf(
+            "connectivitycheck.gstatic.com", "connectivitycheck.android.com", "clients1.google.com",
+            "clients3.google.com", "clients4.google.com", "www.google.com", "google.com", "play.googleapis.com",
+            "www.gstatic.com", "captive.apple.com", "www.apple.com", "detectportal.firefox.com",
+            "www.msftconnecttest.com", "www.msftncsi.com", "nmcheck.gnome.org", "connectivity-check.ubuntu.com",
+            "network-test.debian.org", "connect.rom.miui.com", "connectivitycheck.platform.hicloud.com",
+            "conn1.oppomobile.com", "conn2.oppomobile.com", "cp.cloudflare.com",
+        )
     }
 }
