@@ -311,7 +311,8 @@ class TunnelManager(
             // Without a name the blocklists cannot judge it
             if (isDnsPacket && dnsModel == null && ipHeader.version == 6) return false
 
-            val (allowed, _, firewallResult) = filterPacket(udpHeader, ipHeader, ruleHandler, dnsModel)
+            val (allowed, uid, firewallResult) = filterPacket(udpHeader, ipHeader, ruleHandler, dnsModel)
+            if (allowed && dnsModel != null) rememberQuery(udpHeader.sourcePort, dnsModel.transactionId, uid)
             if (firewallResult == FirewallResult.DNS_BLOCKED && udpData != null) {
                 val response = handleDnsResponse(udpHeader, ipHeader, soarResponse(udpData))
                 if (contextPtr != 0L) {
@@ -324,6 +325,48 @@ class TunnelManager(
             Logger.error("Error filtering UDP packet, dropped: ${e.message}")
             false
         }
+    }
+
+    /**
+     * Asked by the engine on the tunnel thread about an upstream DNS answer that points at other names, before it goes
+     * to the app (CNAME uncloaking, cpp/protocols/dns.c). [names]: the address the app sent the query to, the queried
+     * name, then the CNAME, DNAME and HTTPS/SVCB targets, one per line. [uid] -1: the app of the query from
+     * [sourcePort] with DNS id [id]. Returns the index of the blocked target, and the app gets the blocked answer, or -1.
+     */
+    private fun onDnsAnswer(names: String, uid: Int, protocol: Int, sourcePort: Int, id: Int): Int {
+        return try {
+            val lines = names.split('\n')
+            if (lines.size < 3) return -1
+            val targets = lines.subList(2, lines.size)
+            val blocked = ruleHandler.blockedAnswerTarget(lines[1], targets)
+            if (blocked >= 0) {
+                val owner = if (uid >= 0) uid else queryUid(sourcePort, id)
+                ruleHandler.logBlockedAnswer(lines[1], targets[blocked], owner, protocol, lines[0], sourcePort, id)
+            }
+            blocked
+        } catch (e: Exception) {
+            Logger.error("Error checking a DNS answer, passed on: ${e.message}")
+            -1
+        }
+    }
+
+    // The uids of the last allowed DNS queries by source port and DNS id, for onDnsAnswer. Tunnel thread only.
+    private val queryKeys = LongArray(QUERY_SLOTS) { -1L }
+    private val queryUids = IntArray(QUERY_SLOTS)
+
+    private fun querySlot(key: Long): Int = ((key * -0x61c8864680b583ebL) ushr (64 - QUERY_SLOT_BITS)).toInt()
+
+    private fun rememberQuery(sourcePort: Int, id: Int, uid: Int) {
+        val key = (sourcePort.toLong() shl 16) or (id.toLong() and 0xFFFF)
+        val slot = querySlot(key)
+        queryKeys[slot] = key
+        queryUids[slot] = uid
+    }
+
+    private fun queryUid(sourcePort: Int, id: Int): Int {
+        val key = (sourcePort.toLong() shl 16) or (id.toLong() and 0xFFFF)
+        val slot = querySlot(key)
+        return if (queryKeys[slot] == key) queryUids[slot] else UID_UNKNOWN
     }
 
     private fun onIcmpPacketReceived(data: ByteArray, length: Int, direction: String): Boolean {
@@ -389,6 +432,10 @@ class TunnelManager(
         // Return values of onTcpPacketReceived, TCP_FILTER_DROP in athena.h
         private const val TCP_DROP = -2
         private const val UID_UNKNOWN = -1
+
+        // Remembered DNS queries, see rememberQuery
+        private const val QUERY_SLOT_BITS = 9
+        private const val QUERY_SLOTS = 1 shl QUERY_SLOT_BITS
 
         init {
             System.loadLibrary("athena")

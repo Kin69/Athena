@@ -52,6 +52,12 @@ class DNSRule @Inject constructor(
         return isDnsBlockingEnabled
     }
 
+    /** The lists block [name], see [RuleDatabase.isBlocked]. Tunnel thread. */
+    fun isBlocked(name: String): Boolean = ruleDatabase.isBlocked(name)
+
+    /** An allow rule of the lists or an allow exception covers [name], see [RuleDatabase.isAllowed]. Tunnel thread. */
+    fun isAllowed(name: String): Boolean = ruleDatabase.isAllowed(name)
+
     override fun check(
         packet: FireWallModel,
         dnsModel: DNSModel?,

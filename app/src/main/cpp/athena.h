@@ -443,6 +443,7 @@ jint filter_tcp_packet(const struct arguments *args, const uint8_t *data, size_t
 jboolean filter_udp_packet(const struct arguments *args, const uint8_t *data, size_t length, const char *direction);
 jboolean filter_icmp_packet(const struct arguments *args, const uint8_t *data, size_t length, const char *direction);
 void report_upstream_dns(const struct arguments *args, jboolean answered, long long sent);
+jint check_dns_answer(const struct arguments *args, const char *names, jint uid, jint protocol, jint sport, jint id);
 void report_reset_before(const struct arguments *args, long long before, int reset, long long done);
 int protect_socket(const struct arguments *args, int sock);
 
@@ -465,6 +466,12 @@ void unat_free(struct nat_table *t, struct unat_flow *f);
 void unat_reap(struct nat_table *t);
 int unat_resend(const struct arguments *args);
 void unat_dns_reroute(const struct arguments *args);
+
+// protocols/dns.c: checks an upstream DNS answer (msg, without the TCP length) before it goes to the app, see there.
+// Returns its length, the length of the blocked answer written over it (at most cap bytes), or 0 = drop it. uid: the
+// app's, -1 = TunnelManager finds it by sport and the DNS id. server: the address the app sent the query to (family).
+size_t dns_check_answer(const struct arguments *args, uint8_t *msg, size_t len, size_t cap,
+                        jint uid, int protocol, int family, const void *server, uint16_t sport);
 uint8_t *nat_reassemble(const struct arguments *args, const uint8_t *pkt, size_t length, size_t *outlen);
 void nat_reasm_free(struct nat_table *t);
 

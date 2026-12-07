@@ -8,6 +8,7 @@
     private boolean onUdpPacketReceived(byte[], int, java.lang.String);
     private boolean onIcmpPacketReceived(byte[], int, java.lang.String);
     private void onUpstreamDns(boolean, long);
+    private int onDnsAnswer(java.lang.String, int, int, int, int);
     private void onResetBeforeDone(long, int, long);
     private boolean protectSocket(int);
 }
