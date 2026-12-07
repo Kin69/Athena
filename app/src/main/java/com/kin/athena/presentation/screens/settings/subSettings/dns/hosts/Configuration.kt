@@ -15,7 +15,9 @@ package com.kin.athena.presentation.screens.settings.subSettings.dns.hosts
 import android.os.Parcel
 import android.os.Parcelable
 import androidx.annotation.Keep
+import com.kin.athena.App.Companion.applicationContext
 import com.kin.athena.core.logging.Logger
+import com.kin.athena.core.utils.constants.AppConstants
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.HostState.Companion.toHostState
 import kotlinx.parcelize.Parceler
 import kotlinx.parcelize.Parcelize
@@ -56,7 +58,15 @@ data class Configuration(var hosts: Hosts = Hosts(), ) {
         fun load(name: String = DEFAULT_CONFIG_FILENAME): Configuration {
             val inputStream = FileHelper.openRead(name) ?: return Configuration()
 
-            return load(inputStream)
+            val config = load(inputStream)
+            if (name == DEFAULT_CONFIG_FILENAME) {
+                config.migrateBuiltInLists()?.let { added ->
+                    config.save(name)
+                    // Until they are downloaded the switch blocks nothing, so not only at the next refresh
+                    if (added.isNotEmpty()) RuleDatabaseUpdateWorker.enqueueListUpdate(applicationContext, added.toTypedArray())
+                }
+            }
+            return config
         }
 
         private fun loadBackup(name: String = "$DEFAULT_CONFIG_FILENAME$CONFIG_BACKUP_EXTENSION"): Configuration = load(name)
@@ -70,6 +80,35 @@ data class Configuration(var hosts: Hosts = Hosts(), ) {
                 state = state,
             ),
         ).also { Logger.debug { "[Blocklist] Config add title=$title url=$location state=$state" } }
+
+    /**
+     * Gives each built-in switch that has any of its current or replaced URLs saved exactly its current lists, see
+     * [AppConstants.DnsBlockLists.SWITCHES]: a switch that was on stays on with its new lists and keeps its state, and
+     * duplicates are dropped. The downloads of the replaced lists are deleted. Returns the lists it added, which are not
+     * downloaded yet, or null when nothing changed.
+     */
+    fun migrateBuiltInLists(): List<String>? {
+        var changed = false
+        val added = ArrayList<String>()
+        for ((current, replaced) in AppConstants.DnsBlockLists.SWITCHES) {
+            val saved = hosts.items.filter { it.data in current || it.data in replaced }
+            if (saved.isEmpty()) continue
+            // Only replaced URLs or duplicates make it more than the current lists
+            if (saved.size == current.size && current.all { url -> saved.any { it.data == url } }) continue
+
+            val state = saved.firstOrNull { it.state == HostState.DENY }?.state ?: saved.first().state
+            hosts.items.removeAll { it.data in current || it.data in replaced }
+            for (url in current) {
+                hosts.items.add(saved.firstOrNull { it.data == url } ?: HostFile(title = url, data = url, state = state).also { added += url })
+            }
+            for (url in replaced) {
+                if (saved.any { it.data == url }) FileHelper.deleteItemFile(HostFile(data = url))
+            }
+            changed = true
+            Logger.info("Moved built-in lists ${saved.map { it.data }.distinct()} to $current ($state)")
+        }
+        return if (changed) added else null
+    }
 
     fun removeURL(oldURL: String) =
         hosts.items.removeAll { it.data == oldURL }

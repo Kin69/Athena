@@ -63,6 +63,13 @@ object FileHelper{
             null
         }
 
+    /** Deletes the download of a list that is no longer saved, and its recorded hash. */
+    fun deleteItemFile(item: HostFile) {
+        val file = getItemFile(item) ?: return
+        if (file.exists() && !file.delete()) Logger.debug { "[Blocklist] Cannot delete ${file.name}" }
+        getItemHashFile(file).delete()
+    }
+
     // A downloaded list's SHA-256, with the size and time of the file it was taken from
     private fun getItemHashFile(file: File): File = File(file.path + ".sha256")
 
