@@ -1139,13 +1139,14 @@ static void nat_accept(const struct arguments *args, struct nat_table *t, int ve
         if (dns < 0) {
             nat_finish(t, e, 1, epoll_fd, "no memory for DNS");
         } else if (dns) {
-            // DNS over TCP to the VPN's DNS address is checked by message (tcp_dns.c)
-            nat_dns_pump(args, t, e, epoll_fd);
+            // DNS over TCP to port 53 is checked by message (tcp_dns.c); another protocol there is relayed as it is, not
+            // as TLS
+            if (nat_dns_pump(args, t, e, epoll_fd))
+                nat_pump(args, t, e, epoll_fd);
         } else {
-            // A plain-HTTP request is checked by its host name, a ClientHello by its server name with SNI_CHECK. Other
-            // DNS over TCP is neither.
-            if (ntohs(e->dest) != 53)
-                e->sniff = SNIFF_HTTP | ((__atomic_load_n(&args->ctx->server_names, __ATOMIC_ACQUIRE) & SNI_CHECK) ? SNIFF_TLS : 0);
+            // A plain-HTTP request is checked by its host name, a ClientHello by its server name with SNI_CHECK. DNS
+            // over TCP (port 53) never gets here.
+            e->sniff = SNIFF_HTTP | ((__atomic_load_n(&args->ctx->server_names, __ATOMIC_ACQUIRE) & SNI_CHECK) ? SNIFF_TLS : 0);
             nat_pump(args, t, e, epoll_fd);
         }
     }
@@ -1217,9 +1218,7 @@ void nat_event(const struct arguments *args, const struct epoll_event *ev, int e
         e->hup[i] = 1;
         return;
     }
-    if (e->dns != NULL)
-        nat_dns_pump(args, t, e, epoll_fd);
-    else
+    if (e->dns == NULL || nat_dns_pump(args, t, e, epoll_fd))
         nat_pump(args, t, e, epoll_fd);
 }
 

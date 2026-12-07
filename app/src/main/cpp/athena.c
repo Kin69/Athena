@@ -436,8 +436,8 @@ jboolean filter_udp_packet(const struct arguments *args, const uint8_t *data, si
     return (jboolean) call_filter(args, "onUdpPacketReceived", "([BILjava/lang/String;)Z", data, length, direction, JNI_FALSE);
 }
 
-// Asks TunnelManager.onTcpDnsQuery about a query an app sent over TCP to the VPN's DNS address: hdr is an IPv4 and TCP
-// header of its connection, msg the query without its length. Returns DNS_TCP_FORWARD, DNS_TCP_ANSWER with the answer
+// Asks TunnelManager.onTcpDnsQuery about a query an app sent over TCP to port 53 of a DNS server: hdr is an IPv4 or IPv6
+// and TCP header of its connection, msg the query without its length. Returns DNS_TCP_FORWARD, DNS_TCP_ANSWER with the answer
 // of the filter in answer (*alen bytes, at most max), or DNS_TCP_DROP. A callback that cannot be called or throws, or an
 // answer longer than max, drops the query. Event thread only.
 int filter_tcp_dns(const struct arguments *args, const uint8_t *hdr, size_t hlen, const uint8_t *msg, size_t mlen,
