@@ -36,11 +36,15 @@ class SingleWriterMultipleReaderFile(file: File) {
         return FileOutputStream(workFile)
     }
 
+    /** Puts the new file in place of the active one in one rename, once [verify] accepted it. A rejected file is deleted. */
     @Throws(IOException::class)
-    fun finishWrite(stream: FileOutputStream) {
+    fun finishWrite(stream: FileOutputStream, verify: (File) -> Unit = {}) {
         try {
+            // On disk before the rename, so a crash or power loss right after it cannot leave an empty file
+            stream.fd.sync()
             stream.close()
-        } catch (e: IOException) {
+            verify(workFile)
+        } catch (e: Exception) {
             failWrite(stream)
             throw e
         }
@@ -53,7 +57,7 @@ class SingleWriterMultipleReaderFile(file: File) {
     @Throws(IOException::class)
     fun failWrite(stream: FileOutputStream) {
         FileHelper.closeOrWarn(stream, "Cannot close working file")
-        if (!workFile.delete()) {
+        if (workFile.exists() && !workFile.delete()) {
             throw IOException("Cannot delete working file")
         }
     }
