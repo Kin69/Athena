@@ -350,11 +350,12 @@ static void nat_free(struct nat_table *t, struct nat_entry *e, int epoll_fd) {
             ng_free(e->pend[i].data, __FILE__, __LINE__);
     if (e->syn != NULL)
         ng_free(e->syn, __FILE__, __LINE__);
+    nat_dns_free(e);
     ng_free(e, __FILE__, __LINE__);
 }
 
 // Closes both sockets (abort: with an RST each) and keeps the mapping for the packets still on their way
-static void nat_finish(struct nat_table *t, struct nat_entry *e, int abort, int epoll_fd, const char *why) {
+void nat_finish(struct nat_table *t, struct nat_entry *e, int abort, int epoll_fd, const char *why) {
     if (e->state == NAT_CLOSED)
         return;
     log_android(ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d %s: %s in %s after %lld ms, to app %llu B, to server %llu B",
@@ -372,6 +373,7 @@ static void nat_finish(struct nat_table *t, struct nat_entry *e, int abort, int 
         ng_free(e->syn, __FILE__, __LINE__);
         e->syn = NULL;
     }
+    nat_dns_free(e);
     e->state = NAT_CLOSED;
     e->time = time(NULL);
     t->active--;
@@ -406,7 +408,7 @@ static void nat_refuse(const struct arguments *args, const uint8_t *pkt, size_t 
     }
 }
 
-static int nat_set_events(struct nat_table *t, struct nat_entry *e, int i, uint32_t events, int epoll_fd) {
+int nat_set_events(struct nat_table *t, struct nat_entry *e, int i, uint32_t events, int epoll_fd) {
     if (e->fd[i] < 0 || e->hup[i])
         return 0;
     if (e->registered[i] && e->events[i] == events)
@@ -916,7 +918,10 @@ static void nat_accept(const struct arguments *args, struct nat_table *t, int ve
         e->fd[NAT_APP] = fd;
         e->state = NAT_RELAY;
         e->time = time(NULL);
-        nat_pump(args, t, e, epoll_fd);
+        if (nat_dns_start(args, e))
+            nat_dns_pump(args, t, e, epoll_fd);
+        else
+            nat_pump(args, t, e, epoll_fd);
     }
 }
 
@@ -952,7 +957,7 @@ void nat_event(const struct arguments *args, const struct epoll_event *ev, int e
         int serr = 0;
         socklen_t optlen = sizeof(serr);
         getsockopt(e->fd[i], SOL_SOCKET, SO_ERROR, &serr, &optlen);
-        if (serr != 0 || e->pend[i].end > e->pend[i].start) {
+        if (serr != 0 || e->pend[i].end > e->pend[i].start || nat_dns_waiting(e, i) > 0) {
             nat_finish(t, e, 1, epoll_fd, i == NAT_APP ? "app socket error" : "server socket error");
             return;
         }
@@ -964,7 +969,10 @@ void nat_event(const struct arguments *args, const struct epoll_event *ev, int e
         e->hup[i] = 1;
         return;
     }
-    nat_pump(args, t, e, epoll_fd);
+    if (e->dns != NULL)
+        nat_dns_pump(args, t, e, epoll_fd);
+    else
+        nat_pump(args, t, e, epoll_fd);
 }
 
 // Event thread only, in the periodic check: timeouts. Returns the seconds until the next timeout, 0 = none.
