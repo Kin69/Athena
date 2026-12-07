@@ -58,7 +58,13 @@ class RuleDatabaseItemUpdate(
             url = URL(item.data)
         } catch (e: MalformedURLException) {
             Logger.debug(e) { "[Blocklist] ${item.title}: invalid URL ${item.data}" }
-            worker.addError(item, context.getString(R.string.rule_invalid_url) + item.data)
+            worker.addError(item, context.getString(R.string.rule_invalid_url, item.data))
+            return false
+        }
+
+        // Android blocks cleartext traffic, and a list sent in the clear could be changed on the way
+        if (url.protocol != "https") {
+            worker.addError(item, context.getString(R.string.rule_https_only))
             return false
         }
 
@@ -82,12 +88,9 @@ class RuleDatabaseItemUpdate(
             } catch (e: FileNotFoundException) {
                 Logger.error("File not found: ${item.title}", e)
                 worker.addError(item, context.getString(R.string.rule_file_not_found))
-            } catch (e: IOException) {
-                Logger.error("IO error for ${item.title}: ${e.localizedMessage}", e)
-                worker.addError(
-                    item,
-                    context.getString(R.string.rule_unknown_error) + e.localizedMessage
-                )
+            } catch (e: Exception) {
+                Logger.error("Error for ${item.title}: ${e.localizedMessage}", e)
+                worker.addError(item, context.getString(R.string.rule_unknown_error, e.localizedMessage))
             }
             return
         }
@@ -114,12 +117,10 @@ class RuleDatabaseItemUpdate(
         } catch (e: SocketTimeoutException) {
             Logger.warn("${item.title}: Connection timeout")
             worker.addError(item, context.getString(R.string.rule_timeout))
-        } catch (e: IOException) {
+        } catch (e: Exception) {
+            // Any error fails this list only, and its last download keeps blocking
             Logger.error("${item.title}: Download failed - ${e.message}", e)
-            worker.addError(item, context.getString(R.string.rule_unknown_error) + e.toString())
-        } catch (e: NullPointerException) {
-            Logger.error("${item.title}: Unexpected null pointer", e)
-            worker.addError(item, context.getString(R.string.rule_unknown_error) + e.toString())
+            worker.addError(item, context.getString(R.string.rule_unknown_error, e.toString()))
         } finally {
             connection?.disconnect()
         }
@@ -153,7 +154,7 @@ class RuleDatabaseItemUpdate(
 
     @Throws(IOException::class)
     fun internalOpenHttpConnection(url: URL): HttpURLConnection =
-        url.openConnection() as HttpsURLConnection
+        url.openConnection() as? HttpsURLConnection ?: throw IOException("Not an https:// address: $url")
 
     @Throws(IOException::class)
     fun validateResponse(connection: HttpURLConnection): Boolean {

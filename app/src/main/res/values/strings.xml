@@ -333,6 +333,7 @@
     <string name="rule_unknown_error">Unknown error: %s</string>
     <string name="rule_timeout">Request timed out</string>
     <string name="rule_update_error">Host update error for item</string>
+    <string name="rule_https_only">Only https:// lists can be downloaded</string>
     <string name="lock_fingerprint">Fingerprint</string>
     <string name="lock_setup_password">Setup Password</string>
     <string name="lock_enter_password">Enter Password</string>

@@ -121,14 +121,25 @@ class RuleDatabaseUpdateWorker @AssistedInject constructor(
         val jobs = mutableListOf<Deferred<Unit>>()
         var totalJobs = 0
         hostsToProcess.forEach {
-            val update = RuleDatabaseItemUpdate(context, this@RuleDatabaseUpdateWorker, it)
-            if (update.shouldDownload()) {
-                totalJobs++
-                val job = async { update.run() }
-                job.start()
-                jobs.add(job)
-            } else {
-                Logger.debug { "[Blocklist] Not downloading ${it.title}: state=${it.state}" }
+            // An error in one list must not cancel the downloads of the others
+            try {
+                val update = RuleDatabaseItemUpdate(context, this@RuleDatabaseUpdateWorker, it)
+                if (update.shouldDownload()) {
+                    totalJobs++
+                    val job = async {
+                        try {
+                            update.run()
+                        } catch (e: Exception) {
+                            addError(it, e.toString())
+                        }
+                    }
+                    job.start()
+                    jobs.add(job)
+                } else {
+                    Logger.debug { "[Blocklist] Not downloading ${it.title}: state=${it.state}" }
+                }
+            } catch (e: Exception) {
+                addError(it, e.toString())
             }
         }
         Logger.debug { "[Blocklist] Downloading $totalJobs of ${hostsToProcess.size} lists" }
