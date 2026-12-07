@@ -21,13 +21,19 @@ package com.kin.athena.presentation.screens.settings.subSettings.dns.hosts
  */
 sealed class BlocklistRule {
     data class PlainDomain(val domain: String) : BlocklistRule()
-    /** The domain and all of its subdomains, as ABP "||x^" and dnsmasq "address=/x/" mean it */
-    data class SuffixDomain(val domain: String) : BlocklistRule()
+    /**
+     * The domain and all of its subdomains, as ABP "||x^" and dnsmasq "address=/x/" mean it.
+     * [important] ("$important") wins over the allow rules of the lists, but not over the user's own allows.
+     */
+    data class SuffixDomain(val domain: String, val important: Boolean = false) : BlocklistRule()
     /** "*" stands for any run of characters. Matched by [DomainPatterns] without a Regex. */
     data class WildcardDomain(val pattern: String) : BlocklistRule()
     /** Not compiled here: [DomainPatterns] compiles only the patterns that need a real Regex */
     data class RegexPattern(val pattern: String) : BlocklistRule()
-    data class WhitelistDomain(val domain: String) : BlocklistRule()
+    /** ABP "@@||x^": the domain and its subdomains. [important] ("$important") also wins over "$important" blocks. */
+    data class WhitelistDomain(val domain: String, val important: Boolean = false) : BlocklistRule()
+    /** ABP "$badfilter": turns off [rule], the same ABP rule without "$badfilter", in every list */
+    data class BadFilter(val rule: BlocklistRule) : BlocklistRule()
 }
 
 /**
@@ -45,6 +51,11 @@ object BlocklistParser {
     private const val REGEX_CHARS = "^$[]()\\+?|"
     // The character after '#' in the element hiding rules of browser lists: "##", "#@#", "#?#", "#$#", "#%#"
     private const val COSMETIC_MARKERS = "#@?$%"
+    // AdGuard Home matches a DNS query as a page load, so a rule that only leaves out other request types still applies
+    private val NEGATED_REQUEST_TYPES = setOf(
+        "~script", "~stylesheet", "~subdocument", "~object", "~image", "~xmlhttprequest",
+        "~media", "~font", "~websocket", "~ping", "~other",
+    )
 
     /**
      * Parse a single line from a blocklist file
@@ -106,8 +117,24 @@ object BlocklistParser {
      * - ||example.com^ (block domain and its subdomains)
      * - @@||example.com^ (whitelist domain and its subdomains)
      * - ||ads.example.com^ (block subdomain)
+     * - ||example.com^$important (block even where an allow rule of a list allows it)
+     * - ||example.com^$badfilter (turn off "||example.com^" in every list)
+     *
+     * Browser lists such as EasyList tie most rules to a page, a request type or a path, as in
+     * "@@||example.com^$script,domain=site.com" or "@@||cdn.example.com^ads.js". As DNS rules they would allow or
+     * block the whole domain, so like AdGuard Home only rules about the whole host are kept.
      */
     private fun parseABPFormat(line: String): BlocklistRule? {
+        val modifiers = line.indexOf('$')
+        if (modifiers != -1) {
+            return withModifiers(parseABPFormat(line.substring(0, modifiers)) ?: return null, line, modifiers + 1)
+        }
+        // Anything after "^" but a closing "|", such as "^ads.js" or "^?id=", is about some addresses on the host
+        val separator = line.indexOf('^')
+        if (separator != -1 && separator != line.length - 1 && !(separator == line.length - 2 && line.endsWith('|'))) {
+            return null
+        }
+
         // Whitelist rules start with @@
         if (line.startsWith("@@||") && line.contains("^")) {
             val domain = line.substring(4, line.indexOf("^"))
@@ -135,6 +162,32 @@ object BlocklistParser {
         }
 
         return null
+    }
+
+    /**
+     * [rule] with the ABP modifiers that follow [start] in [line], or null when one of them makes the rule about
+     * something else than a DNS query for the host. Like AdGuard Home, "$important", "$badfilter" and negated request
+     * types are kept, and every other modifier ("$third-party", "$domain=", "$script", "$popup", "$document",
+     * "$denyallow=", "$dnstype=", "$client=", ...) skips the rule.
+     */
+    private fun withModifiers(rule: BlocklistRule, line: String, start: Int): BlocklistRule? {
+        var important = false
+        var badFilter = false
+        for (modifier in line.substring(start).lowercase().split(',')) {
+            when (modifier.trim()) {
+                "important" -> important = true
+                "badfilter" -> badFilter = true
+                in NEGATED_REQUEST_TYPES -> {}
+                else -> return null
+            }
+        }
+        val result = when (rule) {
+            is BlocklistRule.SuffixDomain -> rule.copy(important = important)
+            is BlocklistRule.WhitelistDomain -> rule.copy(important = important)
+            // Patterns have no "$important" tier and can't be turned off
+            else -> if (badFilter) return null else rule
+        }
+        return if (badFilter) BlocklistRule.BadFilter(result) else result
     }
 
     /**

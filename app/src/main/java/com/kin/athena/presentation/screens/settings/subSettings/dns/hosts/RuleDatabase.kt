@@ -129,12 +129,19 @@ class RuleDatabase {
     // Number of blocked names, shown on the DNS screen
     val blockedCount = MutableStateFlow(0)
 
-    /** Sorted 64-bit name hashes, searched with a binary search. About 8 MB per million names. */
+    /**
+     * Sorted 64-bit name hashes, searched with a binary search. About 8 MB per million names. [allowExact] and
+     * [allowWithSubdomains] are the allowlists and allow exceptions; the ABP rules of the other lists are tiered as in
+     * AdGuard Home: [importantAllow] ("@@||x^$important"), [important] ("||x^$important"), [listAllow] ("@@||x^").
+     */
     private class Snapshot(
         val exact: LongArray,
         val withSubdomains: LongArray,
         val allowExact: LongArray,
         val allowWithSubdomains: LongArray,
+        val importantAllow: LongArray,
+        val important: LongArray,
+        val listAllow: LongArray,
         val patterns: DomainPatterns,
     )
 
@@ -174,7 +181,16 @@ class RuleDatabase {
         val withSubdomains = HashList(previous.withSubdomains.size)
         val allowExact = HashList(previous.allowExact.size)
         val allowWithSubdomains = HashList(previous.allowWithSubdomains.size)
+        val importantAllow = HashList(previous.importantAllow.size)
+        val important = HashList(previous.important.size)
+        val listAllow = HashList(previous.listAllow.size)
         val patterns = DomainPatterns.Builder()
+
+        // The "$badfilter" rules of every list, applied when all lists are read
+        val badWithSubdomains = HashList(0)
+        val badImportantAllow = HashList(0)
+        val badImportant = HashList(0)
+        val badListAllow = HashList(0)
 
         // False when a list could not be read to the end or has no fingerprint, so the next load reads the lists again
         var complete = true
@@ -182,7 +198,7 @@ class RuleDatabase {
 
     // Replaced as a whole, so lookups on the tunnel thread never see a half-loaded rule set
     @Volatile
-    private var snapshot = Snapshot(NO_HASHES, NO_HASHES, NO_HASHES, NO_HASHES, DomainPatterns.EMPTY)
+    private var snapshot = Snapshot(NO_HASHES, NO_HASHES, NO_HASHES, NO_HASHES, NO_HASHES, NO_HASHES, NO_HASHES, DomainPatterns.EMPTY)
     private val requested = AtomicLong(0)
     private var completed = 0L // guarded by parseLock
 
@@ -195,7 +211,8 @@ class RuleDatabase {
 
     /**
      * Hosts-file and plain-domain lines block only that name. ABP "||x^" and dnsmasq "address=/x/" lines
-     * block the name and its subdomains. Allow rules (allowlists, "@@||x^", allow exceptions) win over blocks.
+     * block the name and its subdomains. Allow rules (allowlists, "@@||x^", allow exceptions) win over blocks, except
+     * that "||x^$important" wins over "@@||x^". Allowlists, allow exceptions and "@@||x^$important" always win.
      */
     fun isBlocked(host: String): Boolean {
         val lowerHost = host.lowercase().trimEnd('.')
@@ -203,7 +220,15 @@ class RuleDatabase {
         val hostHash = hash(lowerHost, 0)
 
         // Check if whitelisted first
-        if (current.allowExact.hasHash(hostHash) || current.allowWithSubdomains.hasDomainOrParent(lowerHost, hostHash)) {
+        if (current.allowExact.hasHash(hostHash) || current.allowWithSubdomains.hasDomainOrParent(lowerHost, hostHash) ||
+            current.importantAllow.hasDomainOrParent(lowerHost, hostHash)
+        ) {
+            return false
+        }
+        if (current.important.hasDomainOrParent(lowerHost, hostHash)) {
+            return true
+        }
+        if (current.listAllow.hasDomainOrParent(lowerHost, hostHash)) {
             return false
         }
 
@@ -420,27 +445,31 @@ class RuleDatabase {
         val parsedAt = System.currentTimeMillis()
 
         val exact = build.exact.toSortedArray()
-        val withSubdomains = build.withSubdomains.toSortedArray()
+        val withSubdomains = build.withSubdomains.toSortedArray(remove = build.badWithSubdomains.toSortedArray())
+        val important = build.important.toSortedArray(remove = build.badImportant.toSortedArray())
         val patterns = build.patterns.build()
         val newSnapshot = Snapshot(
             exact = exact,
             withSubdomains = withSubdomains,
             allowExact = build.allowExact.toSortedArray(remove = deniedByException.toSortedArray()),
             allowWithSubdomains = build.allowWithSubdomains.toSortedArray(),
+            importantAllow = build.importantAllow.toSortedArray(remove = build.badImportantAllow.toSortedArray()),
+            important = important,
+            listAllow = build.listAllow.toSortedArray(remove = build.badListAllow.toSortedArray()),
             patterns = patterns,
         )
         snapshot = newSnapshot
         loadedInputs = if (build.complete) inputs else null
-        blockedCount.value = exact.size + withSubdomains.size
-        val totalRules = exact.size + withSubdomains.size + patterns.templateCount + patterns.wildcardCount + patterns.regexCount
-        val allowed = newSnapshot.allowExact.size + newSnapshot.allowWithSubdomains.size
+        blockedCount.value = exact.size + withSubdomains.size + important.size
+        val totalRules = exact.size + withSubdomains.size + important.size + patterns.templateCount + patterns.wildcardCount + patterns.regexCount
+        val allowed = newSnapshot.allowExact.size + newSnapshot.allowWithSubdomains.size + newSnapshot.importantAllow.size + newSnapshot.listAllow.size
         Logger.info(
-            "Domain rules loaded: $totalRules total (${exact.size} domains, ${withSubdomains.size} with subdomains, " +
+            "Domain rules loaded: $totalRules total (${exact.size} domains, ${withSubdomains.size} with subdomains, ${important.size} important, " +
                 "${patterns.wildcardCount} wildcards, ${patterns.templateCount} regex as templates, ${patterns.regexCount} compiled regex, $allowed whitelisted)"
         )
         Logger.debug {
             "[Blocklist] Domain rules loaded in ${System.currentTimeMillis() - startedAt} ms " +
-                "(sort ${System.currentTimeMillis() - parsedAt} ms) hashBytes=${8L * (exact.size + withSubdomains.size + allowed)}"
+                "(sort ${System.currentTimeMillis() - parsedAt} ms) hashBytes=${8L * (exact.size + withSubdomains.size + important.size + allowed)}"
         }
     }
 
@@ -482,6 +511,7 @@ class RuleDatabase {
         var wildcardCount = 0
         var regexCount = 0
         var whitelistCount = 0
+        var badFilterCount = 0
         val isDeny = item.state == HostState.DENY
 
         try {
@@ -504,7 +534,11 @@ class RuleDatabase {
                             }
                             is BlocklistRule.SuffixDomain -> {
                                 count++
-                                addHost(build, item, rule.domain, withSubdomains = true)
+                                if (isDeny && rule.important) {
+                                    build.important.add(hash(rule.domain, 0))
+                                } else {
+                                    addHost(build, item, rule.domain, withSubdomains = true)
+                                }
                             }
                             is BlocklistRule.WildcardDomain -> {
                                 if (isDeny) {
@@ -519,15 +553,32 @@ class RuleDatabase {
                                 }
                             }
                             is BlocklistRule.WhitelistDomain -> {
-                                build.allowWithSubdomains.add(hash(rule.domain, 0))
+                                when {
+                                    !isDeny -> build.allowWithSubdomains
+                                    rule.important -> build.importantAllow
+                                    else -> build.listAllow
+                                }.add(hash(rule.domain, 0))
                                 whitelistCount++
+                            }
+                            is BlocklistRule.BadFilter -> {
+                                // An allowlist's rules are all allows, so there it turns off nothing
+                                if (isDeny) {
+                                    when (val bad = rule.rule) {
+                                        is BlocklistRule.SuffixDomain ->
+                                            (if (bad.important) build.badImportant else build.badWithSubdomains).add(hash(bad.domain, 0))
+                                        is BlocklistRule.WhitelistDomain ->
+                                            (if (bad.important) build.badImportantAllow else build.badListAllow).add(hash(bad.domain, 0))
+                                        else -> {}
+                                    }
+                                    badFilterCount++
+                                }
                             }
                         }
                     }
                     line = bufferedReader.readLine()
                 }
             }
-            Logger.info("${item.title}: Loaded $count domains, $wildcardCount wildcards, $regexCount regex, $whitelistCount whitelisted")
+            Logger.info("${item.title}: Loaded $count domains, $wildcardCount wildcards, $regexCount regex, $whitelistCount whitelisted, $badFilterCount badfilter")
         } catch (e: IOException) {
             Logger.error("${item.title}: Failed to read after $count items", e)
             build.complete = false
