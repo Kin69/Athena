@@ -334,6 +334,8 @@
     <string name="rule_timeout">Request timed out</string>
     <string name="rule_update_error">Host update error for item</string>
     <string name="rule_https_only">Only https:// lists can be downloaded</string>
+    <string name="rule_download_cut_off">Download cut off after %1$d of %2$d bytes, the last copy is kept</string>
+    <string name="rule_too_few_rules">Download has only %1$d rules instead of %2$d, the last copy is kept</string>
     <string name="lock_fingerprint">Fingerprint</string>
     <string name="lock_setup_password">Setup Password</string>
     <string name="lock_enter_password">Enter Password</string>
