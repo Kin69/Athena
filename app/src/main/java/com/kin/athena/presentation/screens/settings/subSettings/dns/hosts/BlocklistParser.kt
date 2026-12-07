@@ -21,7 +21,7 @@ package com.kin.athena.presentation.screens.settings.subSettings.dns.hosts
  */
 sealed class BlocklistRule {
     data class PlainDomain(val domain: String) : BlocklistRule()
-    /** The domain and all of its subdomains, as ABP "||x^" and dnsmasq "address=/x/" mean it */
+    /** The domain and all of its subdomains, as ABP "||x^", dnsmasq "address=/x/" and "*.x" mean it */
     data class SuffixDomain(val domain: String) : BlocklistRule()
     /** "*" stands for any run of characters. Matched by [DomainPatterns] without a Regex. */
     data class WildcardDomain(val pattern: String) : BlocklistRule()
@@ -34,8 +34,8 @@ sealed class BlocklistRule {
  * Parser for multiple blocklist formats:
  * - Hosts file format (127.0.0.1 example.com, 0.0.0.0 example.com)
  * - ABP format (||example.com^, @@||example.com^)
- * - DNSmasq format (address=/example.com/)
- * - Wildcard domains (*.example.com)
+ * - DNSmasq format (address=/example.com/, local=/example.com/, server=/example.com/)
+ * - Wildcard domains (*.example.com, ads*.example.com)
  * - Regex patterns (/pattern/)
  */
 object BlocklistParser {
@@ -70,21 +70,22 @@ object BlocklistParser {
         return when (firstChar) {
             '|' -> parseABPFormat(trimmedLine)
             '@' -> parseABPFormat(trimmedLine)
-            'a' -> parseDNSmasqFormat(trimmedLine) ?: parseHostsFormat(trimmedLine)
+            'a', 'l', 's' -> if (isDNSmasqLine(trimmedLine)) parseDNSmasqFormat(trimmedLine) else parseDomainFormat(trimmedLine)
             '/' -> parseRegexFormat(trimmedLine)
             '0', '1', '2', ':', '*' -> parseHostsFormat(trimmedLine)
-            else -> {
-                // Check for regex chars for pi-hole format
-                if (trimmedLine.any { it in REGEX_CHARS }) {
-                    parsePiholeRegexFormat(trimmedLine)
-                } else if (trimmedLine.contains('*')) {
-                    parseWildcardFormat(trimmedLine)
-                } else {
-                    parseHostsFormat(trimmedLine)
-                }
-            }
+            else -> parseDomainFormat(trimmedLine)
         }
     }
+
+    // Plain domains, wildcards and Pi-hole regexes
+    private fun parseDomainFormat(line: String): BlocklistRule? =
+        if (line.any { it in REGEX_CHARS }) {
+            parsePiholeRegexFormat(line)
+        } else if (line.contains('*')) {
+            parseWildcardFormat(line)
+        } else {
+            parseHostsFormat(line)
+        }
 
     /**
      * Browser lists such as EasyList have element hiding rules like "example.com##.ad" and "example.com#@#.ad". They hide
@@ -125,6 +126,8 @@ object BlocklistParser {
                 .lowercase()
                 .trim()
 
+            // "||*.x^" blocks x and its subdomains, as "*.x" does
+            if (domain.startsWith("*.")) return parseWildcardDomain(domain)
             if (domain.isNotEmpty() && isValidDomain(domain)) {
                 // Check if it contains wildcards
                 if (domain.contains("*")) {
@@ -137,6 +140,9 @@ object BlocklistParser {
         return null
     }
 
+    private fun isDNSmasqLine(line: String) =
+        line.startsWith("address=/") || line.startsWith("local=/") || line.startsWith("server=/")
+
     /**
      * Parse DNSmasq format, which blocks the domain and its subdomains
      * Examples:
@@ -144,14 +150,17 @@ object BlocklistParser {
      * - address=/ads.example.com/0.0.0.0
      * - address=/ads.example.com/127.0.0.1
      * - address=/ads.example.com/::
+     * - local=/ads.example.com/ and server=/ads.example.com/ (answered locally, so blocked)
+     * server=/example.com/1.2.3.4 sends the domain to another server and blocks nothing.
      */
     private fun parseDNSmasqFormat(line: String): BlocklistRule? {
-        if (!line.startsWith("address=/")) {
+        val start = line.indexOf('/') + 1
+        if (!line.startsWith("address=/") && line.lastIndexOf('/') != line.length - 1) {
             return null
         }
 
-        // Skip "address=/" (9 characters) and split the rest
-        val parts = line.substring(9).split("/", limit = 2)
+        // Split the rest after the first "/"
+        val parts = line.substring(start).split("/", limit = 2)
         if (parts.isEmpty()) {
             return null
         }
@@ -287,12 +296,30 @@ object BlocklistParser {
             return null
         }
 
+        if (domain.indexOf('*') != -1) {
+            return parseWildcardDomain(domain)
+        }
+
         // Validate as a domain - be lenient to accept plain domain lists
         if (!isValidDomainOrPattern(domain)) {
             return null
         }
 
         return BlocklistRule.PlainDomain(domain)
+    }
+
+    /**
+     * "*.x" blocks x and its subdomains like "||x^", as Blocky reads it. HaGeZi's wildcard lists are made for that: they
+     * list the same names as their "||x^" lists. A "*" anywhere else, or before one label as in "*.zip", stays a wildcard.
+     */
+    private fun parseWildcardDomain(domain: String): BlocklistRule? {
+        if (domain.startsWith("*.") && domain.indexOf('*', 2) == -1) {
+            val suffix = domain.substring(2)
+            if (isValidDomainOrPattern(suffix)) {
+                return BlocklistRule.SuffixDomain(suffix)
+            }
+        }
+        return if (isValidDomainWithWildcard(domain)) BlocklistRule.WildcardDomain(domain) else null
     }
 
     /**
