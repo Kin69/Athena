@@ -6,6 +6,7 @@
 -keepclassmembers class com.kin.athena.service.vpn.service.TunnelManager {
     private int onTcpPacketReceived(byte[], int, java.lang.String);
     private boolean onUdpPacketReceived(byte[], int, java.lang.String);
+    private byte[] onTcpDnsQuery(byte[], int, java.lang.String);
     private boolean onIcmpPacketReceived(byte[], int, java.lang.String);
     private void onUpstreamDns(boolean, long);
     private void onResetBeforeDone(long, int, long);
