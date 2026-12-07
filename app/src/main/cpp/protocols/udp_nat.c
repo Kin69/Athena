@@ -27,7 +27,8 @@
 //   resolver's 5 s timeout;
 // - ICMP errors for the flow (IP_RECVERR) go back to the app as ICMP (RFC 1122 4.1.3.3, RFC 5508 REQ-4);
 // - a blocked new flow gets ICMP administratively prohibited (RFC 5508 REQ-8), DNS queries keep the blocked answer;
-// - a DNS answer whose CNAME, DNAME or HTTPS/SVCB target is blocked gets the blocked answer too (dns.c);
+// - a DNS answer whose CNAME, DNAME or HTTPS/SVCB target is blocked gets the blocked answer too, and ECH keys are taken
+//   out of HTTPS/SVCB records, so the TLS SNI shows the real name (dns.c);
 // - the mapping lives UNAT_TIMEOUT seconds without traffic (RFC 4787 REQ-5, REQ-11), less as the sessions fill up;
 // - the UDP length and a nonzero checksum are verified before anything is used (RFC 768, RFC 1122 4.1.3.4), and IPv6
 //   has no zero checksum (RFC 8200 8.1).
@@ -826,13 +827,15 @@ void unat_event(const struct arguments *args, const struct epoll_event *ev) {
                 report_upstream_dns(args, JNI_TRUE, 0);
             }
         }
-        // A DNS answer that points at a blocked name gets the blocked answer instead (CNAME uncloaking)
+        // A DNS answer that points at a blocked name gets the blocked answer instead (CNAME uncloaking), others lose
+        // their ECH keys
         if (r >= 12 && (f->dns || unat_port(&from) == htons(53))) {
             const union unat_addr *asked = (p >= 0 ? &f->peers[p].dst : NULL);
             r = (ssize_t) dns_check_answer(args, t->buf, (size_t) r, NAT_BUF_SIZE, -1, IPPROTO_UDP,
                                            f->version == 6 ? AF_INET6 : AF_INET, asked, ntohs(f->source));
             if (r == 0)
                 continue;
+            r = (ssize_t) dns_strip_ech(t->buf, (size_t) r);
         }
         // An answer of a captive network's DNS server must not outlive the sign-in in the apps' caches
         if (f->dns && f->clamp) {
