@@ -194,8 +194,9 @@ class RuleDatabase {
     private var outOfMemoryAt = 0L
 
     /**
-     * Hosts-file and plain-domain lines block only that name. ABP "||x^" and dnsmasq "address=/x/" lines
-     * block the name and its subdomains. Allow rules (allowlists, "@@||x^", allow exceptions) win over blocks.
+     * Hosts-file and plain-domain lines block only that name. ABP "||x^", wildcard "*.x" and dnsmasq "address=/x/",
+     * "local=/x/" and "server=/x/" lines block the name and its subdomains. Allow rules (allowlists, "@@||x^", allow
+     * exceptions) win over blocks.
      */
     fun isBlocked(host: String): Boolean {
         val lowerHost = host.lowercase().trimEnd('.')
