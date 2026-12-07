@@ -14,6 +14,7 @@
     private void onResetBeforeDone(long, int, long);
     private boolean protectSocket(int);
     private boolean onServerName(java.lang.String, int, byte[], int, int);
+    private boolean onBlockedAddress(java.lang.String, int, int, byte[], int, byte[], int);
 }
 
 # Gson fills the license response by field name. Retrofit's own rules cover LicenseApi.
