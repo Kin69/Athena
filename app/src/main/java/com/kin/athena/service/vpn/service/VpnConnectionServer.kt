@@ -152,7 +152,7 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
     // The engine's TLS server name checks for the settings
     private fun serverNameMode(settings: Settings?): Int {
         if (settings?.serverNameBlocking == false) return 0
-        return TunnelManager.SERVER_NAME_CHECK or
+        return TunnelManager.SERVER_NAME_CHECK or TunnelManager.SERVER_NAME_QUIC or
             (if (settings?.serverNameBeforeConnect == true) TunnelManager.SERVER_NAME_EARLY else 0)
     }
 

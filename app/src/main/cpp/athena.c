@@ -214,12 +214,13 @@ JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni
     wake_event_thread(ctx, "IPv6");
 }
 
-// The TLS server name checks: SNI_CHECK and SNI_EARLY bits, 0 = none. Any thread; new connections follow it.
+// The TLS server name checks: SNI_CHECK, SNI_EARLY and SNI_QUIC bits, 0 = none. Any thread; new connections follow it.
 JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1set_1server_1names(JNIEnv *env, jobject instance, jlong context, jint mode) {
     if (context == 0) return;
     struct context *ctx = (struct context *) context;
     __atomic_store_n(&ctx->server_names, (int) mode, __ATOMIC_RELEASE);
-    log_android(ANDROID_LOG_INFO, "TLS server names: check %d, before connecting %d", (mode & SNI_CHECK) != 0, (mode & SNI_EARLY) != 0);
+    log_android(ANDROID_LOG_INFO, "TLS server names: check %d, before connecting %d, QUIC refused %d",
+                (mode & SNI_CHECK) != 0, (mode & SNI_EARLY) != 0, (mode & SNI_QUIC) != 0);
 }
 
 JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1set_1dns_1servers(JNIEnv *env, jobject instance, jlong context, jstring dnsV4) {

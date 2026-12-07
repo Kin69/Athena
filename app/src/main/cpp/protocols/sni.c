@@ -132,6 +132,18 @@ int tls_server_name(const uint8_t *data, size_t len, char *name, size_t size) {
     }
 }
 
+// A QUIC client's Initial packet (RFC 9000 17.2.2, RFC 9369 3.2) of version 1, 2 or a draft, which starts a connection.
+// Its datagram is at least 1200 bytes (RFC 9000 14.1), so STUN, DTLS and WireGuard on the same port are not one.
+int quic_initial(const uint8_t *data, size_t len) {
+    if (len < 1200 || !(data[0] & 0x80))
+        return 0;
+    uint32_t version = ((uint32_t) data[1] << 24) | ((uint32_t) data[2] << 16) | ((uint32_t) data[3] << 8) | data[4];
+    int type = (data[0] >> 4) & 3;
+    if (version == 0x6b3343cf)
+        return type == 1;
+    return (version == 1 || (version & 0xffffff00) == 0xff000000) && type == 0;
+}
+
 // Skips the DNS name at *off; copies its labels, dotted and in lowercase, into name (size bytes, cut short) when name is
 // not NULL. A compression pointer ends the copy. -1 if it runs past the message.
 static int sni_dns_name(const uint8_t *msg, size_t len, size_t *off, char *name, size_t size) {

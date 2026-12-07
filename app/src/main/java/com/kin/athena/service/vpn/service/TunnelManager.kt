@@ -427,6 +427,8 @@ class TunnelManager(
         const val SERVER_NAME_CHECK = 1
         // and a connection to port 443 that no DNS answer explains connects upstream only once it is checked
         const val SERVER_NAME_EARLY = 2
+        // and a QUIC Initial to such an address is refused, so the app uses TCP
+        const val SERVER_NAME_QUIC = 4
 
         init {
             System.loadLibrary("athena")
