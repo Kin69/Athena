@@ -307,9 +307,11 @@ class RuleHandler @Inject constructor(
         // Allowed names are not logged: the connection itself was
         if (result != FirewallResult.ACCEPT) rules.last().check(packet, dnsModel, logUseCases, result)
         if (Logger.isDebug) {
+            val by = decidedBy?.javaClass?.simpleName
+                ?: if (allowlisted) "CustomDomainRule(allow)" else if (signIn) "none(sign-in)" else "none"
             Logger.debug {
                 "[Pkt] ${if (http) "HTTP" else "TLS"} uid=$uid :$sourcePort -> ${packet.destinationIP}:$destinationPort " +
-                    "${if (http) "host" else "sni"}=$name -> $result by=${decidedBy?.javaClass?.simpleName ?: if (allowlisted) "CustomDomainRule(allow)" else if (signIn) "none(sign-in)" else "none"}"
+                    "${if (http) "host" else "sni"}=$name -> $result by=$by"
             }
         }
         return result != FirewallResult.ACCEPT

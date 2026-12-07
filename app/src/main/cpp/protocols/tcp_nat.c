@@ -1264,8 +1264,8 @@ int nat_check(const struct arguments *args, int epoll_fd) {
 }
 
 // Event thread only, under ctx->lock, while sniff_due: ClientHellos and HTTP requests that did not complete in
-// SNI_WAIT_MS or HTTP_WAIT_MS are relayed unchecked, and early-accepted connections without one after SNI_EARLY_WAIT_MS connect upstream. Returns the ms until
-// the next of them, -1 = none.
+// SNI_WAIT_MS or HTTP_WAIT_MS are relayed unchecked, and early-accepted connections without one after
+// SNI_EARLY_WAIT_MS connect upstream. Returns the ms until the next of them, -1 = none.
 int nat_sniff_check(const struct arguments *args, int epoll_fd) {
     struct nat_table *t = args->ctx->nat;
     if (t == NULL || t->sniff_due == 0)
