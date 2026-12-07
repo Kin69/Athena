@@ -287,6 +287,51 @@ class RuleHandler @Inject constructor(
             uid = uid,
             destination = destination,
         )
+        val (result, decidedBy) = checkName(packet, dnsModel)
+        // Allowed names are not logged: the connection itself was
+        if (result != FirewallResult.ACCEPT) rules.last().check(packet, dnsModel, logUseCases, result)
+        if (Logger.isDebug) {
+            Logger.debug { "[Pkt] TLS uid=$uid :$sourcePort -> ${packet.destinationIP}:$destinationPort sni=$name -> $result by=$decidedBy" }
+        }
+        return result != FirewallResult.ACCEPT
+    }
+
+    /**
+     * Whether a connection of [uid] (-1: looked up here) to [destination], an address that the blocked [name] resolved to,
+     * is blocked: by the same domain rules as a DNS query of [name] now, so an allowlisted or no longer listed name lets it
+     * through. The engine asks only for connections that name no server (no TLS server name, not TLS, UDP) to addresses
+     * that no allowed name shares. A blocked one is logged like a blocked query, with its address. Called on the tunnel
+     * thread.
+     */
+    fun isBlockedNameAddress(name: String, uid: Int, protocol: Int, source: ByteArray, sourcePort: Int, destination: ByteArray, destinationPort: Int): Boolean {
+        val packet = FireWallModel(
+            destinationIP = destination.toIp(),
+            destinationPort = destinationPort,
+            sourceIP = source.toIp(),
+            sourcePort = sourcePort,
+            protocol = protocol.toByte(),
+            uid = uid,
+            destination = destination,
+        )
+        if (packet.uid < 0) packet.uid = rules.filterIsInstance<AppRule>().firstOrNull()?.ownerUid(packet) ?: Process.INVALID_UID
+        // Athena's own connections were never subject to the rules, nor is the Wi-Fi sign-in
+        if (packet.uid == Process.myUid() || captiveSignIn) return false
+        val dnsModel = DNSModel(0, 0, 1, 0, 0, 0, name, 1, 1)
+        val (result, decidedBy) = checkName(packet, dnsModel)
+        if (result != FirewallResult.ACCEPT) {
+            Logger.info("Blocked a connection to ${packet.destinationIP}:$destinationPort, an address of $name")
+            rules.last().check(packet, dnsModel, logUseCases, result)
+        }
+        if (Logger.isDebug) {
+            Logger.debug { "[Pkt] Address uid=${packet.uid} :$sourcePort -> ${packet.destinationIP}:$destinationPort of $name -> $result by=$decidedBy" }
+        }
+        return result != FirewallResult.ACCEPT
+    }
+
+    // The domain rules on [dnsModel]'s name alone: the user's allowlist and blocklist, the DNS blocklists, the Private DNS
+    // server and Wi-Fi sign-in exceptions. Returns the result and, for the debug log, what decided it.
+    private fun checkName(packet: FireWallModel, dnsModel: DNSModel): Pair<FirewallResult, String> {
+        val name = dnsModel.domainName
         val allowlisted = customDomainRule?.isAllowlisted(name) == true || isPrivateDnsServer(name)
         val signIn = captiveSignIn
         var result = FirewallResult.ACCEPT
@@ -300,15 +345,7 @@ class RuleHandler @Inject constructor(
                 decidedBy = rule
             }
         }
-        // Allowed names are not logged: the connection itself was
-        if (result != FirewallResult.ACCEPT) rules.last().check(packet, dnsModel, logUseCases, result)
-        if (Logger.isDebug) {
-            Logger.debug {
-                "[Pkt] TLS uid=$uid :$sourcePort -> ${packet.destinationIP}:$destinationPort sni=$name -> $result " +
-                    "by=${decidedBy?.javaClass?.simpleName ?: if (allowlisted) "CustomDomainRule(allow)" else "none"}"
-            }
-        }
-        return result != FirewallResult.ACCEPT
+        return result to (decidedBy?.javaClass?.simpleName ?: if (allowlisted) "CustomDomainRule(allow)" else "none")
     }
 
     private fun isPrivateDnsServer(name: String): Boolean {

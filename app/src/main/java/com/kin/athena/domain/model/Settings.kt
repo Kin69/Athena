@@ -75,6 +75,9 @@ data class Settings(
     val serverNameBlocking: Boolean = true,
     // Connections that no DNS answer explains connect upstream only once their server name is checked
     val serverNameBeforeConnect: Boolean = false,
+    // Connections that name no server (QUIC and other UDP, plain TCP) to the addresses of blocked domains are blocked;
+    // addresses that allowed domains or big CDNs share are not
+    val blockedNameAddresses: Boolean = true,
     val networkSpeedMonitor: Boolean = false,
 
     //Root

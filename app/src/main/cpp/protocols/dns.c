@@ -226,6 +226,11 @@ size_t dns_check_answer(const struct arguments *args, uint8_t *msg, size_t len, 
     for (jint i = 0; i < blocked; i++)
         target = strchr(target, '\n') + 1;
     const char *tend = strchr(target, '\n');
+    // The addresses of the answer belong to the blocked name: connections to them are blocked too (ipblock.c)
+    char tname[SNI_NAME_LEN];
+    size_t tl = (tend != NULL ? (size_t) (tend - target) : strlen(target));
+    snprintf(tname, sizeof(tname), "%.*s", (int) tl, target);
+    ipb_answer(args->ctx, msg, len, tname);
     size_t blen = dns_block(msg, len, cap, qend);
     log_android(ANDROID_LOG_DEBUG, "DNS answer for %.*s points at the blocked %.*s, %s", (int) qlen, names,
                 (int) (tend != NULL ? (size_t) (tend - target) : strlen(target)), target, blen > 0 ? "blocked answer sent" : "dropped");

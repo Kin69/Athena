@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Message
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdsClick
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Games
@@ -347,6 +348,17 @@ fun DnsScreen(
                     settings.update(settings.settings.value.copy(serverNameBeforeConnect = it))
                 },
                 isEnabled = vpnMode && settings.settings.value.serverNameBlocking
+            )
+            SettingsBox(
+                title = stringResource(R.string.dns_blocked_addresses),
+                description = stringResource(R.string.dns_blocked_addresses_desc),
+                icon = IconType.VectorIcon(Icons.Rounded.Block),
+                actionType = SettingType.SWITCH,
+                variable = settings.settings.value.blockedNameAddresses,
+                onSwitchEnabled = {
+                    settings.update(settings.settings.value.copy(blockedNameAddresses = it))
+                },
+                isEnabled = vpnMode
             )
 
             // Auto-update interval setting

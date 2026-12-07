@@ -253,6 +253,13 @@ static uint64_t unat_dns_net(const struct arguments *args) {
     return __atomic_load_n(&args->ctx->network_dns_net, __ATOMIC_ACQUIRE);
 }
 
+// Event thread only, with the NAT set up: where a query to the VPN's DNS address goes now, and the network its socket is
+// bound to (ipblock.c looks up blocked names there)
+void unat_dns_target(const struct arguments *args, union unat_sock *to, uint64_t *net) {
+    *net = unat_dns_net(args);
+    unat_dns_server(args, to);
+}
+
 // A new upstream socket, protected from the VPN and, with net, bound to that network. -1 on failure.
 static int unat_socket(const struct arguments *args, int family, uint64_t net) {
     int sock = socket(family, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, IPPROTO_UDP);
@@ -764,6 +771,14 @@ void unat_handle_udp(const struct arguments *args, uint8_t *pkt, size_t length, 
         return;
     }
 
+    // An address of a blocked name (ipblock.c): a datagram names no server
+    if (!dns && ipb_udp_blocked(args, 4, &ip->saddr, udp->source, &ip->daddr, udp->dest, &icmp)) {
+        if (icmp)
+            write_icmp4_error(args, ip->daddr, ip->saddr, ICMP_UNREACH, ICMP_UNREACH_FILTER_PROHIB, 0,
+                              ip->saddr, udp->source, ip->daddr, udp->dest, ulen);
+        return;
+    }
+
     union unat_addr saddr, dst;
     memset(&saddr, 0, sizeof(saddr));
     memset(&dst, 0, sizeof(dst));
@@ -807,6 +822,12 @@ void unat_handle_udp6(const struct arguments *args, uint8_t *pkt, size_t length,
 
     if (!filter_udp_packet(args, pkt, length, "TUN_IN")) {
         if (ntohs(udp->dest) != 53)
+            icmp6_error(args, pkt, length, ICMP6_DST_UNREACH, ICMP6_DST_UNREACH_ADMIN, 0);
+        return;
+    }
+
+    if (ipb_udp_blocked(args, 6, &ip->ip6_src, udp->source, &ip->ip6_dst, udp->dest, &icmp)) {
+        if (icmp)
             icmp6_error(args, pkt, length, ICMP6_DST_UNREACH, ICMP6_DST_UNREACH_ADMIN, 0);
         return;
     }
