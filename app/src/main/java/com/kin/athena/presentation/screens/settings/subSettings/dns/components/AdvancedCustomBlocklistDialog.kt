@@ -687,7 +687,7 @@ private fun PresetBlocklistCard(
                             onClick = { },
                             label = { 
                                 Text(
-                                    text = stringResource(R.string.blocklist_entries, count / 1000),
+                                    text = stringResource(R.string.blocklist_entries, count),
                                     fontSize = 10.sp
                                 ) 
                             },

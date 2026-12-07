@@ -354,35 +354,35 @@ class CustomBlocklistViewModel @Inject constructor(
                 name = "Dan Pollock's Hosts",
                 description = "Comprehensive ad and malware blocking list",
                 category = "Popular",
-                entryCount = 15000
+                entryCount = 13000
             ),
             BlocklistEntry(
                 url = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
                 name = "StevenBlack's Hosts",
                 description = "Unified hosts file with base adware + malware",
                 category = "Popular",
-                entryCount = 120000
+                entryCount = 80000
             ),
             BlocklistEntry(
                 url = "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext",
                 name = "Peter Lowe's List",
                 description = "Ad server blocking list",
                 category = "Popular",
-                entryCount = 8000
+                entryCount = 3500
             ),
             BlocklistEntry(
                 url = "https://raw.githubusercontent.com/AdguardTeam/AdguardFilters/master/BaseFilter/sections/adservers.txt",
                 name = "AdGuard Base Filter",
                 description = "AdGuard base filtering rules",
                 category = "AdGuard",
-                entryCount = 25000
+                entryCount = 1200
             ),
             BlocklistEntry(
-                url = "https://easylist.to/easylist/easylist.txt",
-                name = "EasyList",
-                description = "The primary filter list that removes most adverts",
-                category = "EasyList",
-                entryCount = 45000
+                url = "https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt",
+                name = "AdGuard DNS filter",
+                description = "AdGuard's ad and tracker filters, made for DNS blocking",
+                category = "AdGuard",
+                entryCount = 200000
             )
         )
         _presetBlocklists.value = presets
