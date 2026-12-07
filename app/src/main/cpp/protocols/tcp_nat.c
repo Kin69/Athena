@@ -589,6 +589,14 @@ static void nat_from_app(const struct arguments *args, struct nat_table *t, stru
         if (csum_fold_tcp(pkt, payload, l4) != 0xFFFF)
             return;
 
+        // DNS over TLS to the VPN's DNS address (198.18.0.1:853) gets an RST at once: Android's automatic Private DNS
+        // tries it first and then asks in plain DNS, which the blocklists check. The VPN has no IPv6 DNS address.
+        if ((pkt[0] >> 4) == 4 && ((struct iphdr *) pkt)->daddr == htonl(0xC6120001) && ntohs(tcp->dest) == 853) {
+            log_android(ANDROID_LOG_DEBUG, "Kernel TCP: DNS over TLS to the VPN's DNS address refused");
+            nat_refuse(args, pkt, length, payload);
+            return;
+        }
+
         // The rules decide once per connection, on its SYN, with the same callback as the userspace engine. A
         // blocked app gets an RST at once instead of retrying its SYN for minutes (RFC 5508 REQ-8)
         jint verdict = filter_tcp_packet(args, pkt, length, "TUN_IN");
