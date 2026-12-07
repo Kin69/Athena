@@ -542,7 +542,8 @@ class TunnelManager(
         // and a QUIC Initial to such an address is refused, so the app uses TCP
         const val SERVER_NAME_QUIC = 4
         // Connections to the addresses of blocked names are blocked when nothing names their server (no TLS server
-        // name, not TLS, UDP): the engine looks blocked names up itself to learn them. Independent of the bits above.
+        // name or plain-HTTP host, UDP without a QUIC server name): the engine looks blocked names up itself to learn
+        // them. Independent of the bits above.
         const val SERVER_NAME_ADDRESSES = 8
 
         init {
