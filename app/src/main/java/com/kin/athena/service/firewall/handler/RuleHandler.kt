@@ -197,8 +197,11 @@ class RuleHandler @Inject constructor(
             }
         }
 
-        // A custom allowlist entry overrides the DNS blocklists, as it overrides the custom blocklist
-        val allowlisted = dnsModel != null && customDomainRule?.isAllowlisted(dnsModel.domainName) == true
+        // A custom allowlist entry overrides the DNS blocklists, as it overrides the custom blocklist. So does the name of
+        // Android's Private DNS server in strict mode, which lists of encrypted DNS servers have: Android can look it up
+        // through the VPN's DNS, and in strict mode no name resolves without it.
+        val allowlisted = dnsModel != null && (customDomainRule?.isAllowlisted(dnsModel.domainName) == true ||
+            isPrivateDnsServer(dnsModel.domainName))
         val signIn = captiveSignIn
         var result = FirewallResult.ACCEPT
         var decidedBy: FirewallRule? = null
@@ -217,6 +220,11 @@ class RuleHandler @Inject constructor(
         rules.last().check(packet, dnsModel, logUseCases, result)
         if (Logger.isDebug) logDecision(packet, dnsModel, result, decidedBy?.javaClass?.simpleName ?: if (allowlisted) "CustomDomainRule(allow)" else "none")
         return Triple(result == FirewallResult.ACCEPT, packet.uid, result)
+    }
+
+    private fun isPrivateDnsServer(name: String): Boolean {
+        val server = connectionStateManager.privateDnsServerName ?: return false
+        return name.trimEnd('.').equals(server, ignoreCase = true)
     }
 
     private fun nat64IPv4(address: ByteArray): ByteArray? {
