@@ -25,10 +25,11 @@
 // are rewritten back to S:s -> A:a. The engine relays the accepted socket's bytes to an upstream socket that is
 // protected from the VPN. The app's SYN is held until the upstream connect succeeds, so a refused or unreachable
 // server still refuses the app's SYN with an RST. IPv6 works the same way with a listener of its own (nat_init6).
-// With TLS server name checks on (jni_set_server_names, sni.c) the app's first bytes are not relayed until the
-// ClientHello in them is checked; a blocked name gets an RST both ways before anything goes upstream. A connection to
-// port 443 that no recent DNS answer explains can be accepted before its upstream connect (SNI_EARLY): then a blocked
-// server never sees the connection at all.
+// The app's first bytes are not relayed until the host name in them is checked (nat_sniff): the server name of a TLS
+// ClientHello (sni.c), with TLS server name checks on (jni_set_server_names), or the host of a plain-HTTP request
+// (http_host.c), always. A blocked name gets an RST both ways before anything goes upstream. A connection to port 443
+// that no recent DNS answer explains can be accepted before its upstream connect (SNI_EARLY): then a blocked server
+// never sees the connection at all.
 
 #include "ip6.h"
 
@@ -882,9 +883,20 @@ static void nat_connected(const struct arguments *args, struct nat_table *t, str
     e->time = time(NULL);
 }
 
-// Peeks at the app's first bytes, which stay in its socket, and checks the server name of the ClientHello in them:
-// SNI_MORE while it is not complete, SNI_NAME when the name is blocked, SNI_NONE when they can be relayed (allowed, no
-// TLS, no name, too large, or incomplete when no more can come), -1 when the app's socket failed
+// The app half-closed or reset its socket: no more of its first bytes come
+static int nat_app_done(int fd) {
+    struct tcp_info info;
+    socklen_t len = sizeof(info);
+    if (getsockopt(fd, IPPROTO_TCP, TCP_INFO, &info, &len) < 0)
+        return 0;
+    return info.tcpi_state != TCP_ESTABLISHED;
+}
+
+// Peeks at the app's first bytes, which stay in its socket, and checks the host name in them: the server name of a TLS
+// ClientHello (SNIFF_TLS, sni.c), else the host of a plain-HTTP request (SNIFF_HTTP, http_host.c); their first bytes
+// tell them apart. SNI_MORE while it is not complete, SNI_NAME when the name is blocked, SNI_NONE when they can be
+// relayed (allowed, neither, no name, too large, or incomplete when no more can come), -1 when the app's socket failed.
+// One timer for both: a hello or request begun but not complete is relayed unchecked after SNI_WAIT_MS or HTTP_WAIT_MS.
 static int nat_sniff(const struct arguments *args, struct nat_table *t, struct nat_entry *e) {
     ssize_t r = recv(e->fd[NAT_APP], t->buf, SNI_PEEK_MAX, MSG_PEEK | MSG_DONTWAIT);
     if (r < 0) {
@@ -895,24 +907,33 @@ static int nat_sniff(const struct arguments *args, struct nat_table *t, struct n
     if (r == 0)
         return SNI_NONE;
     char name[256];
-    int res = tls_server_name(t->buf, (size_t) r, name, sizeof(name));
-    if (res == SNI_MORE) {
-        if (e->sniff_final || r >= SNI_PEEK_MAX)
+    int http = 0, res = SNI_NONE;
+    if (e->sniff & SNIFF_TLS)
+        res = tls_server_name(t->buf, (size_t) r, name, sizeof(name));
+    if (res == SNI_NONE && (e->sniff & SNIFF_HTTP)) {
+        http = 1;
+        size_t n = ((size_t) r < HTTP_PEEK_MAX ? (size_t) r : HTTP_PEEK_MAX);
+        res = http_host_name(t->buf, n, name, sizeof(name));
+        if (res == SNI_MORE && n >= HTTP_PEEK_MAX)
             return SNI_NONE;
-        // A ClientHello in several segments: the kernel has the rest soon, or never
+    }
+    if (res == SNI_MORE) {
+        if (e->sniff_final || r >= SNI_PEEK_MAX || nat_app_done(e->fd[NAT_APP]))
+            return SNI_NONE;
+        // A ClientHello or request in several segments: the kernel has the rest soon, or never
         if (!e->sniff_data) {
             e->sniff_data = 1;
-            nat_sniff_until(t, e, get_ms() + SNI_WAIT_MS);
+            nat_sniff_until(t, e, get_ms() + (http ? HTTP_WAIT_MS : SNI_WAIT_MS));
         }
         return SNI_MORE;
     }
     if (res != SNI_NAME)
         return SNI_NONE;
-    jboolean blocked = check_server_name(args, name, e->uid, e->version, &e->daddr, ntohs(e->dest), ntohs(e->source));
+    jboolean blocked = check_host_name(args, http, name, e->uid, e->version, &e->daddr, ntohs(e->dest), ntohs(e->source));
     char d[INET6_ADDRSTRLEN];
-    log_android(blocked ? ANDROID_LOG_INFO : ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d: TLS server name %s of %s:%u %s%s after %lld ms",
-                e->port, e->uid, name, nat_addr(e->version, &e->daddr, d), ntohs(e->dest), blocked ? "blocked" : "allowed",
-                e->early ? " before connecting" : "", get_ms() - e->created);
+    log_android(blocked ? ANDROID_LOG_INFO : ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d: %s %s of %s:%u %s%s after %lld ms",
+                e->port, e->uid, http ? "HTTP host" : "TLS server name", name, nat_addr(e->version, &e->daddr, d), ntohs(e->dest),
+                blocked ? "blocked" : "allowed", e->early ? " before connecting" : "", get_ms() - e->created);
     return blocked ? SNI_NAME : SNI_NONE;
 }
 
@@ -924,12 +945,13 @@ static void nat_pump(const struct arguments *args, struct nat_table *t, struct n
     for (int src = 0; src < 2 && !abort; src++) {
         int dst = 1 - src;
         struct nat_pend *p = &e->pend[dst];
-        // The app's bytes wait for their server name check; the server's are relayed meanwhile, it may speak first
+        // The app's bytes wait for the check of the host name in them; the server's are relayed meanwhile, it may
+        // speak first
         if (src == NAT_APP && e->sniff) {
             int v = nat_sniff(args, t, e);
             if (v == SNI_NAME || v < 0) {
                 abort = 1;
-                why = (v < 0 ? "app reset" : "server name blocked");
+                why = (v < 0 ? "app reset" : "host name blocked");
                 break;
             }
             if (v == SNI_MORE)
@@ -1107,7 +1129,7 @@ static void nat_accept(const struct arguments *args, struct nat_table *t, int ve
         e->time = time(NULL);
         if (e->early) {
             e->state = NAT_EARLY;
-            e->sniff = 1;
+            e->sniff = SNIFF_TLS | SNIFF_HTTP;
             nat_sniff_until(t, e, get_ms() + SNI_EARLY_WAIT_MS);
             nat_early_sniff(args, t, e, epoll_fd);
             continue;
@@ -1120,8 +1142,10 @@ static void nat_accept(const struct arguments *args, struct nat_table *t, int ve
             // DNS over TCP to the VPN's DNS address is checked by message (tcp_dns.c)
             nat_dns_pump(args, t, e, epoll_fd);
         } else {
-            // Other DNS over TCP is not TLS
-            e->sniff = ((__atomic_load_n(&args->ctx->server_names, __ATOMIC_ACQUIRE) & SNI_CHECK) && ntohs(e->dest) != 53);
+            // A plain-HTTP request is checked by its host name, a ClientHello by its server name with SNI_CHECK. Other
+            // DNS over TCP is neither.
+            if (ntohs(e->dest) != 53)
+                e->sniff = SNIFF_HTTP | ((__atomic_load_n(&args->ctx->server_names, __ATOMIC_ACQUIRE) & SNI_CHECK) ? SNIFF_TLS : 0);
             nat_pump(args, t, e, epoll_fd);
         }
     }
@@ -1239,8 +1263,8 @@ int nat_check(const struct arguments *args, int epoll_fd) {
     return next;
 }
 
-// Event thread only, under ctx->lock, while sniff_due: ClientHellos that did not complete in SNI_WAIT_MS are relayed
-// unchecked, and early-accepted connections without one after SNI_EARLY_WAIT_MS connect upstream. Returns the ms until
+// Event thread only, under ctx->lock, while sniff_due: ClientHellos and HTTP requests that did not complete in
+// SNI_WAIT_MS or HTTP_WAIT_MS are relayed unchecked, and early-accepted connections without one after SNI_EARLY_WAIT_MS connect upstream. Returns the ms until
 // the next of them, -1 = none.
 int nat_sniff_check(const struct arguments *args, int epoll_fd) {
     struct nat_table *t = args->ctx->nat;
@@ -1256,12 +1280,12 @@ int nat_sniff_check(const struct arguments *args, int epoll_fd) {
             if (e->state == NAT_EARLY) {
                 // The server may speak first: it connects, and a ClientHello that comes later is still checked
                 log_android(ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d: %s after %lld ms, connecting upstream", e->port, e->uid,
-                            e->sniff_data ? "ClientHello incomplete" : "no data", now - e->created);
+                            e->sniff_data ? "first bytes incomplete" : "no data", now - e->created);
                 if (e->sniff_data)
                     nat_sniff_end(t, e);
                 nat_early_connect(args, t, e, epoll_fd);
             } else if (e->state == NAT_RELAY && e->sniff) {
-                log_android(ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d: ClientHello incomplete after %d ms, relayed unchecked", e->port, e->uid, SNI_WAIT_MS);
+                log_android(ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d: first bytes incomplete after %lld ms, relayed unchecked", e->port, e->uid, now - e->created);
                 nat_sniff_end(t, e);
                 nat_pump(args, t, e, epoll_fd);
             }

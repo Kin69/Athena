@@ -249,13 +249,21 @@ class TunnelManager(
         }
     }
 
-    // Called by the native engine on the tunnel thread: true when the TLS server name of a connection of uid to
-    // destination is blocked. An error lets it through, the connection itself was allowed.
-    private fun onServerName(name: String, uid: Int, destination: ByteArray, destinationPort: Int, sourcePort: Int): Boolean {
+    // Called by the native engine on the tunnel thread (cpp/athena.c check_host_name): true when the host name in the
+    // first bytes of a connection of uid to destination is blocked, the TLS server name of its ClientHello
+    // (onServerName) or the host of its plain-HTTP request (onHttpHost). An error lets it through, the connection
+    // itself was allowed.
+    private fun onServerName(name: String, uid: Int, destination: ByteArray, destinationPort: Int, sourcePort: Int): Boolean =
+        isHostNameBlocked(name, uid, destination, destinationPort, sourcePort, http = false)
+
+    private fun onHttpHost(host: String, uid: Int, destination: ByteArray, destinationPort: Int, sourcePort: Int): Boolean =
+        isHostNameBlocked(host, uid, destination, destinationPort, sourcePort, http = true)
+
+    private fun isHostNameBlocked(name: String, uid: Int, destination: ByteArray, destinationPort: Int, sourcePort: Int, http: Boolean): Boolean {
         return try {
-            ruleHandler.isServerNameBlocked(name, uid, destination, destinationPort, sourcePort)
+            ruleHandler.isHostNameBlocked(name, uid, destination, destinationPort, sourcePort, http)
         } catch (e: Exception) {
-            Logger.error("Error checking the server name $name: ${e.message}", e)
+            Logger.error("Error checking the ${if (http) "HTTP host" else "server name"} $name: ${e.message}", e)
             false
         }
     }

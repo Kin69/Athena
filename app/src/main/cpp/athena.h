@@ -292,8 +292,8 @@ struct nat_entry {
     struct nat_handle h[2];
     uint64_t bytes[2]; // relayed to fd[i]
     struct nat_dns *dns; // DNS over TCP to the VPN's DNS address, relayed by message (tcp_dns.c); NULL = byte for byte
-    uint8_t sniff; // the app's first bytes are not relayed until their TLS server name is checked (SNI_CHECK)
-    uint8_t sniff_data; // some of them came, a ClientHello not complete yet
+    uint8_t sniff; // SNIFF_TLS, SNIFF_HTTP: the app's first bytes are not relayed until the host name in them is checked
+    uint8_t sniff_data; // some of them came, a ClientHello or HTTP request not complete yet
     uint8_t sniff_final; // the app half-closed or failed: what came is all there is
     uint8_t early; // accepted before its upstream connect (SNI_EARLY)
     long long sniff_until; // get_ms() when the sniff gives up, or when an early connection without data connects, 0 = none
@@ -513,6 +513,7 @@ jint check_dns_answer(const struct arguments *args, const char *names, jint uid,
 void report_reset_before(const struct arguments *args, long long before, int reset, long long done);
 int protect_socket(const struct arguments *args, int sock);
 
+
 int nat_init(const struct arguments *args, int epoll_fd);
 void nat_init6(const struct arguments *args, int epoll_fd);
 void nat_done(const struct arguments *args, int epoll_fd);
@@ -552,15 +553,21 @@ uint8_t *nat_reassemble(const struct arguments *args, const uint8_t *pkt, size_t
 void nat_reasm_free(struct nat_table *t);
 int nat_sniff_check(const struct arguments *args, int epoll_fd);
 
-// TLS server names (protocols/sni.c)
-#define SNI_MORE 0 // a ClientHello so far, its rest is still to come
-#define SNI_NONE 1 // not a ClientHello, or one without a host name: nothing to check
-#define SNI_NAME 2 // a ClientHello with this host name
+// The host name in an app's first bytes on a TCP connection (tcp_nat.c nat_sniff): the TLS server name of its
+// ClientHello (protocols/sni.c) or the host of its plain-HTTP request (protocols/http_host.c), one state for both
+#define SNIFF_TLS 1 // nat_entry.sniff: a ClientHello is checked (SNI_CHECK)
+#define SNIFF_HTTP 2 // and a plain-HTTP request (always, as DNS queries are)
+#define SNI_MORE 0 // a ClientHello or request so far, its rest (up to the name) is still to come
+#define SNI_NONE 1 // not a ClientHello or HTTP/1.x request, or one without a host name: nothing to check
+#define SNI_NAME 2 // one with this host name
+#define HTTP_PEEK_MAX 8192 // bytes of an HTTP request read for it, a request whose name is not in them is let through unchecked
+#define HTTP_WAIT_MS 1000 // ms, a request begun but not complete by then is let through unchecked
+int http_host_name(const uint8_t *data, size_t len, char *name, size_t size);
 int tls_server_name(const uint8_t *data, size_t len, char *name, size_t size);
 int quic_initial(const uint8_t *data, size_t len);
 void sni_dns_answer(struct context *ctx, const uint8_t *msg, size_t len);
 const char *sni_explained(struct context *ctx, int version, const void *addr);
 void sni_names_free(struct context *ctx);
-jboolean check_server_name(const struct arguments *args, const char *name, jint uid, int version, const void *daddr, uint16_t dport, uint16_t sport);
+jboolean check_host_name(const struct arguments *args, int http, const char *name, jint uid, int version, const void *daddr, uint16_t dport, uint16_t sport);
 
 #endif

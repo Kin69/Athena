@@ -1,0 +1,155 @@
+/*
+    This file is part of Athena.
+
+    Athena is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Athena is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Athena.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// Plain HTTP host names: the name an app's first request on a TCP connection asks for (RFC 9112 3.2: its Host header, or
+// the host of an absolute-form or CONNECT target), which TunnelManager.onHttpHost checks with the DNS rules, as it checks
+// a DNS query, for apps that skip the VPN's DNS (their own DoH, Private DNS, cached or built-in addresses). The kernel TCP
+// relay holds the app's first bytes until then, in the same inspection as a TLS ClientHello's server name (tcp_nat.c
+// nat_sniff): they are only peeked at and stay in the accepted socket, where the kernel has put the segments together
+// already. A blocked name gets an RST both ways before anything went upstream. Only the first request of a connection is
+// checked, later ones of a keep-alive or pipelined connection are not.
+
+#include "../athena.h"
+
+#include <strings.h>
+
+// The request methods of RFC 9110 9.3 and PATCH (RFC 5789): bytes that do not start with one of them are let through at
+// once, so a protocol that is not HTTP does not wait for more of them
+static const char *const http_methods[] = {"GET", "HEAD", "POST", "PUT", "DELETE", "CONNECT", "OPTIONS", "TRACE", "PATCH"};
+
+static int http_lower(int c) {
+    return (c >= 'A' && c <= 'Z') ? c + ('a' - 'A') : c;
+}
+
+// The name in an authority (RFC 3986 3.2.2: [userinfo@]host[:port], userinfo only if at), lowercase and without a
+// trailing dot. SNI_NONE for an IP literal or anything but a DNS name.
+static int http_authority(const uint8_t *p, size_t n, int at, char *name, size_t size) {
+    if (at) {
+        for (size_t i = n; i > 0; i--)
+            if (p[i - 1] == '@') {
+                p += i;
+                n -= i;
+                break;
+            }
+    }
+    if (n == 0 || p[0] == '[') // an IPv6 literal has no name to check
+        return SNI_NONE;
+    size_t len = 0;
+    while (len < n && p[len] != ':')
+        len++;
+    if (len > 0 && p[len - 1] == '.')
+        len--;
+    if (len == 0 || len > 253 || len >= size)
+        return SNI_NONE;
+    int letter = 0;
+    for (size_t i = 0; i < len; i++) {
+        int c = http_lower(p[i]);
+        if ((c >= 'a' && c <= 'z') || c == '-' || c == '_')
+            letter = 1;
+        else if (!((c >= '0' && c <= '9') || (c == '.' && i > 0 && p[i - 1] != '.')))
+            return SNI_NONE;
+        name[i] = (char) c;
+    }
+    name[len] = 0;
+    // Digits and dots only: an IPv4 address
+    return letter ? SNI_NAME : SNI_NONE;
+}
+
+// The end of the line that starts at off: the offset of its LF, its length without CR in *n. -1 if no LF came yet.
+static ssize_t http_line(const uint8_t *data, size_t len, size_t off, size_t *n) {
+    const uint8_t *lf = memchr(data + off, '\n', len - off);
+    if (lf == NULL)
+        return -1;
+    size_t end = (size_t) (lf - data);
+    *n = end - off;
+    if (*n > 0 && data[end - 1] == '\r')
+        (*n)--;
+    return (ssize_t) end;
+}
+
+// The host name an HTTP/1.x request asks for, from the first len bytes of a connection: SNI_MORE while the request
+// line or the headers up to Host are not complete, SNI_NAME with it in name, SNI_NONE when the bytes are no HTTP/1.x
+// request, or one without a name (no Host, an IP address, HTTP/2's preface).
+int http_host_name(const uint8_t *data, size_t len, char *name, size_t size) {
+    // The method and SP, or the start of them
+    size_t m = 0;
+    int prefix = 0;
+    for (size_t i = 0; i < sizeof(http_methods) / sizeof(http_methods[0]) && m == 0; i++) {
+        size_t ml = strlen(http_methods[i]);
+        if (len <= ml)
+            prefix |= (memcmp(data, http_methods[i], len) == 0);
+        else if (memcmp(data, http_methods[i], ml) == 0 && data[ml] == ' ')
+            m = ml;
+    }
+    if (m == 0)
+        return prefix ? SNI_MORE : SNI_NONE;
+
+    // The request line: method SP request-target SP HTTP-version
+    size_t n;
+    ssize_t end = http_line(data, len, 0, &n);
+    for (size_t i = m + 1; i < (end < 0 ? len : (size_t) end); i++)
+        if (data[i] < 0x20 && data[i] != '\r')
+            return SNI_NONE;
+    if (end < 0)
+        return SNI_MORE;
+    const uint8_t *target = data + m + 1;
+    const uint8_t *sp = memchr(target, ' ', n - (m + 1));
+    if (sp == NULL || sp == target)
+        return SNI_NONE;
+    size_t tlen = (size_t) (sp - target);
+    size_t vlen = n - (size_t) (sp + 1 - data);
+    if (vlen < 8 || memcmp(sp + 1, "HTTP/", 5) != 0)
+        return SNI_NONE;
+
+    // CONNECT host:port, and http://host/... to a proxy: the target names the host (RFC 9112 3.2.2, 3.2.3)
+    if (m == 7 && memcmp(data, "CONNECT", 7) == 0)
+        return http_authority(target, tlen, 0, name, size);
+    size_t scheme = 0;
+    if (tlen > 7 && strncasecmp((const char *) target, "http://", 7) == 0)
+        scheme = 7;
+    else if (tlen > 8 && strncasecmp((const char *) target, "https://", 8) == 0)
+        scheme = 8;
+    if (scheme > 0) {
+        size_t a = scheme;
+        while (a < tlen && target[a] != '/' && target[a] != '?' && target[a] != '#')
+            a++;
+        return http_authority(target + scheme, a - scheme, 1, name, size);
+    }
+
+    // The headers up to Host (RFC 9112 5, RFC 9110 7.2), names in any case
+    size_t off = (size_t) end + 1;
+    for (;;) {
+        if (off >= len)
+            return SNI_MORE;
+        end = http_line(data, len, off, &n);
+        if (end < 0)
+            return SNI_MORE;
+        if (n == 0) // the end of the headers, without Host
+            return SNI_NONE;
+        const uint8_t *h = data + off;
+        if (n > 5 && h[4] == ':' && strncasecmp((const char *) h, "host", 4) == 0) {
+            size_t a = 5;
+            while (a < n && (h[a] == ' ' || h[a] == '\t'))
+                a++;
+            size_t z = n;
+            while (z > a && (h[z - 1] == ' ' || h[z - 1] == '\t'))
+                z--;
+            return http_authority(h + a, z - a, 0, name, size);
+        }
+        off = (size_t) end + 1;
+    }
+}

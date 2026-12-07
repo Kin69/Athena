@@ -8,6 +8,7 @@
     private boolean onUdpPacketReceived(byte[], int, java.lang.String);
     private byte[] onTcpDnsQuery(byte[], int, java.lang.String);
     private boolean onIcmpPacketReceived(byte[], int, java.lang.String);
+    private boolean onHttpHost(java.lang.String, int, byte[], int, int);
     private void onUpstreamDns(boolean, long);
     private int onDnsAnswer(java.lang.String, int, int, int, int);
     private void onResetBeforeDone(long, int, long);

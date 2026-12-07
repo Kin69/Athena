@@ -583,16 +583,18 @@ int protect_socket(const struct arguments *args, int sock) {
     return ok ? 0 : -1;
 }
 
-// Asks TunnelManager.onServerName whether the TLS server name of a connection of uid to daddr (network notation, 4 or
-// 16 bytes) is blocked. A callback that cannot be called or throws lets it through: the connection was allowed already.
-// Event thread only.
-jboolean check_server_name(const struct arguments *args, const char *name, jint uid, int version, const void *daddr, uint16_t dport, uint16_t sport) {
+// Asks TunnelManager whether the host name in the first bytes of a connection of uid to daddr (network notation, 4 or
+// 16 bytes) is blocked: onServerName for the TLS server name of a ClientHello, onHttpHost (http) for the host of a
+// plain-HTTP request. Both go to the same decision, RuleHandler.isHostNameBlocked. A callback that cannot be called or
+// throws lets it through: the connection was allowed already. Event thread only.
+jboolean check_host_name(const struct arguments *args, int http, const char *name, jint uid, int version, const void *daddr, uint16_t dport, uint16_t sport) {
     if (args == NULL || args->env == NULL || args->instance == NULL)
         return JNI_FALSE;
 
+    const char *method = (http ? "onHttpHost" : "onServerName");
     JNIEnv *env = args->env;
     jclass cls = (*env)->GetObjectClass(env, args->instance);
-    jmethodID methodID = (cls == NULL ? NULL : (*env)->GetMethodID(env, cls, "onServerName", "(Ljava/lang/String;I[BII)Z"));
+    jmethodID methodID = (cls == NULL ? NULL : (*env)->GetMethodID(env, cls, method, "(Ljava/lang/String;I[BII)Z"));
     jstring nameStr = (methodID == NULL ? NULL : (*env)->NewStringUTF(env, name));
     jsize alen = (version == 4 ? 4 : 16);
     jbyteArray addr = (nameStr == NULL ? NULL : (*env)->NewByteArray(env, alen));
@@ -605,8 +607,9 @@ jboolean check_server_name(const struct arguments *args, const char *name, jint 
     if ((*env)->ExceptionCheck(env)) {
         (*env)->ExceptionClear(env);
         blocked = JNI_FALSE;
-        log_android(ANDROID_LOG_ERROR, "onServerName failed, %s let through", name);
-    }
+        log_android(ANDROID_LOG_ERROR, "%s failed, %s let through", method, name);
+    } else if (addr == NULL)
+        log_android(ANDROID_LOG_ERROR, "%s could not be called, %s let through", method, name);
 
     if (addr != NULL)
         (*env)->DeleteLocalRef(env, addr);
