@@ -216,6 +216,8 @@ static void sni_remember(struct context *ctx, int version, const uint8_t *addr, 
     memcpy(use->addr, addr, alen);
     use->expires = expires;
     strncpy(use->name, name, SNI_NAME_LEN - 1);
+    // An address of a blocked name that an allowed name has too is not blocked (ipblock.c)
+    ipb_allowed(ctx, version, addr);
 }
 
 // Event thread only, under ctx->lock: an answer of the DNS server to an app, on its way to the app. Its A and AAAA

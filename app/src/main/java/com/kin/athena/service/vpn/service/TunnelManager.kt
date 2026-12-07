@@ -268,6 +268,24 @@ class TunnelManager(
         }
     }
 
+    // A blocked A or AAAA query: the engine looks the name up itself, so connections to its addresses are blocked too
+    // ([SERVER_NAME_ADDRESSES]). Tunnel thread.
+    private fun resolveBlocked(query: ByteArray) {
+        if (serverNames and SERVER_NAME_ADDRESSES == 0 || contextPtr == 0L) return
+        jni_resolve_blocked(contextPtr, query)
+    }
+
+    // Called by the native engine on the tunnel thread: true when the connection of uid (-1 = unknown) to destination,
+    // an address of the blocked name, is blocked ([SERVER_NAME_ADDRESSES]). An error lets it through.
+    private fun onBlockedAddress(name: String, uid: Int, protocol: Int, source: ByteArray, sourcePort: Int, destination: ByteArray, destinationPort: Int): Boolean {
+        return try {
+            ruleHandler.isBlockedNameAddress(name, uid, protocol, source, sourcePort, destination, destinationPort)
+        } catch (e: Exception) {
+            Logger.error("Error checking an address of $name: ${e.message}", e)
+            false
+        }
+    }
+
     // Called by the native engine on the tunnel thread, see upstreamDnsListener
     private fun onUpstreamDns(answered: Boolean, sentAt: Long) {
         try {
@@ -356,6 +374,7 @@ class TunnelManager(
                 val response = handleDnsResponse(udpHeader, ipHeader, soarResponse(udpData))
                 if (contextPtr != 0L) {
                     jni_send_complete_packet(contextPtr, response)
+                    resolveBlocked(udpData)
                 }
                 Logger.debug { "[Pkt] $direction DNS sent SOAR response for a blocked domain, ${response.size} bytes" }
             }
@@ -389,6 +408,7 @@ class TunnelManager(
                 FirewallResult.ACCEPT -> FORWARD
                 FirewallResult.DNS_BLOCKED -> soarResponse(query).also {
                     Logger.debug { "[Pkt] $direction DNS over TCP answered a blocked domain, ${it.size} bytes" }
+                    resolveBlocked(query)
                 }
                 else -> null
             }
@@ -499,6 +519,7 @@ class TunnelManager(
     private external fun jni_set_network_dns6(context: Long, dnsV6: ByteArray?, scopeId: Int, networkHandle: Long, captive: Boolean)
     private external fun jni_send_complete_packet(context: Long, packetData: ByteArray)
     private external fun jni_set_server_names(context: Long, mode: Int)
+    private external fun jni_resolve_blocked(context: Long, query: ByteArray)
 
     companion object {
         // Return values of onTcpPacketReceived, TCP_FILTER_DROP in athena.h
@@ -520,6 +541,9 @@ class TunnelManager(
         const val SERVER_NAME_EARLY = 2
         // and a QUIC Initial to such an address is refused, so the app uses TCP
         const val SERVER_NAME_QUIC = 4
+        // Connections to the addresses of blocked names are blocked when nothing names their server (no TLS server
+        // name, not TLS, UDP): the engine looks blocked names up itself to learn them. Independent of the bits above.
+        const val SERVER_NAME_ADDRESSES = 8
 
         init {
             System.loadLibrary("athena")

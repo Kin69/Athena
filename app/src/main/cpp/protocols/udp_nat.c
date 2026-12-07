@@ -255,6 +255,13 @@ static uint64_t unat_dns_net(const struct arguments *args) {
     return __atomic_load_n(&args->ctx->network_dns_net, __ATOMIC_ACQUIRE);
 }
 
+// Event thread only, with the NAT set up: where a query to the VPN's DNS address goes now, and the network its socket is
+// bound to (ipblock.c looks up blocked names there)
+void unat_dns_target(const struct arguments *args, union unat_sock *to, uint64_t *net) {
+    *net = unat_dns_net(args);
+    unat_dns_server(args, to);
+}
+
 // A new upstream socket, protected from the VPN and, with net, bound to that network. -1 on failure.
 static int unat_socket(const struct arguments *args, int family, uint64_t net) {
     int sock = socket(family, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, IPPROTO_UDP);
@@ -701,12 +708,25 @@ static void unat_forward(const struct arguments *args, const uint8_t *pkt, size_
 // TLS one over TCP, whatever address the app got from where (a server's address serves many names). Without a name to
 // be had (another QUIC version, a ClientHello too large) it is refused when no recent DNS answer explains the address,
 // so the app is sent to TCP. The parts of a ClientHello before its last one go through: the server cannot answer them.
+// With SNI_ADDRESSES the name is the tiebreaker for an address of a blocked name (ipblock.c), also without SNI_QUIC, as
+// the TLS server name is over TCP: a blocked name teaches the address, an allowed one marks it shared. *named says that
+// the flow has a usable name, or a ClientHello still coming: then the address of a blocked name does not block it.
 // Returns 1 if it is refused; *icmp says whether it gets an ICMP error, at most SNI_QUIC_ICMP a second.
-static int unat_quic_refused(const struct arguments *args, int version, const void *daddr, __be16 source, __be16 dest, const uint8_t *data, size_t datalen, int *icmp) {
-    if (ntohs(dest) != 443 || !(__atomic_load_n(&args->ctx->server_names, __ATOMIC_ACQUIRE) & SNI_QUIC) ||
-        !quic_initial(data, datalen))
+static int unat_quic_refused(const struct arguments *args, int version, const void *daddr, __be16 source, __be16 dest,
+                             const uint8_t *data, size_t datalen, int *icmp, int *named) {
+    *named = 0;
+    int mode = __atomic_load_n(&args->ctx->server_names, __ATOMIC_ACQUIRE);
+    if (ntohs(dest) != 443 || !(mode & (SNI_QUIC | SNI_ADDRESSES)))
         return 0;
     struct nat_table *t = args->ctx->nat;
+    if (!quic_initial(data, datalen)) {
+        // A later packet of a flow whose name was allowed
+        *named = (quic_verdict(t, version, daddr, source) == QUIC_ALLOWED);
+        return 0;
+    }
+    // With SNI_ADDRESSES alone, only a flow to an address of a blocked name needs its name
+    if (!(mode & SNI_QUIC) && ipb_check(args, version, daddr, 443) == NULL)
+        return 0;
     char d[INET6_ADDRSTRLEN];
     char name[256];
     int r = quic_server_name(t, version, daddr, source, data, datalen, name, sizeof(name));
@@ -714,14 +734,20 @@ static int unat_quic_refused(const struct arguments *args, int version, const vo
         // The uid of a UDP flow is not known here; TunnelManager needs it only to let Athena's own traffic through
         jboolean blocked = check_host_name(args, 0, name, -1, version, daddr, 443, ntohs(source));
         quic_decided(t, version, daddr, source, blocked ? QUIC_BLOCKED : QUIC_ALLOWED);
+        if (blocked)
+            ipb_learn(args->ctx, version, daddr, name);
+        else
+            ipb_allowed(args->ctx, version, daddr);
         inet_ntop(version == 4 ? AF_INET : AF_INET6, daddr, d, sizeof(d));
         log_android(blocked ? ANDROID_LOG_INFO : ANDROID_LOG_DEBUG, "UDP relay: QUIC server name %s of %s from :%u %s",
                     name, d, ntohs(source), blocked ? "blocked" : "allowed");
         r = (blocked ? QUIC_BLOCKED : QUIC_ALLOWED);
     }
-    if (r == SNI_MORE || r == QUIC_ALLOWED)
+    if (r == SNI_MORE || r == QUIC_ALLOWED) {
+        *named = 1;
         return 0;
-    if (r != QUIC_BLOCKED && sni_explained(args->ctx, version, daddr) != NULL)
+    }
+    if (r != QUIC_BLOCKED && (!(mode & SNI_QUIC) || sni_explained(args->ctx, version, daddr) != NULL))
         return 0;
     time_t now = time(NULL);
     if (t->quic_sec != now) {
@@ -764,8 +790,8 @@ void unat_handle_udp(const struct arguments *args, uint8_t *pkt, size_t length, 
     size_t datalen = ulen - sizeof(struct udphdr);
     uint8_t dns = (ip->daddr == htonl(VPN_DNS4) && ntohs(udp->dest) == 53);
 
-    int icmp = 0;
-    if (unat_quic_refused(args, 4, &ip->daddr, udp->source, udp->dest, data, datalen, &icmp)) {
+    int icmp = 0, named = 0;
+    if (unat_quic_refused(args, 4, &ip->daddr, udp->source, udp->dest, data, datalen, &icmp, &named)) {
         if (icmp)
             write_icmp4_error(args, ip->daddr, ip->saddr, ICMP_UNREACH, ICMP_UNREACH_FILTER_PROHIB, 0,
                               ip->saddr, udp->source, ip->daddr, udp->dest, ulen);
@@ -781,6 +807,14 @@ void unat_handle_udp(const struct arguments *args, uint8_t *pkt, size_t length, 
             write_icmp4_error(args, ip->daddr, ip->saddr, ICMP_UNREACH, ICMP_UNREACH_FILTER_PROHIB, 0,
                               ip->saddr, udp->source, ip->daddr, udp->dest, ulen);
         }
+        return;
+    }
+
+    // An address of a blocked name (ipblock.c), unless the datagram is QUIC with a usable name (unat_quic_refused)
+    if (!dns && !named && ipb_udp_blocked(args, 4, &ip->saddr, udp->source, &ip->daddr, udp->dest, &icmp)) {
+        if (icmp)
+            write_icmp4_error(args, ip->daddr, ip->saddr, ICMP_UNREACH, ICMP_UNREACH_FILTER_PROHIB, 0,
+                              ip->saddr, udp->source, ip->daddr, udp->dest, ulen);
         return;
     }
 
@@ -818,8 +852,8 @@ void unat_handle_udp6(const struct arguments *args, uint8_t *pkt, size_t length,
         ip->ip6_plen = htons(length - sizeof(struct ip6_hdr));
     }
 
-    int icmp = 0;
-    if (unat_quic_refused(args, 6, &ip->ip6_dst, udp->source, udp->dest, l4 + sizeof(struct udphdr), ulen - sizeof(struct udphdr), &icmp)) {
+    int icmp = 0, named = 0;
+    if (unat_quic_refused(args, 6, &ip->ip6_dst, udp->source, udp->dest, l4 + sizeof(struct udphdr), ulen - sizeof(struct udphdr), &icmp, &named)) {
         if (icmp)
             icmp6_error(args, pkt, length, ICMP6_DST_UNREACH, ICMP6_DST_UNREACH_ADMIN, 0);
         return;
@@ -827,6 +861,12 @@ void unat_handle_udp6(const struct arguments *args, uint8_t *pkt, size_t length,
 
     if (!filter_udp_packet(args, pkt, length, "TUN_IN")) {
         if (ntohs(udp->dest) != 53)
+            icmp6_error(args, pkt, length, ICMP6_DST_UNREACH, ICMP6_DST_UNREACH_ADMIN, 0);
+        return;
+    }
+
+    if (!named && ipb_udp_blocked(args, 6, &ip->ip6_src, udp->source, &ip->ip6_dst, udp->dest, &icmp)) {
+        if (icmp)
             icmp6_error(args, pkt, length, ICMP6_DST_UNREACH, ICMP6_DST_UNREACH_ADMIN, 0);
         return;
     }

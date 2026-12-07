@@ -98,6 +98,9 @@ class AppRule @Inject constructor(
         }
     }
 
+    /** The uid that owns the connection of [packet], or [Process.INVALID_UID]. */
+    fun ownerUid(packet: FireWallModel): Int = connectionUtils.getConnectionOwnerUid(packet)
+
     /** The uid [packageId] was enforced with at the last load, or null when it is not installed. */
     fun currentUid(packageId: String): Int? = uidByPackage[packageId]
 

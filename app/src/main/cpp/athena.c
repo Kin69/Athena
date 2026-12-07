@@ -87,6 +87,7 @@ write(ctx->pipefds[1], "w", 1);
 static void free_context(struct context *ctx) {
     clear(ctx);
     sni_names_free(ctx);
+    ipb_free(ctx);
     pthread_mutex_destroy(&ctx->lock);
     // A reset request that the event thread did not take anymore
     if (ctx->reset_uids != NULL)
@@ -219,8 +220,38 @@ JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni
     if (context == 0) return;
     struct context *ctx = (struct context *) context;
     __atomic_store_n(&ctx->server_names, (int) mode, __ATOMIC_RELEASE);
-    log_android(ANDROID_LOG_INFO, "TLS server names: check %d, before connecting %d, QUIC refused %d",
-                (mode & SNI_CHECK) != 0, (mode & SNI_EARLY) != 0, (mode & SNI_QUIC) != 0);
+    log_android(ANDROID_LOG_INFO, "TLS server names: check %d, before connecting %d, QUIC refused %d, addresses of blocked names %d",
+                (mode & SNI_CHECK) != 0, (mode & SNI_EARLY) != 0, (mode & SNI_QUIC) != 0, (mode & SNI_ADDRESSES) != 0);
+}
+
+// A DNS query of an app that got the blocked answer (query, without the TCP length): the event thread looks its name up
+// itself, so connections to its addresses are blocked too (ipblock.c). Only A and AAAA queries, only with SNI_ADDRESSES.
+// Any thread; on the event thread, from the filter callbacks, too.
+JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1resolve_1blocked(JNIEnv *env, jobject instance, jlong context, jbyteArray query) {
+    if (context == 0 || query == NULL) return;
+    struct context *ctx = (struct context *) context;
+    if (!(__atomic_load_n(&ctx->server_names, __ATOMIC_ACQUIRE) & SNI_ADDRESSES)) return;
+    jsize len = (*env)->GetArrayLength(env, query);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, query, NULL);
+    if (bytes == NULL) return;
+    struct ipb_query q;
+    int ok = (ipb_parse_query((const uint8_t *) bytes, (size_t) len, &q) == 0);
+    (*env)->ReleaseByteArrayElements(env, query, bytes, JNI_ABORT);
+    if (!ok) return;
+    int queued = 0;
+    if (pthread_mutex_lock(&ctx->reset_lock) == 0) {
+        int known = 0;
+        for (int i = 0; i < ctx->ipb_queued && !known; i++)
+            known = (ctx->ipb_queue[i].qtype == q.qtype && strcmp(ctx->ipb_queue[i].name, q.name) == 0);
+        if (!known && ctx->ipb_queued < IPB_QUEUE) {
+            ctx->ipb_queue[ctx->ipb_queued] = q;
+            __atomic_store_n(&ctx->ipb_queued, ctx->ipb_queued + 1, __ATOMIC_RELEASE);
+            queued = 1;
+        }
+        pthread_mutex_unlock(&ctx->reset_lock);
+    }
+    if (queued)
+        wake_event_thread(ctx, "Blocked name lookup");
 }
 
 JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1set_1dns_1servers(JNIEnv *env, jobject instance, jlong context, jstring dnsV4) {
@@ -613,6 +644,45 @@ jboolean check_host_name(const struct arguments *args, int http, const char *nam
 
     if (addr != NULL)
         (*env)->DeleteLocalRef(env, addr);
+    if (nameStr != NULL)
+        (*env)->DeleteLocalRef(env, nameStr);
+    if (cls != NULL)
+        (*env)->DeleteLocalRef(env, cls);
+    return blocked;
+}
+
+// Asks TunnelManager.onBlockedAddress whether a connection of uid (-1 = it finds the owner) from saddr:sport to daddr:dport
+// (network notation, 4 or 16 bytes), an address of the blocked name, is blocked: the rules for the app still block the
+// name, and the block is logged. A callback that cannot be called or throws lets it through. Event thread only.
+jboolean check_blocked_address(const struct arguments *args, const char *name, jint uid, int protocol, int version,
+                               const void *saddr, uint16_t sport, const void *daddr, uint16_t dport) {
+    if (args == NULL || args->env == NULL || args->instance == NULL)
+        return JNI_FALSE;
+
+    JNIEnv *env = args->env;
+    jclass cls = (*env)->GetObjectClass(env, args->instance);
+    jmethodID methodID = (cls == NULL ? NULL : (*env)->GetMethodID(env, cls, "onBlockedAddress", "(Ljava/lang/String;II[BI[BI)Z"));
+    jstring nameStr = (methodID == NULL ? NULL : (*env)->NewStringUTF(env, name));
+    jsize alen = (version == 4 ? 4 : 16);
+    jbyteArray src = (nameStr == NULL ? NULL : (*env)->NewByteArray(env, alen));
+    jbyteArray dst = (src == NULL ? NULL : (*env)->NewByteArray(env, alen));
+
+    jboolean blocked = JNI_FALSE;
+    if (dst != NULL) {
+        (*env)->SetByteArrayRegion(env, src, 0, alen, (const jbyte *) saddr);
+        (*env)->SetByteArrayRegion(env, dst, 0, alen, (const jbyte *) daddr);
+        blocked = (*env)->CallBooleanMethod(env, args->instance, methodID, nameStr, uid, (jint) protocol, src, (jint) sport, dst, (jint) dport);
+    }
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        blocked = JNI_FALSE;
+        log_android(ANDROID_LOG_ERROR, "onBlockedAddress failed, the address of %s let through", name);
+    }
+
+    if (dst != NULL)
+        (*env)->DeleteLocalRef(env, dst);
+    if (src != NULL)
+        (*env)->DeleteLocalRef(env, src);
     if (nameStr != NULL)
         (*env)->DeleteLocalRef(env, nameStr);
     if (cls != NULL)

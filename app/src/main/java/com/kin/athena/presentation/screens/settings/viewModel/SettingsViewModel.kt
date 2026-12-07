@@ -266,7 +266,8 @@ class SettingsViewModel @Inject constructor(
                         }
 
                         if (oldSettings.serverNameBlocking != newSettings.serverNameBlocking ||
-                            oldSettings.serverNameBeforeConnect != newSettings.serverNameBeforeConnect) {
+                            oldSettings.serverNameBeforeConnect != newSettings.serverNameBeforeConnect ||
+                            oldSettings.blockedNameAddresses != newSettings.blockedNameAddresses) {
                             Logger.debug { "[Settings] Server name checks changed, updating the engine" }
                             firewallManager.updateServerNames()
                         }

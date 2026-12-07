@@ -696,7 +696,11 @@ static void nat_from_app(const struct arguments *args, struct nat_table *t, stru
         // server anymore.
         int mode = __atomic_load_n(&args->ctx->server_names, __ATOMIC_ACQUIRE);
         int six = (e->version == 6);
-        e->early = ((mode & SNI_CHECK) && (mode & SNI_EARLY) && ntohs(e->dest) == 443 && t->up_ok[six] != 0 &&
+        // An address of a blocked name (ipblock.c), any port: accepted at once too, its first bytes decide whether it
+        // connects upstream at all. Athena's own connections are never checked.
+        e->ipb = (e->uid != (jint) getuid() && ipb_check(args, e->version, &e->daddr, ntohs(e->dest)) != NULL);
+        e->early = e->ipb ||
+                   ((mode & SNI_CHECK) && (mode & SNI_EARLY) && ntohs(e->dest) == 443 && t->up_ok[six] != 0 &&
                     now - t->up_ok[six] <= SNI_UP_FRESH && sni_explained(args->ctx, e->version, &e->daddr) == NULL &&
                     nat_routable(args, t, e));
 
@@ -737,8 +741,9 @@ static void nat_from_app(const struct arguments *args, struct nat_table *t, stru
             // The SYN goes to the listener now: the app's handshake completes in the kernel, nothing goes upstream yet
             e->state = NAT_FORWARDED;
             char s[INET6_ADDRSTRLEN], d[INET6_ADDRSTRLEN];
-            log_android(ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d: %s:%u -> %s:%u not explained by DNS, accepted before connecting",
-                        port, e->uid, nat_addr(e->version, &e->saddr, s), ntohs(e->source), nat_addr(e->version, &e->daddr, d), ntohs(e->dest));
+            log_android(ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d: %s:%u -> %s:%u %s, accepted before connecting",
+                        port, e->uid, nat_addr(e->version, &e->saddr, s), ntohs(e->source), nat_addr(e->version, &e->daddr, d), ntohs(e->dest),
+                        e->ipb ? "an address of a blocked name" : "not explained by DNS");
             nat_to_listener(t, e, pkt, tcp);
             nat_write_tun(args, pkt, length);
             return;
@@ -892,20 +897,46 @@ static int nat_app_done(int fd) {
     return info.tcpi_state != TCP_ESTABLISHED;
 }
 
+// A connection to an address of a blocked name (e->ipb) that has no usable name (what): blocked when TunnelManager, with
+// the current rules for the app, still blocks the name. Then e->ipb is 2; else 0 and the connection goes on.
+static int nat_ipb_blocked(const struct arguments *args, struct nat_entry *e, const char *what) {
+    const char *name = ipb_check(args, e->version, &e->daddr, ntohs(e->dest));
+    char n[SNI_NAME_LEN];
+    snprintf(n, sizeof(n), "%s", name != NULL ? name : "");
+    jboolean blocked = (name != NULL && check_blocked_address(args, n, e->uid, IPPROTO_TCP, e->version, &e->saddr, ntohs(e->source),
+                                                              &e->daddr, ntohs(e->dest)));
+    e->ipb = (blocked ? 2 : 0);
+    if (name != NULL) {
+        char d[INET6_ADDRSTRLEN];
+        log_android(blocked ? ANDROID_LOG_INFO : ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d: %s:%u is an address of the blocked %s, %s: %s after %lld ms",
+                    e->port, e->uid, nat_addr(e->version, &e->daddr, d), ntohs(e->dest), n, what,
+                    blocked ? "blocked" : "allowed by the rules", get_ms() - e->created);
+    }
+    return blocked;
+}
+
+// The app's first bytes name no server (what): SNI_NONE, they can be relayed, or SNI_NAME when the connection is blocked
+// as one to an address of a blocked name
+static int nat_sniff_none(const struct arguments *args, struct nat_entry *e, const char *what) {
+    return (e->ipb == 1 && nat_ipb_blocked(args, e, what)) ? SNI_NAME : SNI_NONE;
+}
+
 // Peeks at the app's first bytes, which stay in its socket, and checks the host name in them: the server name of a TLS
 // ClientHello (SNIFF_TLS, sni.c), else the host of a plain-HTTP request (SNIFF_HTTP, http_host.c); their first bytes
 // tell them apart. SNI_MORE while it is not complete, SNI_NAME when the name is blocked, SNI_NONE when they can be
 // relayed (allowed, neither, no name, too large, or incomplete when no more can come), -1 when the app's socket failed.
 // One timer for both: a hello or request begun but not complete is relayed unchecked after SNI_WAIT_MS or HTTP_WAIT_MS.
+// A connection to an address of a blocked name (e->ipb) is decided by the same inspection: a TLS server name or an
+// HTTP host decides alone, and only without either is it blocked by the address (SNI_NAME, nat_sniff_none).
 static int nat_sniff(const struct arguments *args, struct nat_table *t, struct nat_entry *e) {
     ssize_t r = recv(e->fd[NAT_APP], t->buf, SNI_PEEK_MAX, MSG_PEEK | MSG_DONTWAIT);
     if (r < 0) {
         if (errno != EAGAIN && errno != EINTR)
             return -1;
-        return e->sniff_final ? SNI_NONE : SNI_MORE;
+        return e->sniff_final ? nat_sniff_none(args, e, "no data") : SNI_MORE;
     }
     if (r == 0)
-        return SNI_NONE;
+        return nat_sniff_none(args, e, "no data");
     char name[256];
     int http = 0, res = SNI_NONE;
     if (e->sniff & SNIFF_TLS)
@@ -915,11 +946,11 @@ static int nat_sniff(const struct arguments *args, struct nat_table *t, struct n
         size_t n = ((size_t) r < HTTP_PEEK_MAX ? (size_t) r : HTTP_PEEK_MAX);
         res = http_host_name(t->buf, n, name, sizeof(name));
         if (res == SNI_MORE && n >= HTTP_PEEK_MAX)
-            return SNI_NONE;
+            return nat_sniff_none(args, e, "no HTTP host in the first bytes");
     }
     if (res == SNI_MORE) {
         if (e->sniff_final || r >= SNI_PEEK_MAX || nat_app_done(e->fd[NAT_APP]))
-            return SNI_NONE;
+            return nat_sniff_none(args, e, http ? "an incomplete HTTP request" : "an incomplete ClientHello");
         // A ClientHello or request in several segments: the kernel has the rest soon, or never
         if (!e->sniff_data) {
             e->sniff_data = 1;
@@ -928,8 +959,15 @@ static int nat_sniff(const struct arguments *args, struct nat_table *t, struct n
         return SNI_MORE;
     }
     if (res != SNI_NAME)
-        return SNI_NONE;
+        return nat_sniff_none(args, e, "no TLS server name or HTTP host");
+    // A host name decides alone, also for an address of a blocked name: the server of a blocked name is learned, an
+    // address that also serves an allowed name is shared and never blocked by address (ipblock.c)
     jboolean blocked = check_host_name(args, http, name, e->uid, e->version, &e->daddr, ntohs(e->dest), ntohs(e->source));
+    if (blocked)
+        ipb_learn(args->ctx, e->version, &e->daddr, name);
+    else
+        ipb_allowed(args->ctx, e->version, &e->daddr);
+    e->ipb = 0;
     char d[INET6_ADDRSTRLEN];
     log_android(blocked ? ANDROID_LOG_INFO : ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d: %s %s of %s:%u %s%s after %lld ms",
                 e->port, e->uid, http ? "HTTP host" : "TLS server name", name, nat_addr(e->version, &e->daddr, d), ntohs(e->dest),
@@ -951,7 +989,7 @@ static void nat_pump(const struct arguments *args, struct nat_table *t, struct n
             int v = nat_sniff(args, t, e);
             if (v == SNI_NAME || v < 0) {
                 abort = 1;
-                why = (v < 0 ? "app reset" : "host name blocked");
+                why = (v < 0 ? "app reset" : e->ipb == 2 ? "address of a blocked name" : "host name blocked");
                 break;
             }
             if (v == SNI_MORE)
@@ -1060,7 +1098,7 @@ static void nat_early_connect(const struct arguments *args, struct nat_table *t,
 static void nat_early_sniff(const struct arguments *args, struct nat_table *t, struct nat_entry *e, int epoll_fd) {
     int v = nat_sniff(args, t, e);
     if (v == SNI_NAME) {
-        nat_finish(t, e, 1, epoll_fd, "server name blocked before connecting");
+        nat_finish(t, e, 1, epoll_fd, e->ipb == 2 ? "address of a blocked name, before connecting" : "server name blocked before connecting");
         return;
     }
     if (v < 0) {
@@ -1276,7 +1314,10 @@ int nat_sniff_check(const struct arguments *args, int epoll_fd) {
         struct nat_entry *n = e->next;
         if (e->sniff_until > 0 && e->sniff_until <= now) {
             nat_sniff_until(t, e, 0);
-            if (e->state == NAT_EARLY) {
+            if (e->state == NAT_EARLY && e->ipb == 1 && nat_ipb_blocked(args, e, e->sniff_data ? "incomplete first bytes" : "no data")) {
+                // An address of a blocked name, and nothing names the server: it never sees the connection
+                nat_finish(t, e, 1, epoll_fd, "address of a blocked name, before connecting");
+            } else if (e->state == NAT_EARLY) {
                 // The server may speak first: it connects, and a ClientHello that comes later is still checked
                 log_android(ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d: %s after %lld ms, connecting upstream", e->port, e->uid,
                             e->sniff_data ? "first bytes incomplete" : "no data", now - e->created);
@@ -1340,6 +1381,7 @@ void nat_done(const struct arguments *args, int epoll_fd) {
         nat_free(t, t->all, epoll_fd);
     unat_clear(args, 0);
     unat_reap(t);
+    ipb_close(args);
     nat_reasm_free(t);
     quic_free(t);
     for (int i = 0; i < 2; i++) {

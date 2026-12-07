@@ -204,6 +204,16 @@ void *handle_events(void *a) {
             ng_free(reset_uids, __FILE__, __LINE__);
         }
 
+        // Blocked names whose addresses the event thread looks up itself (ipblock.c)
+        if (__atomic_load_n(&args->ctx->ipb_queued, __ATOMIC_ACQUIRE) > 0) {
+            if (pthread_mutex_lock(&args->ctx->lock))
+                log_android(ANDROID_LOG_ERROR, "Failed to lock mutex for looking up blocked names");
+            else {
+                ipb_run(args, epoll_fd);
+                pthread_mutex_unlock(&args->ctx->lock);
+            }
+        }
+
         int ipv6 = __atomic_load_n(&args->ctx->ipv6, __ATOMIC_ACQUIRE);
         if (had6 && !ipv6)
             reset_ipv6_sessions(args);
@@ -332,6 +342,8 @@ void *handle_events(void *a) {
                         nat_event(args, &ev[i], epoll_fd);
                     else if (session->protocol == UNAT_MARK)
                         unat_event(args, &ev[i]);
+                    else if (session->protocol == IPB_MARK)
+                        ipb_event(args, &ev[i]);
                     else if (session->protocol == IPPROTO_ICMP || session->protocol == IPPROTO_ICMPV6)
                         check_icmp_socket(args, &ev[i]);
                 }

@@ -18,6 +18,7 @@ add_library(${CMAKE_PROJECT_NAME} SHARED
         protocols/dns.c
         protocols/sni.c
         protocols/quic.c
+        protocols/ipblock.c
         utils/util.c
 )
 

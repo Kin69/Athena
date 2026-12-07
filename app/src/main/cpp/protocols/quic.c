@@ -550,6 +550,19 @@ void quic_decided(struct nat_table *t, int version, const void *daddr, __be16 sp
         q->verdict = (uint8_t) verdict;
 }
 
+// Event thread only: the verdict kept for the flow from sport to daddr (quic_decided), 0 = none. Changes nothing, so the
+// flow's later packets do not keep it from making room.
+int quic_verdict(const struct nat_table *t, int version, const void *daddr, __be16 sport) {
+    time_t now = time(NULL);
+    size_t alen = (version == 4 ? 4 : 16);
+    for (int i = 0; i < QUIC_FLOWS; i++) {
+        const struct quic_hello *q = &t->quic[i];
+        if (q->version == version && q->sport == sport && now - q->time <= QUIC_FLOW_TIMEOUT && memcmp(q->daddr, daddr, alen) == 0)
+            return q->verdict;
+    }
+    return 0;
+}
+
 void quic_free(struct nat_table *t) {
     for (int i = 0; i < QUIC_FLOWS; i++) {
         if (t->quic[i].buf != NULL)

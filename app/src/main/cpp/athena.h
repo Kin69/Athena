@@ -121,6 +121,7 @@
 #define SNI_CHECK 1 // the TLS server name of an app's TCP connection is checked before its first bytes go upstream
 #define SNI_EARLY 2 // a connection to port 443 that no DNS answer explains is accepted and checked before upstream connects
 #define SNI_QUIC 4 // the server name of a QUIC Initial to UDP 443 is checked (quic.c); without one, an Initial to an address no DNS answer explains is refused, the app falls back to TCP
+#define SNI_ADDRESSES 8 // connections without a usable name to addresses of blocked names are blocked (ipblock.c)
 #define SNI_HELLO_MAX 16384 // bytes of a ClientHello handshake message, a larger one is let through unchecked
 #define SNI_PEEK_MAX (SNI_HELLO_MAX + 1024) // bytes of the app's first data read for it, its record headers included
 #define SNI_WAIT_MS 3000 // ms, a ClientHello begun but not complete by then is let through unchecked
@@ -140,6 +141,29 @@
 #define QUIC_HELLO_MAX 8192 // bytes of a QUIC ClientHello, a larger one gives no name
 #define QUIC_PLAIN_MAX 2048 // bytes of an Initial's payload decrypted, its frames after that are not read
 
+// Addresses of blocked names (protocols/ipblock.c)
+#define IPB_MARK 0xFC // protocol of its epoll handles, first byte like ng_session.protocol
+#define IPB_ADDRS 1024 // addresses of blocked names kept
+#define IPB_PROBE 8 // slots probed per address
+#define IPB_TTL_MIN 600 // seconds an address of a blocked name is blocked at least: apps keep answers longer than their TTL
+#define IPB_TTL_MAX 21600 // seconds at most: addresses of clouds go to other customers
+#define IPB_QUEUE 32 // blocked queries waiting for their lookup
+#define IPB_NAME_MAX 256 // bytes of a looked-up name as text, its 0 included
+#define IPB_PENDING 32 // lookups waiting for their answer
+#define IPB_TIMEOUT 5 // seconds a lookup waits for its answer
+#define IPB_LOOKED 512 // slots of names looked up recently
+#define IPB_RELOOK 600 // seconds a blocked name is not looked up again
+#define IPB_RATE 10 // lookups per second at most
+#define IPB_RECENT 32 // recent verdicts on UDP datagrams to addresses of blocked names
+#define IPB_RECENT_TTL 10 // seconds a verdict on a UDP flow holds, so its datagrams do not ask TunnelManager each
+#define IPB_ICMP 20 // ICMP errors for blocked UDP datagrams per second at most
+
+// A blocked DNS query whose name the event thread looks up itself (ipblock.c)
+struct ipb_query {
+    uint16_t qtype; // 1 = A, 28 = AAAA
+    char name[IPB_NAME_MAX]; // lowercase, without the trailing dot
+};
+
 struct context {
     pthread_mutex_t lock;
     int pipefds[2];
@@ -151,7 +175,7 @@ struct context {
     long long reset_before; // atomic: the event thread resets the TCP sessions created before this get_ms(), 0 = none
     long long reset_before_requested; // get_ms() of the pending request, for the log
     long long clear_requested; // get_ms() of the pending clear, for the log
-    pthread_mutex_t reset_lock; // guards reset_uids, reset_count, reset_requested and network_dns6
+    pthread_mutex_t reset_lock; // guards reset_uids, reset_count, reset_requested, network_dns6 and ipb_queue
     jint *reset_uids; // pending: the event thread resets the TCP sessions of these uids, NULL = none
     int reset_count;
     long long reset_requested; // get_ms() of the first pending reset request, for the log
@@ -165,6 +189,9 @@ struct context {
     struct nat_table *nat; // event thread only: the kernel TCP NAT and UDP relay of the running loop, NULL = not set up
     int server_names; // atomic: SNI_CHECK, SNI_EARLY and SNI_QUIC bits, 0 = no TLS server name checks
     struct sni_names *names; // under lock: the addresses of recent DNS answers (sni.c), NULL until the first one
+    struct ipb_table *ipb; // under lock: the addresses of blocked names (ipblock.c), NULL until the first one
+    struct ipb_query ipb_queue[IPB_QUEUE]; // under reset_lock: blocked queries to look up (jni_resolve_blocked)
+    int ipb_queued;
     struct ng_session *ng_session;    char dns_server_v4[INET_ADDRSTRLEN];
 };
 
@@ -304,6 +331,7 @@ struct nat_entry {
     uint8_t sniff_data; // some of them came, a ClientHello or HTTP request not complete yet
     uint8_t sniff_final; // the app half-closed or failed: what came is all there is
     uint8_t early; // accepted before its upstream connect (SNI_EARLY)
+    uint8_t ipb; // the address belongs to a blocked name (ipblock.c): accepted early, a connection without a usable name is blocked; 2 = blocked
     long long sniff_until; // get_ms() when the sniff gives up, or when an early connection without data connects, 0 = none
 };
 
@@ -452,6 +480,57 @@ struct sni_names {
     struct sni_name slot[SNI_NAMES];
 };
 
+// Addresses of blocked names (ipblock.c)
+struct ipb_addr {
+    uint8_t addr[16];
+    uint8_t version; // 0 = free slot
+    uint8_t shared; // an allowed name has the address too: never blocked while kept
+    time_t expires;
+    char name[SNI_NAME_LEN];
+};
+
+struct ipb_handle {
+    uint8_t protocol; // IPB_MARK
+    uint8_t family; // 0 = the IPv4 socket, 1 = the IPv6 one
+};
+
+struct ipb_pending {
+    time_t sent; // 0 = free slot
+    uint16_t id;
+    uint16_t qtype;
+    union unat_sock to; // the DNS server asked
+    char name[IPB_NAME_MAX];
+};
+
+struct ipb_recent {
+    time_t until; // 0 = free slot
+    uint8_t version;
+    uint8_t blocked;
+    uint8_t daddr[16];
+    __be16 source;
+    __be16 dest;
+};
+
+struct ipb_table {
+    struct ipb_addr slot[IPB_ADDRS];
+    struct ipb_handle h[2];
+    int fd[2]; // protected UDP sockets of the lookups, IPv4 and IPv6 DNS servers, -1 = none
+    uint64_t net[2]; // the network each is bound to
+    int epoll_fd; // the one they are registered with
+    struct ipb_pending pending[IPB_PENDING];
+    uint32_t looked[IPB_LOOKED]; // hashes of names and types looked up, at looked_at
+    time_t looked_at[IPB_LOOKED];
+    time_t rate_sec;
+    int rate_n;
+    uint32_t seed;
+    struct ipb_recent recent[IPB_RECENT];
+    int recent_next;
+    time_t icmp_sec;
+    int icmp_n;
+    uint32_t learned; // counters, for the log
+    uint32_t blocked;
+};
+
 // IPv6
 
 struct ip6_hdr_pseudo {
@@ -596,10 +675,26 @@ int quic_initial(const uint8_t *data, size_t len);
 int quic_server_name(struct nat_table *t, int version, const void *daddr, __be16 sport, const uint8_t *data, size_t len,
                      char *name, size_t size);
 void quic_decided(struct nat_table *t, int version, const void *daddr, __be16 sport, int verdict);
+int quic_verdict(const struct nat_table *t, int version, const void *daddr, __be16 sport);
 void quic_free(struct nat_table *t);
 void sni_dns_answer(struct context *ctx, const uint8_t *msg, size_t len);
 const char *sni_explained(struct context *ctx, int version, const void *addr);
 void sni_names_free(struct context *ctx);
 jboolean check_host_name(const struct arguments *args, int http, const char *name, jint uid, int version, const void *daddr, uint16_t dport, uint16_t sport);
+
+// Addresses of blocked names (protocols/ipblock.c)
+void ipb_run(const struct arguments *args, int epoll_fd);
+void ipb_event(const struct arguments *args, const struct epoll_event *ev);
+void ipb_close(const struct arguments *args);
+void ipb_free(struct context *ctx);
+int ipb_parse_query(const uint8_t *msg, size_t len, struct ipb_query *q);
+void ipb_answer(struct context *ctx, const uint8_t *msg, size_t len, const char *name);
+void ipb_learn(struct context *ctx, int version, const void *addr, const char *name);
+void ipb_allowed(struct context *ctx, int version, const void *addr);
+const char *ipb_check(const struct arguments *args, int version, const void *daddr, uint16_t dport);
+int ipb_udp_blocked(const struct arguments *args, int version, const void *saddr, __be16 source, const void *daddr, __be16 dest, int *icmp);
+jboolean check_blocked_address(const struct arguments *args, const char *name, jint uid, int protocol, int version,
+                               const void *saddr, uint16_t sport, const void *daddr, uint16_t dport);
+void unat_dns_target(const struct arguments *args, union unat_sock *to, uint64_t *net);
 
 #endif

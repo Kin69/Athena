@@ -60,7 +60,8 @@ data class SettingsBackup(
     val useNetworkDns: Boolean = false,
     val allowIpv6: Boolean = false,
     val serverNameBlocking: Boolean = true,
-    val serverNameBeforeConnect: Boolean = false
+    val serverNameBeforeConnect: Boolean = false,
+    val blockedNameAddresses: Boolean = true
 )
 
 @Serializable
