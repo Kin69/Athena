@@ -15,6 +15,7 @@ package com.kin.athena.presentation.screens.settings.subSettings.dns.hosts
 import android.os.Parcel
 import android.os.Parcelable
 import androidx.annotation.Keep
+import com.kin.athena.App.Companion.applicationContext
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.HostState.Companion.toHostState
 import kotlinx.parcelize.Parceler
@@ -25,6 +26,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.encodeToStream
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -34,6 +38,10 @@ data class Configuration(var hosts: Hosts = Hosts(), ) {
     companion object {
         private const val DEFAULT_CONFIG_FILENAME = "hosts.json"
         private const val CONFIG_BACKUP_EXTENSION = ".bak"
+        private const val CONFIG_NEW_EXTENSION = ".new"
+
+        // Saves from the screens and the backup restore must not write the same temporary file at once
+        private val saveLock = Any()
 
         private val json by lazy {
             Json {
@@ -42,24 +50,25 @@ data class Configuration(var hosts: Hosts = Hosts(), ) {
         }
 
         @OptIn(ExperimentalSerializationApi::class)
-        fun load(inputStream: InputStream): Configuration {
-            val config = try {
-                json.decodeFromStream<Configuration>(inputStream)
+        private fun decode(inputStream: InputStream): Configuration? =
+            try {
+                inputStream.use { json.decodeFromStream<Configuration>(it) }
             } catch (e: Exception) {
                 Logger.error("Failed to decode config!", e)
-                loadBackup()
+                null
             }
 
-            return config
-        }
+        private fun loadFile(name: String): Configuration? =
+            try {
+                FileHelper.openRead(name)?.let { decode(it) }
+            } catch (e: IOException) {
+                Logger.error("Failed to read config $name", e)
+                null
+            }
 
-        fun load(name: String = DEFAULT_CONFIG_FILENAME): Configuration {
-            val inputStream = FileHelper.openRead(name) ?: return Configuration()
-
-            return load(inputStream)
-        }
-
-        private fun loadBackup(name: String = "$DEFAULT_CONFIG_FILENAME$CONFIG_BACKUP_EXTENSION"): Configuration = load(name)
+        /** The saved lists, else the backup of the previous save, else no lists. Never throws, as the app reads it at start. */
+        fun load(name: String = DEFAULT_CONFIG_FILENAME): Configuration =
+            loadFile(name) ?: loadFile("$name$CONFIG_BACKUP_EXTENSION") ?: Configuration()
     }
 
     fun addURL(title: String, location: String, state: HostState) =
@@ -84,18 +93,36 @@ data class Configuration(var hosts: Hosts = Hosts(), ) {
         }
     }
 
+    /**
+     * Writes the lists to a new file and puts it in place in one rename, the previous save becoming the backup. When the
+     * storage is full the write fails and the saved file stays as it was.
+     */
     fun save(name: String = DEFAULT_CONFIG_FILENAME) {
-        val outputStream = FileHelper.openWrite(name)
-        save(outputStream)
+        synchronized(saveLock) {
+            val file = applicationContext.getFileStreamPath(name)
+            val newFile = File(file.path + CONFIG_NEW_EXTENSION)
+            try {
+                FileOutputStream(newFile).use {
+                    save(it)
+                    it.fd.sync()
+                }
+                if (file.exists() && !file.renameTo(File(file.path + CONFIG_BACKUP_EXTENSION))) {
+                    throw IOException("Cannot keep the backup of $name")
+                }
+                if (!newFile.renameTo(file)) {
+                    throw IOException("Cannot replace $name")
+                }
+            } catch (e: Exception) {
+                Logger.error("Failed to write config to disk!", e)
+                newFile.delete()
+            }
+        }
     }
 
     @OptIn(ExperimentalSerializationApi::class)
+    @Throws(IOException::class)
     fun save(writer: OutputStream) {
-        try {
-            json.encodeToStream(this, writer)
-        } catch (e: Exception) {
-            Logger.error("Failed to write config to disk!", e)
-        }
+        json.encodeToStream(this, writer)
     }
 }
 

@@ -12,7 +12,6 @@
 
 package com.kin.athena.presentation.screens.settings.subSettings.dns.hosts
 
-import android.content.Context
 import android.net.Uri
 import com.kin.athena.App.Companion.applicationContext
 import com.kin.athena.core.logging.Logger
@@ -24,7 +23,6 @@ import java.io.FileReader
 import java.io.IOException
 import java.io.InputStream
 import java.io.InputStreamReader
-import java.io.OutputStream
 import java.io.UnsupportedEncodingException
 import java.net.URLEncoder
 
@@ -39,14 +37,6 @@ object FileHelper{
             null
         }
 
-
-    @Throws(IOException::class)
-    fun openWrite(filename: String): OutputStream {
-        val out = applicationContext.getFileStreamPath(filename)
-
-        out.renameTo(applicationContext.getFileStreamPath("$filename.bak"))
-        return applicationContext.openFileOutput(filename, Context.MODE_PRIVATE)
-    }
 
     fun getItemFile(item: HostFile): File? =
         if (item.isDownloadable()) {
