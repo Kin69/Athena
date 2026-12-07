@@ -806,6 +806,18 @@ static void nat_pump(const struct arguments *args, struct nat_table *t, struct n
     for (int src = 0; src < 2 && !abort; src++) {
         int dst = 1 - src;
         struct nat_pend *p = &e->pend[dst];
+        // The app's first request waits for the check of its host name (http_host.c); the server's bytes are relayed
+        // meanwhile, it may speak first
+        if (src == NAT_APP && e->http) {
+            int v = nat_http_inspect(args, e, t->buf);
+            if (v == HTTP_MORE)
+                continue;
+            if (v != HTTP_NONE) {
+                abort = 1;
+                why = (v < 0 ? "app reset" : "HTTP host blocked");
+                break;
+            }
+        }
         for (int n = 0; n < NAT_PUMP_MAX; n++) {
             if (p->end > p->start) {
                 ssize_t w = send(e->fd[dst], p->data + p->start, p->end - p->start, MSG_NOSIGNAL);
@@ -877,6 +889,9 @@ static void nat_pump(const struct arguments *args, struct nat_table *t, struct n
             events |= EPOLLIN;
         if (e->pend[i].end > e->pend[i].start)
             events |= EPOLLOUT;
+        // Peeked bytes stay readable: only new ones wake the HTTP check (edge-triggered)
+        if (i == NAT_APP && e->http)
+            events |= EPOLLET | EPOLLRDHUP;
         if (nat_set_events(t, e, i, events, epoll_fd)) {
             nat_finish(t, e, 1, epoll_fd, "epoll");
             return;
@@ -916,6 +931,8 @@ static void nat_accept(const struct arguments *args, struct nat_table *t, int ve
         e->fd[NAT_APP] = fd;
         e->state = NAT_RELAY;
         e->time = time(NULL);
+        // A plain-HTTP request is checked by its host name before it goes upstream, DNS has its own path
+        e->http = (ntohs(e->dest) != 53);
         nat_pump(args, t, e, epoll_fd);
     }
 }
@@ -976,10 +993,20 @@ int nat_check(const struct arguments *args, int epoll_fd) {
     if (t->used6)
         nat_pool_fill(args, 1);
     time_t now = time(NULL);
+    long long ms = get_ms();
     int next = 0;
     struct nat_entry *e = t->all;
     while (e != NULL) {
         struct nat_entry *n = e->next;
+        // An HTTP request that did not complete in HTTP_WAIT_MS is relayed unchecked
+        if (e->state == NAT_RELAY && e->http_until > 0) {
+            if (e->http_until <= ms) {
+                log_android(ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d: HTTP request incomplete after %d ms, relayed unchecked", e->port, e->uid, HTTP_WAIT_MS);
+                nat_http_end(e);
+                nat_pump(args, t, e, epoll_fd);
+            } else if (next == 0 || (int) ((e->http_until - ms) / 1000) + 1 < next)
+                next = (int) ((e->http_until - ms) / 1000) + 1;
+        }
         int timeout;
         if (e->state == NAT_PENDING || e->state == NAT_FORWARDED)
             timeout = NAT_CONNECT_TIMEOUT;

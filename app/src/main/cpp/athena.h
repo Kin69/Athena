@@ -235,6 +235,8 @@ struct nat_entry {
     uint8_t fin_app;
     uint8_t fin_kernel;
     uint8_t rst;
+    uint8_t http; // the app's first bytes are not relayed until the host name of the HTTP request in them is checked (http_host.c)
+    long long http_until; // get_ms() when that check gives up on a request begun but not complete, 0 = none
     jint uid;
     long long created; // get_ms() of the app's SYN, see reset_sessions_before
     time_t time; // last packet or relayed data
@@ -445,6 +447,16 @@ jboolean filter_icmp_packet(const struct arguments *args, const uint8_t *data, s
 void report_upstream_dns(const struct arguments *args, jboolean answered, long long sent);
 void report_reset_before(const struct arguments *args, long long before, int reset, long long done);
 int protect_socket(const struct arguments *args, int sock);
+
+// Plain HTTP host names (protocols/http_host.c), the app's first request on a TCP connection
+#define HTTP_PEEK_MAX 8192 // bytes of the app's first data read for it, a request whose name is not in them is let through unchecked
+#define HTTP_WAIT_MS 1000 // ms, a request begun but not complete by then is let through unchecked
+#define HTTP_MORE 0 // a request so far, the rest of its line or headers up to Host is still to come
+#define HTTP_NONE 1 // not an HTTP/1.x request, or one without a host name: nothing to check
+#define HTTP_NAME 2 // a request with this host name (nat_http_inspect: a blocked one)
+int http_host_name(const uint8_t *data, size_t len, char *name, size_t size);
+int nat_http_inspect(const struct arguments *args, struct nat_entry *e, uint8_t *buf);
+void nat_http_end(struct nat_entry *e);
 
 int nat_init(const struct arguments *args, int epoll_fd);
 void nat_init6(const struct arguments *args, int epoll_fd);
