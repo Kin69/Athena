@@ -112,21 +112,31 @@ static int dns_whole(const struct nat_dns_buf *b) {
     return (b->len >= 2 + len ? (int) len : -1);
 }
 
-// Every answer of the DNS server passes here before it is queued for the app, the place for checks of answers.
-// Returns 1 to pass it on, 0 to drop it. As for UDP, an answer of a captive network's DNS server must not outlive the
-// sign-in, and a negative one must not hide a name on the next network.
-static int nat_dns_answer(const struct arguments *args, struct nat_entry *e, uint8_t *msg, size_t len) {
-    (void) args;
+// Every answer of the DNS server passes here before it is queued for the app, the place for checks of answers, as for
+// UDP (udp_nat.c): an answer that points at a blocked name gets the blocked answer (CNAME uncloaking, dns.c), an answer
+// of a captive network's DNS server must not outlive the sign-in, a negative one must not hide a name on the next
+// network, and the addresses of the answer the app gets explain its connections to them (sni.c). The answer is copied
+// to the relay buffer t->buf first, as the blocked answer can be longer than the server's. Returns the length of the
+// answer in t->buf to pass on (dns_queue writes its 2-byte length), 0 to drop it.
+static size_t nat_dns_answer(const struct arguments *args, struct nat_table *t, struct nat_entry *e, const uint8_t *msg, size_t len) {
+    uint8_t *buf = t->buf;
+    memcpy(buf, msg, len);
+    if (len >= 12) {
+        len = dns_check_answer(args, buf, len, 65535, e->uid, IPPROTO_TCP, AF_INET, &e->daddr.ip4, ntohs(e->source));
+        if (len == 0)
+            return 0;
+    }
     if (e->dns->clamp) {
-        int clamped = dns_clamp_ttl(msg, len, CAPTIVE_DNS_TTL);
+        int clamped = dns_clamp_ttl(buf, len, CAPTIVE_DNS_TTL);
         if (clamped > 0)
             log_android(ANDROID_LOG_DEBUG, "Kernel TCP port %u: captive DNS answer, %d TTLs lowered to %d s", e->port, clamped, CAPTIVE_DNS_TTL);
-    } else if (len >= 12 && ((msg[3] & 0x0F) == 3 || (msg[6] == 0 && msg[7] == 0))) {
-        int clamped = dns_clamp_ttl(msg, len, NEGATIVE_DNS_TTL);
+    } else if (len >= 12 && ((buf[3] & 0x0F) == 3 || (buf[6] == 0 && buf[7] == 0))) {
+        int clamped = dns_clamp_ttl(buf, len, NEGATIVE_DNS_TTL);
         if (clamped > 0)
             log_android(ANDROID_LOG_DEBUG, "Kernel TCP port %u: negative DNS answer, %d TTLs lowered to %d s", e->port, clamped, NEGATIVE_DNS_TTL);
     }
-    return 1;
+    sni_dns_answer(args->ctx, buf, len);
+    return len;
 }
 
 // A query of the app, decided by the filter. -1 if there is no memory.
@@ -179,8 +189,11 @@ static int dns_process(const struct arguments *args, struct nat_table *t, struct
         uint8_t *msg = in->data + off + 2;
         if (src == NAT_APP)
             err = dns_query(args, t, e, msg, len);
-        else if (nat_dns_answer(args, e, msg, len) && !e->shut[NAT_APP])
-            err = dns_queue(&d->out[NAT_APP], msg, len);
+        else if (!e->shut[NAT_APP]) {
+            size_t alen = nat_dns_answer(args, t, e, msg, len);
+            if (alen > 0)
+                err = dns_queue(&d->out[NAT_APP], t->buf, alen);
+        }
         off += 2 + len;
     }
     if (off > 0) {
