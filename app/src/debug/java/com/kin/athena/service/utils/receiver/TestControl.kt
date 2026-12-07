@@ -42,6 +42,7 @@ import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.HostFi
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.HostState
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.RuleDatabase
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.RuleDatabaseUpdateWorker
+import com.kin.athena.service.firewall.handler.RuleHandler
 import com.kin.athena.service.firewall.model.FirewallResult
 import com.kin.athena.service.firewall.utils.FirewallStatus
 import com.kin.athena.service.utils.manager.FirewallManager
@@ -78,7 +79,8 @@ import javax.inject.Singleton
  *   auto-update off and the lists frozen. Runs in the background; STATUS says when it is ready.
  * - STATUS: one JSON object, also written to files/test/status.json.
  * - MARK, CLEAR_LOG, EXPORT_LOG: the DNS log, which is the Room log that LogRule writes while Settings.logs is on,
- *   with run markers, exported as JSON lines or CSV to files/test/ (read with `run-as`).
+ *   with run markers, exported as JSON lines or CSV to files/test/ (read with `run-as`). A name blocked because the
+ *   answer pointed at a blocked name (CNAME uncloaking) has by "cname" and the name in "cname".
  */
 @Singleton
 class TestControl @Inject constructor(
@@ -87,6 +89,7 @@ class TestControl @Inject constructor(
     private val preferencesUseCases: PreferencesUseCases,
     private val logUseCases: LogUseCases,
     private val ruleDatabase: RuleDatabase,
+    private val ruleHandler: RuleHandler,
     private val connectionStateManager: ConnectionStateManager,
     @RulesModule.ApplicationScope private val scope: CoroutineScope,
 ) {
@@ -453,6 +456,8 @@ class TestControl @Inject constructor(
         )
         val rows = logs.filter { it.time >= since && (all || it.isDns()) }.sortedBy { it.time }
         val marks = readMarks().filter { it.optLong("t") >= since }
+        // Blocked answers by name, matched to their log rows by uid and time
+        val answerBlocks = ruleHandler.recentAnswerBlocks().groupBy { it.name }
         val matcher = if (match) ListMatcher(rows.filter { it.isDns() }.map { it.destinationAddress!!.normalized() }.toSet()) else null
         matcher?.scanLists()
 
@@ -480,11 +485,15 @@ class TestControl @Inject constructor(
                     FirewallResult.DROP -> "dropped"
                     FirewallResult.ACCEPT -> "allowed"
                 }
+                val cname = if (isDns && log.packetStatus == FirewallResult.DNS_BLOCKED) {
+                    answerBlocks[name]?.firstOrNull { it.uid == log.packageID && Math.abs(it.time - log.time) < ANSWER_MATCH_MS }?.target
+                } else null
                 val found = if (isDns) matcher?.matches(name) else null
                 val inLists = found?.first.orEmpty()
                 val shadow = found?.second.orEmpty()
                 val by = when (log.packetStatus) {
                     FirewallResult.DNS_BLOCKED -> when {
+                        cname != null -> "cname"
                         inLists.isNotEmpty() -> "list"
                         matcher == null -> ""
                         else -> "other"
@@ -499,13 +508,14 @@ class TestControl @Inject constructor(
                     writer.write(
                         "${log.time},$type,${log.packageID},${csvField(packageOf(log.packageID))},${csvField(name)}," +
                             "${log.destinationIP},${log.destinationPort},$verdict,$by,${csvField(inLists.joinToString(";"))}," +
-                            "${csvField(shadow.joinToString(";"))},\n"
+                            "${csvField(shadow.joinToString(";"))},${csvField(cname?.let { "cname $it" }.orEmpty())}\n"
                     )
                 } else {
                     val row = JSONObject().put("t", log.time).put("type", type).put("uid", log.packageID)
                         .put("pkg", packageOf(log.packageID)).put("name", name).put("dst", log.destinationIP)
                     if (!isDns) row.put("proto", log.protocol).put("port", log.destinationPort)
                     row.put("verdict", verdict).put("by", by)
+                    if (cname != null) row.put("cname", cname)
                     if (matcher != null && isDns) row.put("lists", JSONArray(inLists)).put("shadow", JSONArray(shadow))
                     writer.write(row.toString() + "\n")
                 }
@@ -673,6 +683,8 @@ class TestControl @Inject constructor(
         private const val DOWNLOAD_TIMEOUT_MS = 600_000L
         // Under the 10 s a broadcast may take
         private const val EXPORT_WAIT_MS = 8_000L
+        // A blocked answer and its log row are written in the same millisecond, the row a little later
+        private const val ANSWER_MATCH_MS = 2_000L
 
         fun failure(message: String): JSONObject = JSONObject().put("ok", false).put("error", message)
 
