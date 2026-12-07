@@ -123,6 +123,13 @@ class CustomDomainRule @Inject constructor(
         return isCustomDomainRulesEnabled && allowlist.matches(domainName.lowercase())
     }
     
+    /** True when an enabled blocklist entry covers [domainName] and no allowlist entry does, as [check] decides. */
+    fun isBlocklisted(domainName: String): Boolean {
+        if (!isCustomDomainRulesEnabled) return false
+        val name = domainName.lowercase()
+        return !allowlist.matches(name) && blocklist.matches(name)
+    }
+
     /** The enabled entries of one list, built once per change of the list and only read afterwards. */
     class DomainSet(entries: List<CustomDomain>) {
         private val names: Set<String> = entries.filter { !it.isRegex }.mapTo(HashSet()) { it.domain.lowercase() }

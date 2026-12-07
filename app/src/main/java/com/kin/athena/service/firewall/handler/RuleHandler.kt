@@ -22,6 +22,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
 import androidx.core.content.ContextCompat.registerReceiver
+import com.kin.athena.BuildConfig
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.extensions.nat64IPv4
 import com.kin.athena.core.utils.extensions.toIp
@@ -70,6 +71,9 @@ class RuleHandler @Inject constructor(
     // All but the last, the log
     private val filterRules = rules.dropLast(1)
     private val customDomainRule = rules.filterIsInstance<CustomDomainRule>().firstOrNull()
+    private val dnsRule = rules.filterIsInstance<DNSRule>().firstOrNull()
+    // Debug builds only: the last answers blocked for a name they point at, see recentAnswerBlocks
+    private val answerBlocks = ArrayDeque<AnswerBlock>()
 
     init {
         // Network changes are followed by ConnectionStateManager while the tunnel runs
@@ -222,6 +226,48 @@ class RuleHandler @Inject constructor(
         return Triple(result == FirewallResult.ACCEPT, packet.uid, result)
     }
 
+    /**
+     * CNAME uncloaking: [targets] are the names an upstream answer to the allowed query for [query] points at (CNAME,
+     * DNAME and HTTPS/SVCB targets), checked as a query for them would be. A tracker behind a first-party name
+     * (metrics.shop.com CNAME shop.eulerian.net) is blocked like its own name. An allow of [query] (the custom
+     * allowlist, an allow rule of the lists, Android's Private DNS server) keeps the answer, an allowed target is not
+     * blocked. Returns the index of the first blocked target, or -1. Called on the tunnel thread.
+     */
+    fun blockedAnswerTarget(query: String, targets: List<String>): Int {
+        if (customDomainRule?.isAllowlisted(query) == true || isPrivateDnsServer(query)) return -1
+        val lists = dnsRule?.takeIf { it.isDnsBlockingEnabled() && !captiveSignIn }
+        if (lists?.isAllowed(query) == true) return -1
+        for ((i, target) in targets.withIndex()) {
+            if (customDomainRule?.isAllowlisted(target) == true) continue
+            if (customDomainRule?.isBlocklisted(target) == true || lists?.isBlocked(target) == true) return i
+        }
+        return -1
+    }
+
+    /**
+     * Logs the answer for [query] that got the blocked answer because it points at the blocked [target], as a blocked
+     * query of [uid] from [sourcePort] to [server] (port 53) would be logged.
+     */
+    fun logBlockedAnswer(query: String, target: String, uid: Int, protocol: Int, server: String, sourcePort: Int, id: Int) {
+        Logger.info("Blocked $query, an alias of $target")
+        val packet = FireWallModel(destinationIP = server, destinationPort = 53, sourcePort = sourcePort, protocol = protocol.toByte(), uid = uid)
+        val dnsModel = DNSModel(id, 0, 1, 0, 0, 0, query, 0, 1)
+        rules.last().check(packet, dnsModel, logUseCases, FirewallResult.DNS_BLOCKED)
+        if (Logger.isDebug) logDecision(packet, dnsModel, FirewallResult.DNS_BLOCKED, "answer($target)")
+        if (BuildConfig.DEBUG) {
+            synchronized(answerBlocks) {
+                if (answerBlocks.size == ANSWER_BLOCKS) answerBlocks.removeFirst()
+                answerBlocks.addLast(AnswerBlock(System.currentTimeMillis(), uid, query.lowercase().trimEnd('.'), target))
+            }
+        }
+    }
+
+    /** A DNS answer blocked for a name it points at, see [logBlockedAnswer]. */
+    class AnswerBlock(val time: Long, val uid: Int, val name: String, val target: String)
+
+    /** Debug builds only: the last [ANSWER_BLOCKS] answers blocked for a name they point at, oldest first. */
+    fun recentAnswerBlocks(): List<AnswerBlock> = synchronized(answerBlocks) { answerBlocks.toList() }
+
     private fun isPrivateDnsServer(name: String): Boolean {
         val server = connectionStateManager.privateDnsServerName ?: return false
         return name.trimEnd('.').equals(server, ignoreCase = true)
@@ -252,6 +298,8 @@ class RuleHandler @Inject constructor(
     }
 
     private companion object {
+        const val ANSWER_BLOCKS = 256
+
         // 64:ff9b::, the NAT64 prefix every network may use
         val NAT64_PREFIX = byteArrayOf(0, 0x64, 0xFF.toByte(), 0x9B.toByte()).copyOf(16)
     }

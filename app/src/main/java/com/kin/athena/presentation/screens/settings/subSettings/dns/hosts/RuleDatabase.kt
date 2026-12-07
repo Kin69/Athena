@@ -46,6 +46,11 @@ class RuleDatabase {
 
         private val NO_HASHES = LongArray(0)
 
+        // What verdict() found for a name
+        private const val UNLISTED = 0
+        private const val BLOCKED = 1
+        private const val ALLOWED = 2
+
         // Hosts-format lists list these too; in root mode's hosts file they must keep pointing at the device
         private val LOCAL_NAMES = setOf("localhost", "localhost.localdomain", "local", "broadcasthost", "0.0.0.0")
 
@@ -215,7 +220,12 @@ class RuleDatabase {
      * exceptions) win over blocks, except
      * that "||x^$important" wins over "@@||x^". Allowlists, allow exceptions and "@@||x^$important" always win.
      */
-    fun isBlocked(host: String): Boolean {
+    fun isBlocked(host: String): Boolean = verdict(host) == BLOCKED
+
+    /** An allow rule decides [host]: [isBlocked] is false because of it, whatever the block rules say. */
+    fun isAllowed(host: String): Boolean = verdict(host) == ALLOWED
+
+    private fun verdict(host: String): Int {
         val lowerHost = host.lowercase().trimEnd('.')
         val current = snapshot
         val hostHash = hash(lowerHost, 0)
@@ -224,22 +234,22 @@ class RuleDatabase {
         if (current.allowExact.hasHash(hostHash) || current.allowWithSubdomains.hasDomainOrParent(lowerHost, hostHash) ||
             current.importantAllow.hasDomainOrParent(lowerHost, hostHash)
         ) {
-            return false
+            return ALLOWED
         }
         if (current.important.hasDomainOrParent(lowerHost, hostHash)) {
-            return true
+            return BLOCKED
         }
         if (current.listAllow.hasDomainOrParent(lowerHost, hostHash)) {
-            return false
+            return ALLOWED
         }
 
         // Check the listed names
         if (current.exact.hasHash(hostHash) || current.withSubdomains.hasDomainOrParent(lowerHost, hostHash)) {
-            return true
+            return BLOCKED
         }
 
         // Check the wildcard and regex rules
-        return current.patterns.matches(lowerHost)
+        return if (current.patterns.matches(lowerHost)) BLOCKED else UNLISTED
     }
 
     /**

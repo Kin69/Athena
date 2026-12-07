@@ -498,6 +498,32 @@ void report_upstream_dns(const struct arguments *args, jboolean answered, long l
     (*env)->DeleteLocalRef(env, cls);
 }
 
+// Asks TunnelManager.onDnsAnswer about the names an upstream DNS answer points at (dns_check_answer): names is the
+// server, the queried name and the targets, one per line. Returns the index of a blocked target, -1 = none, and -1 when
+// it cannot be asked: the answer passes as without the check. Event thread only.
+jint check_dns_answer(const struct arguments *args, const char *names, jint uid, jint protocol, jint sport, jint id) {
+    if (args == NULL || args->env == NULL || args->instance == NULL)
+        return -1;
+
+    JNIEnv *env = args->env;
+    jclass cls = (*env)->GetObjectClass(env, args->instance);
+    jmethodID methodID = (cls == NULL ? NULL : (*env)->GetMethodID(env, cls, "onDnsAnswer", "(Ljava/lang/String;IIII)I"));
+    jstring namesStr = (methodID == NULL ? NULL : (*env)->NewStringUTF(env, names));
+    jint result = -1;
+    if (namesStr != NULL)
+        result = (*env)->CallIntMethod(env, args->instance, methodID, namesStr, uid, protocol, sport, id);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        result = -1;
+    }
+
+    if (namesStr != NULL)
+        (*env)->DeleteLocalRef(env, namesStr);
+    if (cls != NULL)
+        (*env)->DeleteLocalRef(env, cls);
+    return result;
+}
+
 // Tells TunnelManager.onResetBeforeDone that the RSTs for the TCP sessions created before before (get_ms) are written
 // to the tun: reset sessions got one, at done (get_ms). Event thread only, outside ctx->lock.
 void report_reset_before(const struct arguments *args, long long before, int reset, long long done) {
