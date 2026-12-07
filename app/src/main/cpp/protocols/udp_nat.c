@@ -304,8 +304,8 @@ static int dns_skip_name(const uint8_t *msg, size_t len, size_t *off) {
 
 // Lowers the TTL of every record of the DNS message to at most max seconds, except OPT (type 41), whose TTL field holds
 // flags. Negative answers are cached for at most the TTL of their SOA record (RFC 2308), so they are covered too. Stops
-// at the first part that runs past the message. Returns the records changed.
-static int dns_clamp_ttl(uint8_t *msg, size_t len, uint32_t max) {
+// at the first part that runs past the message. Returns the records changed. DNS over TCP uses it too (tcp_dns.c).
+int dns_clamp_ttl(uint8_t *msg, size_t len, uint32_t max) {
     if (len < 12)
         return 0;
     int qd = (msg[4] << 8) | msg[5];

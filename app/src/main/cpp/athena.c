@@ -426,6 +426,57 @@ jboolean filter_udp_packet(const struct arguments *args, const uint8_t *data, si
     return (jboolean) call_filter(args, "onUdpPacketReceived", "([BILjava/lang/String;)Z", data, length, direction, JNI_FALSE);
 }
 
+// Asks TunnelManager.onTcpDnsQuery about a query an app sent over TCP to the VPN's DNS address: hdr is an IPv4 and TCP
+// header of its connection, msg the query without its length. Returns DNS_TCP_FORWARD, DNS_TCP_ANSWER with the answer
+// of the filter in answer (*alen bytes, at most max), or DNS_TCP_DROP. A callback that cannot be called or throws, or an
+// answer longer than max, drops the query. Event thread only.
+int filter_tcp_dns(const struct arguments *args, const uint8_t *hdr, size_t hlen, const uint8_t *msg, size_t mlen,
+                   uint8_t *answer, size_t max, size_t *alen) {
+    if (args == NULL || args->env == NULL || args->instance == NULL)
+        return DNS_TCP_DROP;
+
+    JNIEnv *env = args->env;
+    jclass cls = (*env)->GetObjectClass(env, args->instance);
+    jmethodID methodID = (cls == NULL ? NULL : (*env)->GetMethodID(env, cls, "onTcpDnsQuery", "([BILjava/lang/String;)[B"));
+    jbyteArray dataArray = (methodID == NULL ? NULL : (*env)->NewByteArray(env, (jsize) (hlen + mlen)));
+    jstring directionStr = (dataArray == NULL ? NULL : (*env)->NewStringUTF(env, "TUN_IN"));
+
+    int verdict = DNS_TCP_DROP;
+    jbyteArray result = NULL;
+    if (directionStr != NULL) {
+        (*env)->SetByteArrayRegion(env, dataArray, 0, (jsize) hlen, (const jbyte *) hdr);
+        (*env)->SetByteArrayRegion(env, dataArray, (jsize) hlen, (jsize) mlen, (const jbyte *) msg);
+        result = (jbyteArray) (*env)->CallObjectMethod(env, args->instance, methodID, dataArray, (jint) (hlen + mlen), directionStr);
+    }
+    // A pending exception leaves the result undefined and makes the next JNI calls illegal
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        log_android(ANDROID_LOG_ERROR, "onTcpDnsQuery failed, dropping the query");
+        result = NULL;
+    } else if (directionStr == NULL)
+        log_android(ANDROID_LOG_ERROR, "onTcpDnsQuery failed, dropping the query");
+    else if (result != NULL) {
+        jsize n = (*env)->GetArrayLength(env, result);
+        if (n == 0)
+            verdict = DNS_TCP_FORWARD;
+        else if ((size_t) n <= max) {
+            (*env)->GetByteArrayRegion(env, result, 0, n, (jbyte *) answer);
+            *alen = (size_t) n;
+            verdict = DNS_TCP_ANSWER;
+        } else
+            log_android(ANDROID_LOG_ERROR, "onTcpDnsQuery answer of %d bytes, dropping the query", (int) n);
+        (*env)->DeleteLocalRef(env, result);
+    }
+
+    if (directionStr != NULL)
+        (*env)->DeleteLocalRef(env, directionStr);
+    if (dataArray != NULL)
+        (*env)->DeleteLocalRef(env, dataArray);
+    if (cls != NULL)
+        (*env)->DeleteLocalRef(env, cls);
+    return verdict;
+}
+
 // Tells TunnelManager.onUpstreamDns that a forwarded DNS query sent at sent (get_ms) got no answer and nothing was
 // answered since, or that answers come again after unanswered queries. Event thread only.
 void report_upstream_dns(const struct arguments *args, jboolean answered, long long sent) {

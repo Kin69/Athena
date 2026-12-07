@@ -326,6 +326,38 @@ class TunnelManager(
         }
     }
 
+    /**
+     * A DNS query that an app sent over TCP to the VPN's DNS address: [data] is an IPv4 and TCP header of the app's
+     * connection, then the query without its 2-byte length. Decided with the rules of a query over UDP. Returns an
+     * empty array to forward it, the answer for a blocked name, or null to drop it.
+     */
+    private fun onTcpDnsQuery(data: ByteArray, length: Int, direction: String): ByteArray? {
+        return try {
+            val ipHeader = data.toIpHeader(length)
+            require(ipHeader.protocol == NetworkConstants.TCP_PROTOCOL) { "Not TCP" }
+            val tcpHeader = TCPHeader.fromByteBuffer(data.payload(ipHeader, length))
+            val query = data.copyOfRange(ipHeader.headerLength + TCP_HEADER_LENGTH, length)
+            val dnsModel: DNSModel? = try {
+                ByteBuffer.wrap(query).toDNSModel()
+            } catch (e: Exception) {
+                Logger.debug { "[Pkt] $direction failed to parse DNS query over TCP: ${e.message}" }
+                null
+            }
+
+            val (_, _, firewallResult) = filterPacket(tcpHeader, ipHeader, ruleHandler, dnsModel)
+            when (firewallResult) {
+                FirewallResult.ACCEPT -> FORWARD
+                FirewallResult.DNS_BLOCKED -> soarResponse(query).also {
+                    Logger.debug { "[Pkt] $direction DNS over TCP answered a blocked domain, ${it.size} bytes" }
+                }
+                else -> null
+            }
+        } catch (e: Exception) {
+            Logger.error("Error filtering a DNS query over TCP, dropped: ${e.message}")
+            null
+        }
+    }
+
     private fun onIcmpPacketReceived(data: ByteArray, length: Int, direction: String): Boolean {
         return try {
             val ipHeader = data.toIpHeader(length)
@@ -389,6 +421,10 @@ class TunnelManager(
         // Return values of onTcpPacketReceived, TCP_FILTER_DROP in athena.h
         private const val TCP_DROP = -2
         private const val UID_UNKNOWN = -1
+        // Return value of onTcpDnsQuery: the query goes to the DNS server
+        private val FORWARD = ByteArray(0)
+        // The TCP header in front of a query for onTcpDnsQuery has no options
+        private const val TCP_HEADER_LENGTH = 20
 
         init {
             System.loadLibrary("athena")

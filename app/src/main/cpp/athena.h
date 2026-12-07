@@ -111,6 +111,11 @@
 #define UNAT_SWITCH_TIMEOUT 60 // seconds after a clear in which the IPv6 flows of before are not refused for lack of a network
 #define CAPTIVE_DNS_TTL 10 // seconds, the longest TTL of an answer from a captive network's DNS server, so its answers do not outlive the sign-in
 #define NEGATIVE_DNS_TTL 30 // seconds, the longest TTL of a negative DNS answer (NXDOMAIN, no records), which stays cached across network changes
+#define DNS_TCP_INIT 1024 // bytes, the first buffer of a DNS-over-TCP direction (tcp_dns.c), grown to the longest message
+#define DNS_TCP_HIGH 65536 // bytes of whole DNS messages waiting for a socket, then the connection's sources are not read
+#define DNS_TCP_FORWARD 0 // filter_tcp_dns: the query goes to the DNS server
+#define DNS_TCP_ANSWER 1 // filter_tcp_dns: the app gets the answer the filter wrote (a blocked name)
+#define DNS_TCP_DROP (-1) // filter_tcp_dns: the query is dropped
 
 struct context {
     pthread_mutex_t lock;
@@ -212,6 +217,23 @@ struct nat_pend {
     uint32_t end;
 };
 
+// DNS over TCP to the VPN's DNS address (tcp_dns.c)
+struct nat_dns_buf {
+    uint8_t *data; // ng_malloc, NULL = none yet
+    uint32_t start; // the first byte not sent yet (out only)
+    uint32_t len;
+    uint32_t cap;
+};
+
+struct nat_dns {
+    struct nat_dns_buf in[2]; // read from fd[i]: the start of a message, or whole ones waiting for space in out
+    struct nat_dns_buf out[2]; // whole messages with their length, still to send to fd[i]
+    uint8_t clamp; // answers get their TTLs lowered to CAPTIVE_DNS_TTL (network_dns_clamp at the accept)
+    uint32_t queries;
+    uint32_t answered; // by the filter (a blocked name)
+    uint32_t dropped;
+};
+
 struct nat_entry {
     struct nat_entry *hnext; // bucket chain of the 4-tuple index, while hashed
     struct nat_entry *next;
@@ -250,6 +272,7 @@ struct nat_entry {
     struct nat_pend pend[2]; // read from the other side, still to send to fd[i]
     struct nat_handle h[2];
     uint64_t bytes[2]; // relayed to fd[i]
+    struct nat_dns *dns; // DNS over TCP to the VPN's DNS address, relayed by message (tcp_dns.c); NULL = byte for byte
 };
 
 union unat_addr {
@@ -441,6 +464,8 @@ void *ng_calloc(size_t __item_count, size_t __item_size, const char *tag);
 void ng_free(void *__ptr, const char *file, int line);
 jint filter_tcp_packet(const struct arguments *args, const uint8_t *data, size_t length, const char *direction);
 jboolean filter_udp_packet(const struct arguments *args, const uint8_t *data, size_t length, const char *direction);
+int filter_tcp_dns(const struct arguments *args, const uint8_t *hdr, size_t hlen, const uint8_t *msg, size_t mlen,
+                   uint8_t *answer, size_t max, size_t *alen);
 jboolean filter_icmp_packet(const struct arguments *args, const uint8_t *data, size_t length, const char *direction);
 void report_upstream_dns(const struct arguments *args, jboolean answered, long long sent);
 void report_reset_before(const struct arguments *args, long long before, int reset, long long done);
@@ -455,6 +480,13 @@ void nat_handle_tcp(const struct arguments *args, uint8_t *pkt, size_t length, u
 void nat_event(const struct arguments *args, const struct epoll_event *ev, int epoll_fd);
 int nat_check(const struct arguments *args, int epoll_fd);
 int nat_reset(const struct arguments *args, const jint *uids, int count, long long before, int all);
+void nat_finish(struct nat_table *t, struct nat_entry *e, int abort, int epoll_fd, const char *why);
+int nat_set_events(struct nat_table *t, struct nat_entry *e, int i, uint32_t events, int epoll_fd);
+int nat_dns_start(const struct arguments *args, struct nat_entry *e);
+void nat_dns_pump(const struct arguments *args, struct nat_table *t, struct nat_entry *e, int epoll_fd);
+uint32_t nat_dns_waiting(const struct nat_entry *e, int i);
+void nat_dns_free(struct nat_entry *e);
+int dns_clamp_ttl(uint8_t *msg, size_t len, uint32_t max);
 int unat_active(const struct arguments *args);
 void unat_handle_udp(const struct arguments *args, uint8_t *pkt, size_t length, uint8_t *payload, int epoll_fd, int full);
 void unat_event(const struct arguments *args, const struct epoll_event *ev);
