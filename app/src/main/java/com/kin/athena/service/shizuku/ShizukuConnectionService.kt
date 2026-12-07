@@ -131,6 +131,10 @@ class ShizukuConnectionService : Service(), CoroutineScope by CoroutineScope(Dis
         Logger.debug("ShizukuConnectionService: updateCaptivePortalDns not implemented")
     }
 
+    override fun updateServerNames() {
+        Logger.debug("ShizukuConnectionService: updateServerNames not implemented")
+    }
+
     override fun setDnsBlocking(enabled: Boolean) {
         Logger.debug("ShizukuConnectionService: setDnsBlocking($enabled) not implemented yet")
     }

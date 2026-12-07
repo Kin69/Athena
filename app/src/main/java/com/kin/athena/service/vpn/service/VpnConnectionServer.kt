@@ -39,6 +39,7 @@ import com.kin.athena.core.utils.extensions.reconcileApplications
 import com.kin.athena.core.utils.extensions.refreshUpdatedApplication
 import com.kin.athena.domain.model.Application
 import com.kin.athena.domain.model.PackageChange
+import com.kin.athena.domain.model.Settings
 import com.kin.athena.service.utils.receiver.AppChangeCallback
 import com.kin.athena.service.utils.receiver.AppChangeReceiver
 import com.kin.athena.domain.usecase.application.ApplicationUseCases
@@ -137,6 +138,22 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
                 ifFailure = { Logger.error("Failed to load settings for the captive portal DNS: ${it.message}") }
             )
         }
+    }
+
+    override fun updateServerNames() {
+        launch(Dispatchers.IO) {
+            preferencesUseCases.loadSettings.execute().fold(
+                ifSuccess = { if (::tunnelManager.isInitialized) tunnelManager.setServerNames(serverNameMode(it)) },
+                ifFailure = { Logger.error("Failed to load settings for the server name checks: ${it.message}") }
+            )
+        }
+    }
+
+    // The engine's TLS server name checks for the settings
+    private fun serverNameMode(settings: Settings?): Int {
+        if (settings?.serverNameBlocking == false) return 0
+        return TunnelManager.SERVER_NAME_CHECK or TunnelManager.SERVER_NAME_QUIC or
+            (if (settings?.serverNameBeforeConnect == true) TunnelManager.SERVER_NAME_EARLY else 0)
     }
 
     override fun setDnsBlocking(enabled: Boolean) {
@@ -462,7 +479,8 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         connectionStateManager.setDnsSettings(automaticDns, captivePortalDns)
 
         // Initialize TunnelManager with the injected RuleHandler and user's DNS server
-        tunnelManager = TunnelManager(ruleManager, dnsServerV4, forwardIpv6)
+        tunnelManager = TunnelManager(ruleManager, dnsServerV4, forwardIpv6, serverNameMode(settings))
+        Logger.debug { "[Vpn] Server name checks: mode ${serverNameMode(settings)}" }
         // The DNS of a captive network is set again once ConnectionStateManager sees one
         ruleManager.setCaptiveSignIn(false)
         // A DNS server on the LAN the user chose (a Pi-hole) says nothing about the internet connection, so its silence

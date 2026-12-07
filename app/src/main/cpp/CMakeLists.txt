@@ -15,6 +15,7 @@ add_library(${CMAKE_PROJECT_NAME} SHARED
         protocols/tcp_dns.c
         protocols/udp_nat.c
         protocols/dns.c
+        protocols/sni.c
         utils/util.c
 )
 

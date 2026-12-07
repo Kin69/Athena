@@ -20,6 +20,7 @@ package com.kin.athena.service.firewall.handler
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Process
 import androidx.core.content.ContextCompat
 import androidx.core.content.ContextCompat.registerReceiver
 import com.kin.athena.BuildConfig
@@ -267,6 +268,48 @@ class RuleHandler @Inject constructor(
 
     /** Debug builds only: the last [ANSWER_BLOCKS] answers blocked for a name they point at, oldest first. */
     fun recentAnswerBlocks(): List<AnswerBlock> = synchronized(answerBlocks) { answerBlocks.toList() }
+
+    /**
+     * Whether the TLS server name [name] of a TCP connection of [uid] is blocked, by the same domain rules as a DNS query
+     * of it: the user's allowlist and blocklist, the DNS blocklists, the Private DNS server and Wi-Fi sign-in exceptions.
+     * The per-app and IP rules decided on the connection already. A blocked name is logged like a blocked query. Called
+     * on the tunnel thread, for apps that skip the VPN's DNS.
+     */
+    fun isServerNameBlocked(name: String, uid: Int, destination: ByteArray, destinationPort: Int, sourcePort: Int): Boolean {
+        // Athena's own downloads were never subject to the rules
+        if (uid == Process.myUid()) return false
+        val dnsModel = DNSModel(0, 0, 1, 0, 0, 0, name, 1, 1)
+        val packet = FireWallModel(
+            destinationIP = destination.toIp(),
+            destinationPort = destinationPort,
+            sourcePort = sourcePort,
+            protocol = NetworkConstants.TCP_PROTOCOL,
+            uid = uid,
+            destination = destination,
+        )
+        val allowlisted = customDomainRule?.isAllowlisted(name) == true || isPrivateDnsServer(name)
+        val signIn = captiveSignIn
+        var result = FirewallResult.ACCEPT
+        var decidedBy: FirewallRule? = null
+        for (rule in filterRules) {
+            if (rule !is DNSRule && rule !is CustomDomainRule) continue
+            if ((allowlisted || signIn) && rule is DNSRule) continue
+            val ruleResult = rule.check(packet, dnsModel, logUseCases, result)
+            if (result == FirewallResult.ACCEPT && ruleResult != FirewallResult.ACCEPT) {
+                result = ruleResult
+                decidedBy = rule
+            }
+        }
+        // Allowed names are not logged: the connection itself was
+        if (result != FirewallResult.ACCEPT) rules.last().check(packet, dnsModel, logUseCases, result)
+        if (Logger.isDebug) {
+            Logger.debug {
+                "[Pkt] TLS uid=$uid :$sourcePort -> ${packet.destinationIP}:$destinationPort sni=$name -> $result " +
+                    "by=${decidedBy?.javaClass?.simpleName ?: if (allowlisted) "CustomDomainRule(allow)" else "none"}"
+            }
+        }
+        return result != FirewallResult.ACCEPT
+    }
 
     private fun isPrivateDnsServer(name: String): Boolean {
         val server = connectionStateManager.privateDnsServerName ?: return false

@@ -265,6 +265,12 @@ class SettingsViewModel @Inject constructor(
                             firewallManager.updateCaptivePortalDns()
                         }
 
+                        if (oldSettings.serverNameBlocking != newSettings.serverNameBlocking ||
+                            oldSettings.serverNameBeforeConnect != newSettings.serverNameBeforeConnect) {
+                            Logger.debug { "[Settings] Server name checks changed, updating the engine" }
+                            firewallManager.updateServerNames()
+                        }
+
                         if (ipv6Changed) firewallManager.updateIpv6()
 
                         onSuccess?.invoke()

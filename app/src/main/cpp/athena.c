@@ -86,6 +86,7 @@ write(ctx->pipefds[1], "w", 1);
 // Frees the context once nothing uses it anymore: no event loop runs and the owner called jni_done
 static void free_context(struct context *ctx) {
     clear(ctx);
+    sni_names_free(ctx);
     pthread_mutex_destroy(&ctx->lock);
     // A reset request that the event thread did not take anymore
     if (ctx->reset_uids != NULL)
@@ -211,6 +212,15 @@ JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni
     struct context *ctx = (struct context *) context;
     __atomic_store_n(&ctx->ipv6, forward ? 1 : 0, __ATOMIC_RELEASE);
     wake_event_thread(ctx, "IPv6");
+}
+
+// The TLS server name checks: SNI_CHECK, SNI_EARLY and SNI_QUIC bits, 0 = none. Any thread; new connections follow it.
+JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1set_1server_1names(JNIEnv *env, jobject instance, jlong context, jint mode) {
+    if (context == 0) return;
+    struct context *ctx = (struct context *) context;
+    __atomic_store_n(&ctx->server_names, (int) mode, __ATOMIC_RELEASE);
+    log_android(ANDROID_LOG_INFO, "TLS server names: check %d, before connecting %d, QUIC refused %d",
+                (mode & SNI_CHECK) != 0, (mode & SNI_EARLY) != 0, (mode & SNI_QUIC) != 0);
 }
 
 JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1set_1dns_1servers(JNIEnv *env, jobject instance, jlong context, jstring dnsV4) {
@@ -571,6 +581,40 @@ int protect_socket(const struct arguments *args, int sock) {
     if (!ok)
         log_android(ANDROID_LOG_ERROR, "Protecting socket %d from the VPN failed, not using it", sock);
     return ok ? 0 : -1;
+}
+
+// Asks TunnelManager.onServerName whether the TLS server name of a connection of uid to daddr (network notation, 4 or
+// 16 bytes) is blocked. A callback that cannot be called or throws lets it through: the connection was allowed already.
+// Event thread only.
+jboolean check_server_name(const struct arguments *args, const char *name, jint uid, int version, const void *daddr, uint16_t dport, uint16_t sport) {
+    if (args == NULL || args->env == NULL || args->instance == NULL)
+        return JNI_FALSE;
+
+    JNIEnv *env = args->env;
+    jclass cls = (*env)->GetObjectClass(env, args->instance);
+    jmethodID methodID = (cls == NULL ? NULL : (*env)->GetMethodID(env, cls, "onServerName", "(Ljava/lang/String;I[BII)Z"));
+    jstring nameStr = (methodID == NULL ? NULL : (*env)->NewStringUTF(env, name));
+    jsize alen = (version == 4 ? 4 : 16);
+    jbyteArray addr = (nameStr == NULL ? NULL : (*env)->NewByteArray(env, alen));
+
+    jboolean blocked = JNI_FALSE;
+    if (addr != NULL) {
+        (*env)->SetByteArrayRegion(env, addr, 0, alen, (const jbyte *) daddr);
+        blocked = (*env)->CallBooleanMethod(env, args->instance, methodID, nameStr, uid, addr, (jint) dport, (jint) sport);
+    }
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        blocked = JNI_FALSE;
+        log_android(ANDROID_LOG_ERROR, "onServerName failed, %s let through", name);
+    }
+
+    if (addr != NULL)
+        (*env)->DeleteLocalRef(env, addr);
+    if (nameStr != NULL)
+        (*env)->DeleteLocalRef(env, nameStr);
+    if (cls != NULL)
+        (*env)->DeleteLocalRef(env, cls);
+    return blocked;
 }
 
 jboolean filter_icmp_packet(const struct arguments *args, const uint8_t *data, size_t length, const char *direction) {

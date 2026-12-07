@@ -25,6 +25,10 @@
 // are rewritten back to S:s -> A:a. The engine relays the accepted socket's bytes to an upstream socket that is
 // protected from the VPN. The app's SYN is held until the upstream connect succeeds, so a refused or unreachable
 // server still refuses the app's SYN with an RST. IPv6 works the same way with a listener of its own (nat_init6).
+// With TLS server name checks on (jni_set_server_names, sni.c) the app's first bytes are not relayed until the
+// ClientHello in them is checked; a blocked name gets an RST both ways before anything goes upstream. A connection to
+// port 443 that no recent DNS answer explains can be accepted before its upstream connect (SNI_EARLY): then a blocked
+// server never sees the connection at all.
 
 #include "ip6.h"
 
@@ -37,6 +41,8 @@
 #define NAT_FORWARDED 2 // the SYN went to the kernel, the listener has not accepted it yet
 #define NAT_RELAY 3 // accepted: the engine relays between fd[NAT_APP] and fd[NAT_UP]
 #define NAT_CLOSED 4 // no sockets anymore, the mapping stays NAT_CLOSED_TIMEOUT for the last RST/FIN/ACK
+#define NAT_EARLY 5 // accepted without an upstream socket (SNI_EARLY): the ClientHello is read before it connects
+#define NAT_UPCONNECT 6 // accepted early, the upstream socket connects
 
 #define NAT_APP 0
 #define NAT_UP 1
@@ -51,6 +57,8 @@ static const char *nat_state_name(uint8_t state) {
         case NAT_FORWARDED: return "forwarded";
         case NAT_RELAY: return "relay";
         case NAT_CLOSED: return "closed";
+        case NAT_EARLY: return "early";
+        case NAT_UPCONNECT: return "early, connecting";
         default: return "?";
     }
 }
@@ -254,6 +262,7 @@ int nat_init(const struct arguments *args, int epoll_fd) {
     t->tun_addr = tun_addr;
     t->next_addr = htonl(ntohl(tun_addr) + 1);
     t->next_port = NAT_PORT_MIN;
+    t->probe[0] = t->probe[1] = -1;
 
     if (nat_watch_listener(epoll_fd, fd, &t->hlisten, NAT_LISTEN)) {
         close(fd);
@@ -314,6 +323,21 @@ static void nat_unhash(struct nat_table *t, struct nat_entry *e) {
     e->hashed = 0;
 }
 
+// The time (get_ms) the entry's sniff gives up, or its early wait ends, 0 = none
+static void nat_sniff_until(struct nat_table *t, struct nat_entry *e, long long at) {
+    if (e->sniff_until == 0 && at > 0)
+        t->sniff_due++;
+    else if (e->sniff_until > 0 && at == 0)
+        t->sniff_due--;
+    e->sniff_until = at;
+}
+
+// The app's bytes are relayed from now on
+static void nat_sniff_end(struct nat_table *t, struct nat_entry *e) {
+    e->sniff = 0;
+    nat_sniff_until(t, e, 0);
+}
+
 static void nat_close_fd(struct nat_entry *e, int i, int abort, int epoll_fd) {
     if (e->fd[i] < 0)
         return;
@@ -331,6 +355,7 @@ static void nat_close_fd(struct nat_entry *e, int i, int abort, int epoll_fd) {
 }
 
 static void nat_free(struct nat_table *t, struct nat_entry *e, int epoll_fd) {
+    nat_sniff_end(t, e);
     nat_close_fd(e, NAT_APP, 1, epoll_fd);
     nat_close_fd(e, NAT_UP, 1, epoll_fd);
     if (e->state != NAT_CLOSED)
@@ -361,6 +386,7 @@ void nat_finish(struct nat_table *t, struct nat_entry *e, int abort, int epoll_f
     log_android(ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d %s: %s in %s after %lld ms, to app %llu B, to server %llu B",
                 e->port, e->uid, abort ? "reset" : "closed", why, nat_state_name(e->state), get_ms() - e->created,
                 (unsigned long long) e->bytes[NAT_APP], (unsigned long long) e->bytes[NAT_UP]);
+    nat_sniff_end(t, e);
     nat_close_fd(e, NAT_APP, abort, epoll_fd);
     nat_close_fd(e, NAT_UP, abort, epoll_fd);
     for (int i = 0; i < 2; i++)
@@ -506,6 +532,11 @@ static int nat_open_upstream(const struct arguments *args, const struct nat_entr
     int sock = nat_pool_take(args, six);
     if (sock < 0)
         return -1;
+    if (e->early) {
+        // The app is connected already and waits in its TLS handshake: a dead server should not hold it for minutes
+        int retries = SNI_EARLY_SYN_RETRIES;
+        setsockopt(sock, SOL_TCP, TCP_SYNCNT, &retries, sizeof(retries));
+    }
     if (own) {
         uint64_t net = __atomic_load_n(&args->ctx->network_dns_net, __ATOMIC_ACQUIRE);
         if (net != 0 && android_setsocknetwork((net_handle_t) net, sock))
@@ -521,6 +552,33 @@ static int nat_open_upstream(const struct arguments *args, const struct nat_entr
         return -1;
     }
     return sock;
+}
+
+// Whether upstream has a route to the entry's destination: connect() of a protected UDP socket looks it up and sends
+// nothing. An app accepted early would not see that its network lost IPv6 (RFC 8305 5), so it is not accepted early then.
+static int nat_routable(const struct arguments *args, struct nat_table *t, const struct nat_entry *e) {
+    int six = (e->version == 6);
+    if (t->probe[six] < 0) {
+        int sock = socket(six ? AF_INET6 : AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+        if (sock < 0)
+            return 0;
+        if (protect_socket(args, sock)) {
+            close(sock);
+            return 0;
+        }
+        t->probe[six] = sock;
+    }
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = e->daddr.ip4;
+    addr.sin_port = e->dest;
+    struct sockaddr_in6 addr6;
+    memset(&addr6, 0, sizeof(addr6));
+    addr6.sin6_family = AF_INET6;
+    addr6.sin6_addr = e->daddr.ip6;
+    addr6.sin6_port = e->dest;
+    return connect(t->probe[six], six ? (struct sockaddr *) &addr6 : (struct sockaddr *) &addr, six ? sizeof(addr6) : sizeof(addr)) == 0;
 }
 
 int nat_active(const struct arguments *args) {
@@ -631,22 +689,34 @@ static void nat_from_app(const struct arguments *args, struct nat_table *t, stru
             e->h[i].entry = e;
         }
 
-        e->fd[NAT_UP] = nat_open_upstream(args, e);
-        if (e->fd[NAT_UP] < 0) {
-            // No network during a switch (ENETUNREACH): refuse the SYN now, as the app's own connect() would fail
-            int err = errno;
-            nat_refuse(args, pkt, length, payload);
-            char d[INET6_ADDRSTRLEN];
-            log_android(ANDROID_LOG_DEBUG, "Kernel TCP: upstream connection to %s:%u failed at once (%d: %s), refused the app's SYN",
-                        nat_addr(e->version, &e->daddr, d), ntohs(e->dest), err, strerror(err));
-            ng_free(e, __FILE__, __LINE__);
-            return;
-        }
+        // Port 443 to an address no recent DNS answer explains (the app has its own DoH, a cached or built-in
+        // address): accepted at once and connected upstream only once its ClientHello is checked. Only while
+        // upstream connects of this IP version work and there is a route, as the app sees no refused or unreachable
+        // server anymore.
+        int mode = __atomic_load_n(&args->ctx->server_names, __ATOMIC_ACQUIRE);
+        int six = (e->version == 6);
+        e->early = ((mode & SNI_CHECK) && (mode & SNI_EARLY) && ntohs(e->dest) == 443 && t->up_ok[six] != 0 &&
+                    now - t->up_ok[six] <= SNI_UP_FRESH && sni_explained(args->ctx, e->version, &e->daddr) == NULL &&
+                    nat_routable(args, t, e));
 
-        e->syn = ng_malloc(length, "nat syn");
-        memcpy(e->syn, pkt, length);
-        e->synlen = (uint16_t) length;
-        e->synl4 = (uint8_t) (payload - pkt);
+        if (!e->early) {
+            e->fd[NAT_UP] = nat_open_upstream(args, e);
+            if (e->fd[NAT_UP] < 0) {
+                // No network during a switch (ENETUNREACH): refuse the SYN now, as the app's own connect() would fail
+                int err = errno;
+                nat_refuse(args, pkt, length, payload);
+                char d[INET6_ADDRSTRLEN];
+                log_android(ANDROID_LOG_DEBUG, "Kernel TCP: upstream connection to %s:%u failed at once (%d: %s), refused the app's SYN",
+                            nat_addr(e->version, &e->daddr, d), ntohs(e->dest), err, strerror(err));
+                ng_free(e, __FILE__, __LINE__);
+                return;
+            }
+
+            e->syn = ng_malloc(length, "nat syn");
+            memcpy(e->syn, pkt, length);
+            e->synlen = (uint16_t) length;
+            e->synl4 = (uint8_t) (payload - pkt);
+        }
 
         t->by_port[port] = e;
         uint32_t h = nat_entry_hash(e);
@@ -661,6 +731,17 @@ static void nat_from_app(const struct arguments *args, struct nat_table *t, stru
         t->active++;
         if (e->version == 6)
             t->used6 = 1;
+
+        if (e->early) {
+            // The SYN goes to the listener now: the app's handshake completes in the kernel, nothing goes upstream yet
+            e->state = NAT_FORWARDED;
+            char s[INET6_ADDRSTRLEN], d[INET6_ADDRSTRLEN];
+            log_android(ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d: %s:%u -> %s:%u not explained by DNS, accepted before connecting",
+                        port, e->uid, nat_addr(e->version, &e->saddr, s), ntohs(e->source), nat_addr(e->version, &e->daddr, d), ntohs(e->dest));
+            nat_to_listener(t, e, pkt, tcp);
+            nat_write_tun(args, pkt, length);
+            return;
+        }
 
         if (nat_set_events(t, e, NAT_UP, EPOLLOUT | EPOLLERR, epoll_fd)) {
             nat_free(t, e, epoll_fd);
@@ -788,6 +869,7 @@ static void nat_connected(const struct arguments *args, struct nat_table *t, str
 
     // Upstream is connected: the held SYN goes to the kernel listener. The upstream socket is not read until the
     // listener accepted, its errors still come (EPOLLERR and EPOLLHUP are always reported).
+    t->up_ok[e->version == 6] = time(NULL);
     e->state = NAT_FORWARDED;
     if (nat_set_events(t, e, NAT_UP, 0, epoll_fd)) {
         nat_finish(t, e, 1, epoll_fd, "epoll");
@@ -800,6 +882,40 @@ static void nat_connected(const struct arguments *args, struct nat_table *t, str
     e->time = time(NULL);
 }
 
+// Peeks at the app's first bytes, which stay in its socket, and checks the server name of the ClientHello in them:
+// SNI_MORE while it is not complete, SNI_NAME when the name is blocked, SNI_NONE when they can be relayed (allowed, no
+// TLS, no name, too large, or incomplete when no more can come), -1 when the app's socket failed
+static int nat_sniff(const struct arguments *args, struct nat_table *t, struct nat_entry *e) {
+    ssize_t r = recv(e->fd[NAT_APP], t->buf, SNI_PEEK_MAX, MSG_PEEK | MSG_DONTWAIT);
+    if (r < 0) {
+        if (errno != EAGAIN && errno != EINTR)
+            return -1;
+        return e->sniff_final ? SNI_NONE : SNI_MORE;
+    }
+    if (r == 0)
+        return SNI_NONE;
+    char name[256];
+    int res = tls_server_name(t->buf, (size_t) r, name, sizeof(name));
+    if (res == SNI_MORE) {
+        if (e->sniff_final || r >= SNI_PEEK_MAX)
+            return SNI_NONE;
+        // A ClientHello in several segments: the kernel has the rest soon, or never
+        if (!e->sniff_data) {
+            e->sniff_data = 1;
+            nat_sniff_until(t, e, get_ms() + SNI_WAIT_MS);
+        }
+        return SNI_MORE;
+    }
+    if (res != SNI_NAME)
+        return SNI_NONE;
+    jboolean blocked = check_server_name(args, name, e->uid, e->version, &e->daddr, ntohs(e->dest), ntohs(e->source));
+    char d[INET6_ADDRSTRLEN];
+    log_android(blocked ? ANDROID_LOG_INFO : ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d: TLS server name %s of %s:%u %s%s after %lld ms",
+                e->port, e->uid, name, nat_addr(e->version, &e->daddr, d), ntohs(e->dest), blocked ? "blocked" : "allowed",
+                e->early ? " before connecting" : "", get_ms() - e->created);
+    return blocked ? SNI_NAME : SNI_NONE;
+}
+
 // Moves bytes both ways, without blocking. Data that a socket does not take is kept and its source not read until
 // it is written: the kernel's socket buffers carry the back-pressure to both TCP peers.
 static void nat_pump(const struct arguments *args, struct nat_table *t, struct nat_entry *e, int epoll_fd) {
@@ -808,6 +924,18 @@ static void nat_pump(const struct arguments *args, struct nat_table *t, struct n
     for (int src = 0; src < 2 && !abort; src++) {
         int dst = 1 - src;
         struct nat_pend *p = &e->pend[dst];
+        // The app's bytes wait for their server name check; the server's are relayed meanwhile, it may speak first
+        if (src == NAT_APP && e->sniff) {
+            int v = nat_sniff(args, t, e);
+            if (v == SNI_NAME || v < 0) {
+                abort = 1;
+                why = (v < 0 ? "app reset" : "server name blocked");
+                break;
+            }
+            if (v == SNI_MORE)
+                continue;
+            nat_sniff_end(t, e);
+        }
         for (int n = 0; n < NAT_PUMP_MAX; n++) {
             if (p->end > p->start) {
                 ssize_t w = send(e->fd[dst], p->data + p->start, p->end - p->start, MSG_NOSIGNAL);
@@ -879,11 +1007,71 @@ static void nat_pump(const struct arguments *args, struct nat_table *t, struct n
             events |= EPOLLIN;
         if (e->pend[i].end > e->pend[i].start)
             events |= EPOLLOUT;
+        // Peeked bytes stay readable: only new ones wake the sniff (edge-triggered), and a half-close ends it
+        if (i == NAT_APP && e->sniff && (events & EPOLLIN))
+            events |= EPOLLET | EPOLLRDHUP;
         if (nat_set_events(t, e, i, events, epoll_fd)) {
             nat_finish(t, e, 1, epoll_fd, "epoll");
             return;
         }
     }
+}
+
+// Opens the upstream socket of an early-accepted connection. A sniff still running goes on in the relay, as for any
+// connection.
+static void nat_early_connect(const struct arguments *args, struct nat_table *t, struct nat_entry *e, int epoll_fd) {
+    e->fd[NAT_UP] = nat_open_upstream(args, e);
+    if (e->fd[NAT_UP] < 0) {
+        log_android(ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d: early upstream connect failed at once (%d: %s)",
+                    e->port, e->uid, errno, strerror(errno));
+        nat_finish(t, e, 1, epoll_fd, "upstream connect failed");
+        return;
+    }
+    e->state = NAT_UPCONNECT;
+    e->time = time(NULL);
+    // The app's socket is not read while upstream connects, its errors still come
+    if (nat_set_events(t, e, NAT_UP, EPOLLOUT | EPOLLERR, epoll_fd) || nat_set_events(t, e, NAT_APP, EPOLLERR, epoll_fd))
+        nat_finish(t, e, 1, epoll_fd, "epoll");
+}
+
+// An early-accepted connection (NAT_EARLY): its ClientHello decides whether it connects upstream at all
+static void nat_early_sniff(const struct arguments *args, struct nat_table *t, struct nat_entry *e, int epoll_fd) {
+    int v = nat_sniff(args, t, e);
+    if (v == SNI_NAME) {
+        nat_finish(t, e, 1, epoll_fd, "server name blocked before connecting");
+        return;
+    }
+    if (v < 0) {
+        nat_finish(t, e, 1, epoll_fd, "app reset");
+        return;
+    }
+    if (v == SNI_MORE) {
+        if (nat_set_events(t, e, NAT_APP, EPOLLIN | EPOLLET | EPOLLRDHUP | EPOLLERR, epoll_fd))
+            nat_finish(t, e, 1, epoll_fd, "epoll");
+        return;
+    }
+    nat_sniff_end(t, e);
+    nat_early_connect(args, t, e, epoll_fd);
+}
+
+// The upstream connect of an early-accepted connection finished. The app is connected already: a refused or
+// unreachable server resets it.
+static void nat_early_connected(const struct arguments *args, struct nat_table *t, struct nat_entry *e, uint32_t events, int epoll_fd) {
+    int serr = 0;
+    socklen_t optlen = sizeof(serr);
+    if (getsockopt(e->fd[NAT_UP], SOL_SOCKET, SO_ERROR, &serr, &optlen) < 0)
+        serr = errno;
+    if (serr == 0 && (events & EPOLLERR))
+        serr = EIO;
+    if (serr != 0) {
+        log_android(ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d: early upstream connect error %d: %s", e->port, e->uid, serr, strerror(serr));
+        nat_finish(t, e, 1, epoll_fd, "upstream connect error");
+        return;
+    }
+    t->up_ok[e->version == 6] = time(NULL);
+    e->state = NAT_RELAY;
+    e->time = time(NULL);
+    nat_pump(args, t, e, epoll_fd);
 }
 
 static void nat_accept(const struct arguments *args, struct nat_table *t, int version, int epoll_fd) {
@@ -916,15 +1104,26 @@ static void nat_accept(const struct arguments *args, struct nat_table *t, int ve
         int on = 1;
         setsockopt(fd, SOL_TCP, TCP_NODELAY, &on, sizeof(on));
         e->fd[NAT_APP] = fd;
-        e->state = NAT_RELAY;
         e->time = time(NULL);
+        if (e->early) {
+            e->state = NAT_EARLY;
+            e->sniff = 1;
+            nat_sniff_until(t, e, get_ms() + SNI_EARLY_WAIT_MS);
+            nat_early_sniff(args, t, e, epoll_fd);
+            continue;
+        }
+        e->state = NAT_RELAY;
         int dns = nat_dns_start(args, e);
-        if (dns < 0)
+        if (dns < 0) {
             nat_finish(t, e, 1, epoll_fd, "no memory for DNS");
-        else if (dns)
+        } else if (dns) {
+            // DNS over TCP to the VPN's DNS address is checked by message (tcp_dns.c)
             nat_dns_pump(args, t, e, epoll_fd);
-        else
+        } else {
+            // Other DNS over TCP is not TLS
+            e->sniff = ((__atomic_load_n(&args->ctx->server_names, __ATOMIC_ACQUIRE) & SNI_CHECK) && ntohs(e->dest) != 53);
             nat_pump(args, t, e, epoll_fd);
+        }
     }
 }
 
@@ -941,6 +1140,25 @@ void nat_event(const struct arguments *args, const struct epoll_event *ev, int e
 
     struct nat_entry *e = h->entry;
     int i = h->side;
+    if (e->state == NAT_EARLY) {
+        if (i != NAT_APP)
+            return;
+        if (ev->events & EPOLLERR) {
+            nat_finish(t, e, 1, epoll_fd, "app reset");
+            return;
+        }
+        if (ev->events & (EPOLLRDHUP | EPOLLHUP))
+            e->sniff_final = 1;
+        nat_early_sniff(args, t, e, epoll_fd);
+        return;
+    }
+    if (e->state == NAT_UPCONNECT) {
+        if (i == NAT_UP)
+            nat_early_connected(args, t, e, ev->events, epoll_fd);
+        else if (ev->events & (EPOLLERR | EPOLLHUP))
+            nat_finish(t, e, 1, epoll_fd, "app reset");
+        return;
+    }
     if (e->state == NAT_PENDING) {
         if (i == NAT_UP)
             nat_connected(args, t, e, ev->events, epoll_fd);
@@ -956,6 +1174,9 @@ void nat_event(const struct arguments *args, const struct epoll_event *ev, int e
     if (e->state != NAT_RELAY)
         return;
 
+    // The app half-closed or failed during the sniff: no more of a ClientHello comes
+    if (e->sniff && i == NAT_APP && (ev->events & (EPOLLRDHUP | EPOLLHUP | EPOLLERR)))
+        e->sniff_final = 1;
     if ((ev->events & (EPOLLERR | EPOLLHUP)) && !(e->events[i] & EPOLLIN)) {
         int serr = 0;
         socklen_t optlen = sizeof(serr);
@@ -992,7 +1213,7 @@ int nat_check(const struct arguments *args, int epoll_fd) {
     while (e != NULL) {
         struct nat_entry *n = e->next;
         int timeout;
-        if (e->state == NAT_PENDING || e->state == NAT_FORWARDED)
+        if (e->state == NAT_PENDING || e->state == NAT_FORWARDED || e->state == NAT_EARLY || e->state == NAT_UPCONNECT)
             timeout = NAT_CONNECT_TIMEOUT;
         else if (e->state == NAT_RELAY)
             timeout = TCP_IDLE_TIMEOUT;
@@ -1016,6 +1237,42 @@ int nat_check(const struct arguments *args, int epoll_fd) {
         e = n;
     }
     return next;
+}
+
+// Event thread only, under ctx->lock, while sniff_due: ClientHellos that did not complete in SNI_WAIT_MS are relayed
+// unchecked, and early-accepted connections without one after SNI_EARLY_WAIT_MS connect upstream. Returns the ms until
+// the next of them, -1 = none.
+int nat_sniff_check(const struct arguments *args, int epoll_fd) {
+    struct nat_table *t = args->ctx->nat;
+    if (t == NULL || t->sniff_due == 0)
+        return -1;
+    long long now = get_ms();
+    long long next = -1;
+    struct nat_entry *e = t->all;
+    while (e != NULL) {
+        struct nat_entry *n = e->next;
+        if (e->sniff_until > 0 && e->sniff_until <= now) {
+            nat_sniff_until(t, e, 0);
+            if (e->state == NAT_EARLY) {
+                // The server may speak first: it connects, and a ClientHello that comes later is still checked
+                log_android(ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d: %s after %lld ms, connecting upstream", e->port, e->uid,
+                            e->sniff_data ? "ClientHello incomplete" : "no data", now - e->created);
+                if (e->sniff_data)
+                    nat_sniff_end(t, e);
+                nat_early_connect(args, t, e, epoll_fd);
+            } else if (e->state == NAT_RELAY && e->sniff) {
+                log_android(ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d: ClientHello incomplete after %d ms, relayed unchecked", e->port, e->uid, SNI_WAIT_MS);
+                nat_sniff_end(t, e);
+                nat_pump(args, t, e, epoll_fd);
+            }
+        }
+        e = n;
+    }
+    // Handling one can set another's deadline (a relay that got the first bytes of a ClientHello)
+    for (e = t->all; e != NULL; e = e->next)
+        if (e->sniff_until > 0 && (next < 0 || e->sniff_until - now < next))
+            next = (e->sniff_until > now ? e->sniff_until - now : 0);
+    return (int) next;
 }
 
 // Event thread only, under ctx->lock: resets the NAT'ed connections of uids (count > 0), or those created before
@@ -1061,9 +1318,12 @@ void nat_done(const struct arguments *args, int epoll_fd) {
     unat_clear(args, 0);
     unat_reap(t);
     nat_reasm_free(t);
-    for (int i = 0; i < 2; i++)
+    for (int i = 0; i < 2; i++) {
         while (t->npool[i] > 0)
             close(t->pool[i][--t->npool[i]]);
+        if (t->probe[i] >= 0)
+            close(t->probe[i]);
+    }
     if (t->has6) {
         epoll_ctl(epoll_fd, EPOLL_CTL_DEL, t->listen6_fd, NULL);
         close(t->listen6_fd);

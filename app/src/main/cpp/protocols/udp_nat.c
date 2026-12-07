@@ -28,6 +28,8 @@
 // - ICMP errors for the flow (IP_RECVERR) go back to the app as ICMP (RFC 1122 4.1.3.3, RFC 5508 REQ-4);
 // - a blocked new flow gets ICMP administratively prohibited (RFC 5508 REQ-8), DNS queries keep the blocked answer;
 // - a DNS answer whose CNAME, DNAME or HTTPS/SVCB target is blocked gets the blocked answer too (dns.c);
+// - with SNI_QUIC, so does a QUIC Initial to port 443 of an address no recent DNS answer explains: the app falls back to
+//   TCP, whose TLS server name is checked (sni.c);
 // - the mapping lives UNAT_TIMEOUT seconds without traffic (RFC 4787 REQ-5, REQ-11), less as the sessions fill up;
 // - the UDP length and a nonzero checksum are verified before anything is used (RFC 768, RFC 1122 4.1.3.4), and IPv6
 //   has no zero checksum (RFC 8200 8.1).
@@ -693,6 +695,26 @@ static void unat_forward(const struct arguments *args, const uint8_t *pkt, size_
     }
 }
 
+// A QUIC Initial to port 443 of an address that no recent DNS answer explains, with SNI_QUIC: its server name is
+// encrypted, so the app is sent to TCP. Returns 1 if it is refused; *icmp says whether it gets an ICMP error, at most
+// SNI_QUIC_ICMP a second.
+static int unat_quic_refused(const struct arguments *args, int version, const void *daddr, __be16 dest, const uint8_t *data, size_t datalen, int *icmp) {
+    if (ntohs(dest) != 443 || !(__atomic_load_n(&args->ctx->server_names, __ATOMIC_ACQUIRE) & SNI_QUIC) ||
+        !quic_initial(data, datalen) || sni_explained(args->ctx, version, daddr) != NULL)
+        return 0;
+    struct nat_table *t = args->ctx->nat;
+    time_t now = time(NULL);
+    if (t->quic_sec != now) {
+        t->quic_sec = now;
+        t->quic_icmp = 0;
+    }
+    *icmp = (t->quic_icmp++ < SNI_QUIC_ICMP);
+    char d[INET6_ADDRSTRLEN];
+    inet_ntop(version == 4 ? AF_INET : AF_INET6, daddr, d, sizeof(d));
+    log_android(ANDROID_LOG_DEBUG, "UDP relay: QUIC Initial to %s not explained by DNS, refused", d);
+    return 1;
+}
+
 // Event thread only: an IPv4 UDP datagram from an app (header validated, reassembled)
 void unat_handle_udp(const struct arguments *args, uint8_t *pkt, size_t length, uint8_t *payload, int epoll_fd, int full) {
     struct nat_table *t = args->ctx->nat;
@@ -721,6 +743,14 @@ void unat_handle_udp(const struct arguments *args, uint8_t *pkt, size_t length, 
     const uint8_t *data = payload + sizeof(struct udphdr);
     size_t datalen = ulen - sizeof(struct udphdr);
     uint8_t dns = (ip->daddr == htonl(VPN_DNS4) && ntohs(udp->dest) == 53);
+
+    int icmp = 0;
+    if (unat_quic_refused(args, 4, &ip->daddr, udp->dest, data, datalen, &icmp)) {
+        if (icmp)
+            write_icmp4_error(args, ip->daddr, ip->saddr, ICMP_UNREACH, ICMP_UNREACH_FILTER_PROHIB, 0,
+                              ip->saddr, udp->source, ip->daddr, udp->dest, ulen);
+        return;
+    }
 
     jboolean allowed = filter_udp_packet(args, pkt, length, "TUN_IN");
     if (!allowed) {
@@ -766,6 +796,13 @@ void unat_handle_udp6(const struct arguments *args, uint8_t *pkt, size_t length,
     if (ulen < l4len) {
         length = (l4 - pkt) + ulen;
         ip->ip6_plen = htons(length - sizeof(struct ip6_hdr));
+    }
+
+    int icmp = 0;
+    if (unat_quic_refused(args, 6, &ip->ip6_dst, udp->dest, l4 + sizeof(struct udphdr), ulen - sizeof(struct udphdr), &icmp)) {
+        if (icmp)
+            icmp6_error(args, pkt, length, ICMP6_DST_UNREACH, ICMP6_DST_UNREACH_ADMIN, 0);
+        return;
     }
 
     if (!filter_udp_packet(args, pkt, length, "TUN_IN")) {
@@ -847,6 +884,9 @@ void unat_event(const struct arguments *args, const struct epoll_event *ev) {
             if (clamped > 0)
                 log_android(ANDROID_LOG_DEBUG, "UDP relay: negative DNS answer for :%u, %d TTLs lowered to %d s", ntohs(f->source), clamped, NEGATIVE_DNS_TTL);
         }
+        // Its addresses explain the app's connections to them (sni.c)
+        if (f->dns)
+            sni_dns_answer(args->ctx, t->buf, (size_t) r);
         if (f->version == 6)
             write_udp6(args, from.in6.sin6_addr, unat_port(&from), f->saddr.ip6, f->source, t->buf, (size_t) r);
         else

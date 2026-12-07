@@ -324,6 +324,30 @@ fun DnsScreen(
                 isEnabled = settings.settings.value.useRootMode != true && settings.settings.value.useShizukuMode != true &&
                     !settings.settings.value.useNetworkDns
             )
+            // VPN mode only: the engine reads the connections' first bytes
+            val vpnMode = settings.settings.value.useRootMode != true && settings.settings.value.useShizukuMode != true
+            SettingsBox(
+                title = stringResource(R.string.dns_server_names),
+                description = stringResource(R.string.dns_server_names_desc),
+                icon = IconType.VectorIcon(Icons.Rounded.Security),
+                actionType = SettingType.SWITCH,
+                variable = settings.settings.value.serverNameBlocking,
+                onSwitchEnabled = {
+                    settings.update(settings.settings.value.copy(serverNameBlocking = it))
+                },
+                isEnabled = vpnMode
+            )
+            SettingsBox(
+                title = stringResource(R.string.dns_server_names_early),
+                description = stringResource(R.string.dns_server_names_early_desc),
+                icon = IconType.VectorIcon(Icons.Rounded.RemoveRedEye),
+                actionType = SettingType.SWITCH,
+                variable = settings.settings.value.serverNameBeforeConnect,
+                onSwitchEnabled = {
+                    settings.update(settings.settings.value.copy(serverNameBeforeConnect = it))
+                },
+                isEnabled = vpnMode && settings.settings.value.serverNameBlocking
+            )
 
             // Auto-update interval setting
             val autoUpdateIntervals = listOf(

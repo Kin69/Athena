@@ -44,7 +44,9 @@ class TunnelManager(
     private val ruleHandler: RuleHandler,
     private val dnsServerV4: String = "9.9.9.9",
     // IPv6 that reaches the tun is filtered and forwarded like IPv4, or refused
-    private val forwardIpv6: Boolean = false
+    private val forwardIpv6: Boolean = false,
+    // The TLS server name checks, see setServerNames
+    private var serverNames: Int = 0
 ) {
 
     private var contextPtr: Long = 0
@@ -82,6 +84,7 @@ class TunnelManager(
             // Set DNS servers in native code
             jni_set_dns_servers(contextPtr, dnsServerV4)
             jni_set_ipv6(contextPtr, forwardIpv6)
+            jni_set_server_names(contextPtr, serverNames)
         }
         return contextPtr != 0L
     }
@@ -226,6 +229,34 @@ class TunnelManager(
             } catch (e: Exception) {
                 Logger.error("Error in setNetworkDns: ${e.message}", e)
             }
+        }
+    }
+
+    /**
+     * The TLS server name checks of the engine, [SERVER_NAME_CHECK] and the other bits, 0 = none. New connections
+     * follow it at once. Any thread.
+     */
+    fun setServerNames(mode: Int) {
+        synchronized(lock) {
+            try {
+                serverNames = mode
+                if (isReleased || contextPtr == 0L) return
+                Logger.debug { "[Engine] Server name checks: mode $mode" }
+                jni_set_server_names(contextPtr, mode)
+            } catch (e: UnsatisfiedLinkError) {
+                Logger.error("Native library unavailable for setServerNames: ${e.message}")
+            }
+        }
+    }
+
+    // Called by the native engine on the tunnel thread: true when the TLS server name of a connection of uid to
+    // destination is blocked. An error lets it through, the connection itself was allowed.
+    private fun onServerName(name: String, uid: Int, destination: ByteArray, destinationPort: Int, sourcePort: Int): Boolean {
+        return try {
+            ruleHandler.isServerNameBlocked(name, uid, destination, destinationPort, sourcePort)
+        } catch (e: Exception) {
+            Logger.error("Error checking the server name $name: ${e.message}", e)
+            false
         }
     }
 
@@ -459,6 +490,7 @@ class TunnelManager(
     private external fun jni_set_network_dns(context: Long, dnsV4: Int, networkHandle: Long, captive: Boolean)
     private external fun jni_set_network_dns6(context: Long, dnsV6: ByteArray?, scopeId: Int, networkHandle: Long, captive: Boolean)
     private external fun jni_send_complete_packet(context: Long, packetData: ByteArray)
+    private external fun jni_set_server_names(context: Long, mode: Int)
 
     companion object {
         // Return values of onTcpPacketReceived, TCP_FILTER_DROP in athena.h
@@ -472,6 +504,14 @@ class TunnelManager(
         // Remembered DNS queries, see rememberQuery
         private const val QUERY_SLOT_BITS = 9
         private const val QUERY_SLOTS = 1 shl QUERY_SLOT_BITS
+
+        // setServerNames bits, SNI_CHECK and the others in athena.h. The TLS server name of an app's TCP connection is
+        // checked against the DNS rules before its data goes upstream:
+        const val SERVER_NAME_CHECK = 1
+        // and a connection to port 443 that no DNS answer explains connects upstream only once it is checked
+        const val SERVER_NAME_EARLY = 2
+        // and a QUIC Initial to such an address is refused, so the app uses TCP
+        const val SERVER_NAME_QUIC = 4
 
         init {
             System.loadLibrary("athena")
