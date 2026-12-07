@@ -29,8 +29,9 @@
 // - a blocked new flow gets ICMP administratively prohibited (RFC 5508 REQ-8), DNS queries keep the blocked answer;
 // - a DNS answer whose CNAME, DNAME or HTTPS/SVCB target is blocked gets the blocked answer too, and ECH keys are taken
 //   out of HTTPS/SVCB records, so the TLS SNI shows the real name (dns.c);
-// - with SNI_QUIC, so does a QUIC Initial to port 443 of an address no recent DNS answer explains: the app falls back to
-//   TCP, whose TLS server name is checked (sni.c);
+// - with SNI_QUIC, so does a QUIC Initial to port 443 whose server name is blocked (quic.c), and one without a name to
+//   be had to an address no recent DNS answer explains: the app falls back to TCP, whose TLS server name is checked
+//   (sni.c);
 // - the mapping lives UNAT_TIMEOUT seconds without traffic (RFC 4787 REQ-5, REQ-11), less as the sessions fill up;
 // - the UDP length and a nonzero checksum are verified before anything is used (RFC 768, RFC 1122 4.1.3.4), and IPv6
 //   has no zero checksum (RFC 8200 8.1).
@@ -696,23 +697,41 @@ static void unat_forward(const struct arguments *args, const uint8_t *pkt, size_
     }
 }
 
-// A QUIC Initial to port 443 of an address that no recent DNS answer explains, with SNI_QUIC: its server name is
-// encrypted, so the app is sent to TCP. Returns 1 if it is refused; *icmp says whether it gets an ICMP error, at most
-// SNI_QUIC_ICMP a second.
-static int unat_quic_refused(const struct arguments *args, int version, const void *daddr, __be16 dest, const uint8_t *data, size_t datalen, int *icmp) {
+// A QUIC Initial to port 443, with SNI_QUIC: refused when the server name of its ClientHello is blocked, checked like a
+// TLS one over TCP, whatever address the app got from where (a server's address serves many names). Without a name to
+// be had (another QUIC version, a ClientHello too large) it is refused when no recent DNS answer explains the address,
+// so the app is sent to TCP. The parts of a ClientHello before its last one go through: the server cannot answer them.
+// Returns 1 if it is refused; *icmp says whether it gets an ICMP error, at most SNI_QUIC_ICMP a second.
+static int unat_quic_refused(const struct arguments *args, int version, const void *daddr, __be16 source, __be16 dest, const uint8_t *data, size_t datalen, int *icmp) {
     if (ntohs(dest) != 443 || !(__atomic_load_n(&args->ctx->server_names, __ATOMIC_ACQUIRE) & SNI_QUIC) ||
-        !quic_initial(data, datalen) || sni_explained(args->ctx, version, daddr) != NULL)
+        !quic_initial(data, datalen))
         return 0;
     struct nat_table *t = args->ctx->nat;
+    char d[INET6_ADDRSTRLEN];
+    char name[256];
+    int r = quic_server_name(t, version, daddr, source, data, datalen, name, sizeof(name));
+    if (r == SNI_NAME) {
+        // The uid of a UDP flow is not known here; TunnelManager needs it only to let Athena's own traffic through
+        jboolean blocked = check_host_name(args, 0, name, -1, version, daddr, 443, ntohs(source));
+        quic_decided(t, version, daddr, source, blocked ? QUIC_BLOCKED : QUIC_ALLOWED);
+        inet_ntop(version == 4 ? AF_INET : AF_INET6, daddr, d, sizeof(d));
+        log_android(blocked ? ANDROID_LOG_INFO : ANDROID_LOG_DEBUG, "UDP relay: QUIC server name %s of %s from :%u %s",
+                    name, d, ntohs(source), blocked ? "blocked" : "allowed");
+        r = (blocked ? QUIC_BLOCKED : QUIC_ALLOWED);
+    }
+    if (r == SNI_MORE || r == QUIC_ALLOWED)
+        return 0;
+    if (r != QUIC_BLOCKED && sni_explained(args->ctx, version, daddr) != NULL)
+        return 0;
     time_t now = time(NULL);
     if (t->quic_sec != now) {
         t->quic_sec = now;
         t->quic_icmp = 0;
     }
     *icmp = (t->quic_icmp++ < SNI_QUIC_ICMP);
-    char d[INET6_ADDRSTRLEN];
     inet_ntop(version == 4 ? AF_INET : AF_INET6, daddr, d, sizeof(d));
-    log_android(ANDROID_LOG_DEBUG, "UDP relay: QUIC Initial to %s not explained by DNS, refused", d);
+    log_android(ANDROID_LOG_DEBUG, "UDP relay: QUIC Initial to %s %s, refused", d,
+                r == QUIC_BLOCKED ? "with a blocked server name" : "without a server name, not explained by DNS");
     return 1;
 }
 
@@ -746,7 +765,7 @@ void unat_handle_udp(const struct arguments *args, uint8_t *pkt, size_t length, 
     uint8_t dns = (ip->daddr == htonl(VPN_DNS4) && ntohs(udp->dest) == 53);
 
     int icmp = 0;
-    if (unat_quic_refused(args, 4, &ip->daddr, udp->dest, data, datalen, &icmp)) {
+    if (unat_quic_refused(args, 4, &ip->daddr, udp->source, udp->dest, data, datalen, &icmp)) {
         if (icmp)
             write_icmp4_error(args, ip->daddr, ip->saddr, ICMP_UNREACH, ICMP_UNREACH_FILTER_PROHIB, 0,
                               ip->saddr, udp->source, ip->daddr, udp->dest, ulen);
@@ -800,7 +819,7 @@ void unat_handle_udp6(const struct arguments *args, uint8_t *pkt, size_t length,
     }
 
     int icmp = 0;
-    if (unat_quic_refused(args, 6, &ip->ip6_dst, udp->dest, l4 + sizeof(struct udphdr), ulen - sizeof(struct udphdr), &icmp)) {
+    if (unat_quic_refused(args, 6, &ip->ip6_dst, udp->source, udp->dest, l4 + sizeof(struct udphdr), ulen - sizeof(struct udphdr), &icmp)) {
         if (icmp)
             icmp6_error(args, pkt, length, ICMP6_DST_UNREACH, ICMP6_DST_UNREACH_ADMIN, 0);
         return;

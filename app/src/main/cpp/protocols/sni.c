@@ -29,8 +29,9 @@ static size_t be16(const uint8_t *p) {
     return ((size_t) p[0] << 8) | p[1];
 }
 
-// The host name of a ClientHello body (from legacy_version on, len bytes), SNI_NONE without a valid one
-static int hello_server_name(const uint8_t *b, size_t len, char *name, size_t size) {
+// The host name of a ClientHello body (from legacy_version on, len bytes), SNI_NONE without a valid one. Also of
+// the ClientHello of a QUIC client (quic.c).
+int tls_hello_server_name(const uint8_t *b, size_t len, char *name, size_t size) {
     size_t p = 2 + 32; // legacy_version, random
     if (p + 1 > len || b[p] > 32)
         return SNI_NONE;
@@ -125,7 +126,7 @@ int tls_server_name(const uint8_t *data, size_t len, char *name, size_t size) {
                 return SNI_NONE;
         }
         if (need > 0 && have >= need)
-            return hello_server_name(hs + 4, need - 4, name, size);
+            return tls_hello_server_name(hs + 4, need - 4, name, size);
         if (avail < rlen)
             return SNI_MORE;
         off += rlen;
