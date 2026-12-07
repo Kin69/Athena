@@ -545,6 +545,9 @@ void unat_dns_reroute(const struct arguments *args);
 // app's, -1 = TunnelManager finds it by sport and the DNS id. server: the address the app sent the query to (family).
 size_t dns_check_answer(const struct arguments *args, uint8_t *msg, size_t len, size_t cap,
                         jint uid, int protocol, int family, const void *server, uint16_t sport);
+// protocols/dns.c: takes the ECH keys out of the HTTPS and SVCB records of a DNS answer (msg, without the TCP length),
+// in place. Returns its new length, at most len; len if nothing changed. Any thread, keeps no state.
+size_t dns_strip_ech(uint8_t *msg, size_t len);
 uint8_t *nat_reassemble(const struct arguments *args, const uint8_t *pkt, size_t length, size_t *outlen);
 void nat_reasm_free(struct nat_table *t);
 int nat_sniff_check(const struct arguments *args, int epoll_fd);

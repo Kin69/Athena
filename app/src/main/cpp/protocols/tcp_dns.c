@@ -113,11 +113,12 @@ static int dns_whole(const struct nat_dns_buf *b) {
 }
 
 // Every answer of the DNS server passes here before it is queued for the app, the place for checks of answers, as for
-// UDP (udp_nat.c): an answer that points at a blocked name gets the blocked answer (CNAME uncloaking, dns.c), an answer
-// of a captive network's DNS server must not outlive the sign-in, a negative one must not hide a name on the next
-// network, and the addresses of the answer the app gets explain its connections to them (sni.c). The answer is copied
-// to the relay buffer t->buf first, as the blocked answer can be longer than the server's. Returns the length of the
-// answer in t->buf to pass on (dns_queue writes its 2-byte length), 0 to drop it.
+// UDP (udp_nat.c): an answer that points at a blocked name gets the blocked answer (CNAME uncloaking, dns.c), others
+// lose the ECH keys of their HTTPS/SVCB records, which makes them shorter (dns_strip_ech), an answer of a captive
+// network's DNS server must not outlive the sign-in, a negative one must not hide a name on the next network, and the
+// addresses of the final answer the app gets explain its connections to them (sni.c). The answer is copied to the relay
+// buffer t->buf first, as the blocked answer can be longer than the server's. Returns the length of the answer in
+// t->buf to pass on (dns_queue writes its 2-byte length from it), 0 to drop it.
 static size_t nat_dns_answer(const struct arguments *args, struct nat_table *t, struct nat_entry *e, const uint8_t *msg, size_t len) {
     uint8_t *buf = t->buf;
     memcpy(buf, msg, len);
@@ -125,6 +126,7 @@ static size_t nat_dns_answer(const struct arguments *args, struct nat_table *t, 
         len = dns_check_answer(args, buf, len, 65535, e->uid, IPPROTO_TCP, AF_INET, &e->daddr.ip4, ntohs(e->source));
         if (len == 0)
             return 0;
+        len = dns_strip_ech(buf, len);
     }
     if (e->dns->clamp) {
         int clamped = dns_clamp_ttl(buf, len, CAPTIVE_DNS_TTL);
