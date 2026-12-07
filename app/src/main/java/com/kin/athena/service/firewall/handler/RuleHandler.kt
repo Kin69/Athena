@@ -197,9 +197,11 @@ class RuleHandler @Inject constructor(
             }
         }
 
-        // A custom allowlist entry overrides the DNS blocklists, as it overrides the custom blocklist
-        val allowlisted = dnsModel != null && customDomainRule?.isAllowlisted(dnsModel.domainName) == true
-        val signIn = captiveSignIn
+        // A custom allowlist entry overrides the DNS blocklists, as it overrides the custom blocklist. Not Firefox's
+        // canary, which the DNS rule always blocks, also while signing in to a captive portal.
+        val canary = dnsModel != null && DNSRule.isFirefoxCanary(dnsModel.domainName)
+        val allowlisted = !canary && dnsModel != null && customDomainRule?.isAllowlisted(dnsModel.domainName) == true
+        val signIn = captiveSignIn && !canary
         var result = FirewallResult.ACCEPT
         var decidedBy: FirewallRule? = null
         packet.apply {
