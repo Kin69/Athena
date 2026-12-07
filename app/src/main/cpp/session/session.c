@@ -285,6 +285,18 @@ void *handle_events(void *a) {
             }
         }
 
+        // ClientHellos that are late (nat_sniff_check), in ms
+        if (args->ctx->nat != NULL && args->ctx->nat->sniff_due > 0) {
+            if (pthread_mutex_lock(&args->ctx->lock)) {
+                log_android(ANDROID_LOG_ERROR, "Failed to lock mutex for the TLS server name timers");
+            } else {
+                int sniff_ms = nat_sniff_check(args, epoll_fd);
+                pthread_mutex_unlock(&args->ctx->lock);
+                if (sniff_ms >= 0 && sniff_ms < wait_ms)
+                    wait_ms = sniff_ms;
+            }
+        }
+
         struct epoll_event ev[EPOLL_EVENTS];
         int ready = epoll_wait(epoll_fd, ev, EPOLL_EVENTS, wait_ms);
 

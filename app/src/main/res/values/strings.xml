@@ -62,6 +62,8 @@
     <string name="dns_automatic_desc">Use the DNS servers of the Wi-Fi or mobile network you are on</string>
     <string name="dns_captive_portal">Use network DNS on captive portals</string>
     <string name="dns_captive_portal_desc">Use the Wi-Fi\'s own DNS until you sign in to the network (hotels, airports), so the sign-in page can load.</string>
+    <string name="dns_server_names">Block by server name</string>
+    <string name="dns_server_names_desc">Also block listed domains when an app skips Athena\'s DNS, by the server name it sends when it opens a secure connection.</string>
     <string name="dns_set_custom">Set your own DNS server</string>
     <string name="dns_invalid">Invalid DNS</string>
     <string name="dns_rebind_protection">DNS rebinding protection</string>

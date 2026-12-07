@@ -151,6 +151,10 @@ class RootFirewall(
         Logger.debug { "[Root] updateCaptivePortalDns: root mode leaves DNS to the network" }
     }
 
+    override fun updateServerNames() {
+        Logger.debug { "[Root] updateServerNames: root mode does not see the connections' data" }
+    }
+
     override fun setDnsBlocking(enabled: Boolean) = ruleHandler.setDnsBlocking(enabled)
 
     override fun isDnsBlockingEnabled(): Boolean = ruleHandler.isDnsBlockingEnabled()

@@ -112,6 +112,12 @@
 #define CAPTIVE_DNS_TTL 10 // seconds, the longest TTL of an answer from a captive network's DNS server, so its answers do not outlive the sign-in
 #define NEGATIVE_DNS_TTL 30 // seconds, the longest TTL of a negative DNS answer (NXDOMAIN, no records), which stays cached across network changes
 
+// TLS server names (protocols/sni.c): jni_set_server_names' bits
+#define SNI_CHECK 1 // the TLS server name of an app's TCP connection is checked before its first bytes go upstream
+#define SNI_HELLO_MAX 16384 // bytes of a ClientHello handshake message, a larger one is let through unchecked
+#define SNI_PEEK_MAX (SNI_HELLO_MAX + 1024) // bytes of the app's first data read for it, its record headers included
+#define SNI_WAIT_MS 3000 // ms, a ClientHello begun but not complete by then is let through unchecked
+
 struct context {
     pthread_mutex_t lock;
     int pipefds[2];
@@ -135,6 +141,7 @@ struct context {
     int network_dns_gen; // atomic: bumped by every change of network_dns, the event thread then moves the DNS flows (unat_dns_reroute)
     int network_dns_clamp; // atomic: 1 = the network is a captive portal, the TTLs of its answers are lowered to CAPTIVE_DNS_TTL
     struct nat_table *nat; // event thread only: the kernel TCP NAT and UDP relay of the running loop, NULL = not set up
+    int server_names; // atomic: SNI_CHECK, 0 = no TLS server name checks
     struct ng_session *ng_session;    char dns_server_v4[INET_ADDRSTRLEN];
 };
 
@@ -250,6 +257,10 @@ struct nat_entry {
     struct nat_pend pend[2]; // read from the other side, still to send to fd[i]
     struct nat_handle h[2];
     uint64_t bytes[2]; // relayed to fd[i]
+    uint8_t sniff; // the app's first bytes are not relayed until their TLS server name is checked (SNI_CHECK)
+    uint8_t sniff_data; // some of them came, a ClientHello not complete yet
+    uint8_t sniff_final; // the app half-closed or failed: what came is all there is
+    long long sniff_until; // get_ms() when the sniff gives up, 0 = none
 };
 
 union unat_addr {
@@ -364,6 +375,7 @@ struct nat_table {
     struct nat_reasm reasm[NAT_REASM_MAX];
     struct nat_reasm6 reasm6[NAT_REASM_MAX];
     const uint8_t *fragmented6; // the last packet of nat_reassemble6: the app's kernel fragmented it, upstream may too
+    int sniff_due; // entries with a sniff_until
 };
 
 // IPv6
@@ -467,5 +479,13 @@ int unat_resend(const struct arguments *args);
 void unat_dns_reroute(const struct arguments *args);
 uint8_t *nat_reassemble(const struct arguments *args, const uint8_t *pkt, size_t length, size_t *outlen);
 void nat_reasm_free(struct nat_table *t);
+int nat_sniff_check(const struct arguments *args, int epoll_fd);
+
+// TLS server names (protocols/sni.c)
+#define SNI_MORE 0 // a ClientHello so far, its rest is still to come
+#define SNI_NONE 1 // not a ClientHello, or one without a host name: nothing to check
+#define SNI_NAME 2 // a ClientHello with this host name
+int tls_server_name(const uint8_t *data, size_t len, char *name, size_t size);
+jboolean check_server_name(const struct arguments *args, const char *name, jint uid, int version, const void *daddr, uint16_t dport, uint16_t sport);
 
 #endif

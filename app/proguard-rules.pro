@@ -10,6 +10,7 @@
     private void onUpstreamDns(boolean, long);
     private void onResetBeforeDone(long, int, long);
     private boolean protectSocket(int);
+    private boolean onServerName(java.lang.String, int, byte[], int, int);
 }
 
 # Gson fills the license response by field name. Retrofit's own rules cover LicenseApi.

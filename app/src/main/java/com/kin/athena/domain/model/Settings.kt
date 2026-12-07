@@ -70,6 +70,8 @@ data class Settings(
     val dnsServer1v6: String = NetworkConstants.DNS_SERVERS[0].ipv6Primary,
     val dnsServer2v6: String = NetworkConstants.DNS_SERVERS[0].ipv6Secondary,
     val useNetworkDnsOnCaptivePortal: Boolean = true,
+    // The DNS rules also check the TLS server name of the apps' connections, for apps that skip the VPN's DNS
+    val serverNameBlocking: Boolean = true,
     val networkSpeedMonitor: Boolean = false,
 
     //Root

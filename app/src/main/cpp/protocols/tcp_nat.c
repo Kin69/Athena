@@ -25,6 +25,8 @@
 // are rewritten back to S:s -> A:a. The engine relays the accepted socket's bytes to an upstream socket that is
 // protected from the VPN. The app's SYN is held until the upstream connect succeeds, so a refused or unreachable
 // server still refuses the app's SYN with an RST. IPv6 works the same way with a listener of its own (nat_init6).
+// With TLS server name checks on (jni_set_server_names, sni.c) the app's first bytes are not relayed until the
+// ClientHello in them is checked; a blocked name gets an RST both ways before anything goes upstream.
 
 #include "ip6.h"
 
@@ -314,6 +316,21 @@ static void nat_unhash(struct nat_table *t, struct nat_entry *e) {
     e->hashed = 0;
 }
 
+// The time (get_ms) the entry's sniff gives up, 0 = none
+static void nat_sniff_until(struct nat_table *t, struct nat_entry *e, long long at) {
+    if (e->sniff_until == 0 && at > 0)
+        t->sniff_due++;
+    else if (e->sniff_until > 0 && at == 0)
+        t->sniff_due--;
+    e->sniff_until = at;
+}
+
+// The app's bytes are relayed from now on
+static void nat_sniff_end(struct nat_table *t, struct nat_entry *e) {
+    e->sniff = 0;
+    nat_sniff_until(t, e, 0);
+}
+
 static void nat_close_fd(struct nat_entry *e, int i, int abort, int epoll_fd) {
     if (e->fd[i] < 0)
         return;
@@ -331,6 +348,7 @@ static void nat_close_fd(struct nat_entry *e, int i, int abort, int epoll_fd) {
 }
 
 static void nat_free(struct nat_table *t, struct nat_entry *e, int epoll_fd) {
+    nat_sniff_end(t, e);
     nat_close_fd(e, NAT_APP, 1, epoll_fd);
     nat_close_fd(e, NAT_UP, 1, epoll_fd);
     if (e->state != NAT_CLOSED)
@@ -360,6 +378,7 @@ static void nat_finish(struct nat_table *t, struct nat_entry *e, int abort, int 
     log_android(ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d %s: %s in %s after %lld ms, to app %llu B, to server %llu B",
                 e->port, e->uid, abort ? "reset" : "closed", why, nat_state_name(e->state), get_ms() - e->created,
                 (unsigned long long) e->bytes[NAT_APP], (unsigned long long) e->bytes[NAT_UP]);
+    nat_sniff_end(t, e);
     nat_close_fd(e, NAT_APP, abort, epoll_fd);
     nat_close_fd(e, NAT_UP, abort, epoll_fd);
     for (int i = 0; i < 2; i++)
@@ -798,6 +817,40 @@ static void nat_connected(const struct arguments *args, struct nat_table *t, str
     e->time = time(NULL);
 }
 
+// Peeks at the app's first bytes, which stay in its socket, and checks the server name of the ClientHello in them:
+// SNI_MORE while it is not complete, SNI_NAME when the name is blocked, SNI_NONE when they can be relayed (allowed, no
+// TLS, no name, too large, or incomplete when no more can come), -1 when the app's socket failed
+static int nat_sniff(const struct arguments *args, struct nat_table *t, struct nat_entry *e) {
+    ssize_t r = recv(e->fd[NAT_APP], t->buf, SNI_PEEK_MAX, MSG_PEEK | MSG_DONTWAIT);
+    if (r < 0) {
+        if (errno != EAGAIN && errno != EINTR)
+            return -1;
+        return e->sniff_final ? SNI_NONE : SNI_MORE;
+    }
+    if (r == 0)
+        return SNI_NONE;
+    char name[256];
+    int res = tls_server_name(t->buf, (size_t) r, name, sizeof(name));
+    if (res == SNI_MORE) {
+        if (e->sniff_final || r >= SNI_PEEK_MAX)
+            return SNI_NONE;
+        // A ClientHello in several segments: the kernel has the rest soon, or never
+        if (!e->sniff_data) {
+            e->sniff_data = 1;
+            nat_sniff_until(t, e, get_ms() + SNI_WAIT_MS);
+        }
+        return SNI_MORE;
+    }
+    if (res != SNI_NAME)
+        return SNI_NONE;
+    jboolean blocked = check_server_name(args, name, e->uid, e->version, &e->daddr, ntohs(e->dest), ntohs(e->source));
+    char d[INET6_ADDRSTRLEN];
+    log_android(blocked ? ANDROID_LOG_INFO : ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d: TLS server name %s of %s:%u %s after %lld ms",
+                e->port, e->uid, name, nat_addr(e->version, &e->daddr, d), ntohs(e->dest), blocked ? "blocked" : "allowed",
+                get_ms() - e->created);
+    return blocked ? SNI_NAME : SNI_NONE;
+}
+
 // Moves bytes both ways, without blocking. Data that a socket does not take is kept and its source not read until
 // it is written: the kernel's socket buffers carry the back-pressure to both TCP peers.
 static void nat_pump(const struct arguments *args, struct nat_table *t, struct nat_entry *e, int epoll_fd) {
@@ -806,6 +859,18 @@ static void nat_pump(const struct arguments *args, struct nat_table *t, struct n
     for (int src = 0; src < 2 && !abort; src++) {
         int dst = 1 - src;
         struct nat_pend *p = &e->pend[dst];
+        // The app's bytes wait for their server name check; the server's are relayed meanwhile, it may speak first
+        if (src == NAT_APP && e->sniff) {
+            int v = nat_sniff(args, t, e);
+            if (v == SNI_NAME || v < 0) {
+                abort = 1;
+                why = (v < 0 ? "app reset" : "server name blocked");
+                break;
+            }
+            if (v == SNI_MORE)
+                continue;
+            nat_sniff_end(t, e);
+        }
         for (int n = 0; n < NAT_PUMP_MAX; n++) {
             if (p->end > p->start) {
                 ssize_t w = send(e->fd[dst], p->data + p->start, p->end - p->start, MSG_NOSIGNAL);
@@ -877,6 +942,9 @@ static void nat_pump(const struct arguments *args, struct nat_table *t, struct n
             events |= EPOLLIN;
         if (e->pend[i].end > e->pend[i].start)
             events |= EPOLLOUT;
+        // Peeked bytes stay readable: only new ones wake the sniff (edge-triggered), and a half-close ends it
+        if (i == NAT_APP && e->sniff && (events & EPOLLIN))
+            events |= EPOLLET | EPOLLRDHUP;
         if (nat_set_events(t, e, i, events, epoll_fd)) {
             nat_finish(t, e, 1, epoll_fd, "epoll");
             return;
@@ -916,6 +984,8 @@ static void nat_accept(const struct arguments *args, struct nat_table *t, int ve
         e->fd[NAT_APP] = fd;
         e->state = NAT_RELAY;
         e->time = time(NULL);
+        // DNS over TCP has its own path
+        e->sniff = ((__atomic_load_n(&args->ctx->server_names, __ATOMIC_ACQUIRE) & SNI_CHECK) && ntohs(e->dest) != 53);
         nat_pump(args, t, e, epoll_fd);
     }
 }
@@ -948,6 +1018,9 @@ void nat_event(const struct arguments *args, const struct epoll_event *ev, int e
     if (e->state != NAT_RELAY)
         return;
 
+    // The app half-closed or failed during the sniff: no more of a ClientHello comes
+    if (e->sniff && i == NAT_APP && (ev->events & (EPOLLRDHUP | EPOLLHUP | EPOLLERR)))
+        e->sniff_final = 1;
     if ((ev->events & (EPOLLERR | EPOLLHUP)) && !(e->events[i] & EPOLLIN)) {
         int serr = 0;
         socklen_t optlen = sizeof(serr);
@@ -1005,6 +1078,33 @@ int nat_check(const struct arguments *args, int epoll_fd) {
         e = n;
     }
     return next;
+}
+
+// Event thread only, under ctx->lock, while sniff_due: ClientHellos that did not complete in SNI_WAIT_MS are relayed
+// unchecked. Returns the ms until the next of them, -1 = none.
+int nat_sniff_check(const struct arguments *args, int epoll_fd) {
+    struct nat_table *t = args->ctx->nat;
+    if (t == NULL || t->sniff_due == 0)
+        return -1;
+    long long now = get_ms();
+    long long next = -1;
+    struct nat_entry *e = t->all;
+    while (e != NULL) {
+        struct nat_entry *n = e->next;
+        if (e->sniff_until > 0 && e->sniff_until <= now) {
+            nat_sniff_until(t, e, 0);
+            if (e->state == NAT_RELAY && e->sniff) {
+                log_android(ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d: ClientHello incomplete after %d ms, relayed unchecked", e->port, e->uid, SNI_WAIT_MS);
+                nat_sniff_end(t, e);
+                nat_pump(args, t, e, epoll_fd);
+            }
+        }
+        e = n;
+    }
+    for (e = t->all; e != NULL; e = e->next)
+        if (e->sniff_until > 0 && (next < 0 || e->sniff_until - now < next))
+            next = (e->sniff_until > now ? e->sniff_until - now : 0);
+    return (int) next;
 }
 
 // Event thread only, under ctx->lock: resets the NAT'ed connections of uids (count > 0), or those created before
