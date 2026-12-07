@@ -120,7 +120,7 @@
 // TLS server names (protocols/sni.c): jni_set_server_names' bits
 #define SNI_CHECK 1 // the TLS server name of an app's TCP connection is checked before its first bytes go upstream
 #define SNI_EARLY 2 // a connection to port 443 that no DNS answer explains is accepted and checked before upstream connects
-#define SNI_QUIC 4 // a QUIC Initial to UDP 443 that no DNS answer explains is refused, the app falls back to TCP
+#define SNI_QUIC 4 // the server name of a QUIC Initial to UDP 443 is checked (quic.c); without one, an Initial to an address no DNS answer explains is refused, the app falls back to TCP
 #define SNI_HELLO_MAX 16384 // bytes of a ClientHello handshake message, a larger one is let through unchecked
 #define SNI_PEEK_MAX (SNI_HELLO_MAX + 1024) // bytes of the app's first data read for it, its record headers included
 #define SNI_WAIT_MS 3000 // ms, a ClientHello begun but not complete by then is let through unchecked
@@ -133,6 +133,12 @@
 #define SNI_TTL_MIN 600 // seconds an address of a DNS answer explains connections at least: apps keep answers longer than their TTL
 #define SNI_TTL_MAX 86400 // seconds at most
 #define SNI_QUIC_ICMP 20 // ICMP errors for refused QUIC Initials per second at most
+#define QUIC_V1 0x00000001 // RFC 9000
+#define QUIC_V2 0x6b3343cf // RFC 9369
+#define QUIC_FLOWS 16 // QUIC flows whose ClientHello is put together or whose verdict is kept, the oldest one makes room
+#define QUIC_FLOW_TIMEOUT 30 // seconds a QUIC flow's ClientHello or verdict is kept without Initials: a handshake takes a few
+#define QUIC_HELLO_MAX 8192 // bytes of a QUIC ClientHello, a larger one gives no name
+#define QUIC_PLAIN_MAX 2048 // bytes of an Initial's payload decrypted, its frames after that are not read
 
 struct context {
     pthread_mutex_t lock;
@@ -373,6 +379,19 @@ struct nat_reasm6 {
     size_t total; // payload length, known from the last fragment, 0 = not yet
 };
 
+// The ClientHello of a QUIC flow, from the CRYPTO frames of its Initials, and the verdict on its name (quic.c)
+struct quic_hello {
+    uint8_t version; // 4 or 6, 0 = free slot
+    uint8_t daddr[16]; // the server's address, network notation
+    __be16 sport; // the app's port
+    time_t time; // of the last Initial
+    uint32_t qversion; // QUIC version of the Initial keys
+    uint8_t dcid[20]; // the Destination Connection ID they come from
+    uint8_t dlen;
+    uint8_t verdict; // 0 = none yet, QUIC_ALLOWED, QUIC_BLOCKED, QUIC_UNREADABLE
+    uint8_t *buf; // ng_malloc: QUIC_HELLO_MAX bytes of the ClientHello, then a bit per byte received, NULL = none
+};
+
 struct nat_table {
     int epoll_fd; // of the loop that runs the NAT
     int listen_fd;
@@ -416,6 +435,7 @@ struct nat_table {
     int probe[2]; // protected UDP sockets of IPv4 and IPv6, whose connect() looks up the upstream route, -1 = none yet
     time_t quic_sec; // second and number of the ICMP errors for refused QUIC Initials
     int quic_icmp;
+    struct quic_hello quic[QUIC_FLOWS]; // the ClientHellos of new QUIC flows (quic.c)
 };
 
 // Addresses of recent DNS answers (sni.c)
@@ -554,7 +574,17 @@ int nat_sniff_check(const struct arguments *args, int epoll_fd);
 #define SNI_NONE 1 // not a ClientHello, or one without a host name: nothing to check
 #define SNI_NAME 2 // a ClientHello with this host name
 int tls_server_name(const uint8_t *data, size_t len, char *name, size_t size);
+int tls_hello_server_name(const uint8_t *b, size_t len, char *name, size_t size);
 int quic_initial(const uint8_t *data, size_t len);
+
+// QUIC server names (protocols/quic.c)
+#define QUIC_ALLOWED 3 // the flow's server name was checked, allowed
+#define QUIC_BLOCKED 4 // ... blocked
+#define QUIC_UNREADABLE 5 // the flow's ClientHello has no name or is too large: as without a name
+int quic_server_name(struct nat_table *t, int version, const void *daddr, __be16 sport, const uint8_t *data, size_t len,
+                     char *name, size_t size);
+void quic_decided(struct nat_table *t, int version, const void *daddr, __be16 sport, int verdict);
+void quic_free(struct nat_table *t);
 void sni_dns_answer(struct context *ctx, const uint8_t *msg, size_t len);
 const char *sni_explained(struct context *ctx, int version, const void *addr);
 void sni_names_free(struct context *ctx);
