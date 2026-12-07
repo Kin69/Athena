@@ -97,6 +97,7 @@ fun CustomBlocklistManagementScreen(
     val predefinedLists = setOf(
         *AppConstants.DnsBlockLists.MALWARE_PROTECTION.toTypedArray(),
         *AppConstants.DnsBlockLists.AD_PROTECTION.toTypedArray(),
+        *AppConstants.DnsBlockLists.ADS_EXTREME.toTypedArray(),
         *AppConstants.DnsBlockLists.PRIVACY_PROTECTION.toTypedArray(),
         *AppConstants.DnsBlockLists.SOCIAL_PROTECTION.toTypedArray(),
         *AppConstants.DnsBlockLists.ADULT_PROTECTION.toTypedArray(),

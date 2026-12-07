@@ -105,6 +105,11 @@ class ConnectionStateManager @Inject constructor(
     var nat64Prefix: IpPrefix? = null
         private set
 
+    // The host name of Android's Private DNS server in strict mode, lowercase, else null. Read on the tunnel thread.
+    @Volatile
+    var privateDnsServerName: String? = null
+        private set
+
     private var underlyingNetwork: Network? = null
     // The VPN was told underlyingNetwork. Until the first callback event it is told null (follow the default).
     private var underlyingDeclared = false
@@ -560,6 +565,7 @@ class ConnectionStateManager @Inject constructor(
     // Network thread only
     private fun onLinkChanged() {
         nat64Prefix = underlyingNetwork?.let { networkManager.getNat64Prefix(it) }
+        privateDnsServerName = underlyingNetwork?.let { networkManager.getPrivateDnsServerName(it) }
         if (listener != null) observer?.onUnderlyingLinkChanged()
     }
 
@@ -794,6 +800,16 @@ class NetworkManager @Inject constructor(
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         return try {
             connectivityManager?.getLinkProperties(network)?.nat64Prefix
+        } catch (e: RuntimeException) {
+            null
+        }
+    }
+
+    /** The host name of the Private DNS server [network] uses in strict mode, lowercase. Null in the other modes. */
+    fun getPrivateDnsServerName(network: Network): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
+        return try {
+            connectivityManager?.getLinkProperties(network)?.privateDnsServerName?.lowercase()?.trimEnd('.')
         } catch (e: RuntimeException) {
             null
         }

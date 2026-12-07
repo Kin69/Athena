@@ -274,7 +274,7 @@
     <string name="dns_ads_extreme">Ads Extreme</string>
     <string name="dns_ads_extreme_desc">Additional aggressive ad blocking</string>
     <string name="dns_block_trackers">Block Trackers</string>
-    <string name="dns_block_trackers_desc">Block tracking domains</string>
+    <string name="dns_block_trackers_desc">Block tracking domains and apps\' own encrypted DNS</string>
     <string name="dns_social_media_desc">Block social media sites</string>
     <string name="dns_block_adult">Block adult content</string>
     <string name="dns_block_gambling">Block gambling sites</string>
