@@ -15,32 +15,43 @@
     along with Athena.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// DNS over TCP to the VPN's DNS address, 198.18.0.1:53 (RFC 1035 4.2.2, RFC 7766): the kernel TCP relay of tcp_nat.c,
+// DNS over TCP to port 53 of any address, IPv4 and IPv6 (RFC 1035 4.2.2, RFC 7766): the kernel TCP relay of tcp_nat.c,
 // but by message. Each query of the app (a 2-byte length, then the message) is decided by TunnelManager.onTcpDnsQuery
 // with the rules of a query over UDP: it goes to the DNS server, gets the blocked answer from the filter, or is dropped.
-// Each answer of the server goes through nat_dns_answer. Only whole messages are queued for a socket, so an answer of
-// the filter never lands inside one of the server; answers may come in any order (RFC 7766 6.2.1.1). A connection
-// carries any number of queries, also pipelined; DNS_TCP_HIGH bytes at most wait for a socket, then the sources are not
-// read and the kernel's socket buffers hold the rest back, as in nat_pump.
+// A query to the VPN's DNS address, 198.18.0.1, goes to Athena's DNS server (nat_open_upstream), any other to the server
+// the app asked, as over UDP. Each answer of the server goes through nat_dns_answer. Only whole messages are queued for a
+// socket, so an answer of the filter never lands inside one of the server; answers may come in any order (RFC 7766
+// 6.2.1.1). A connection carries any number of queries, also pipelined; DNS_TCP_HIGH bytes at most wait for a socket,
+// then the sources are not read and the kernel's socket buffers hold the rest back, as in nat_pump.
+// Port 53 of another server can carry another protocol (a tunnel past a captive network's firewall). Such a connection
+// is relayed byte for byte, as before it was checked here, once its first bytes are not a DNS query (dns_probe): the
+// server speaks first, or the app's first message has no DNS header.
 
 #include "../athena.h"
 
-#define DNS_TCP_HDR 40 // bytes, the IPv4 and TCP header in front of a query for onTcpDnsQuery
+#define DNS_TCP_HDR 60 // bytes at most, the IPv4 (20) or IPv6 (40) and TCP header in front of a query for onTcpDnsQuery
+#define DNS_TCP_PROBE 14 // bytes, the length and the DNS header of the app's first message, enough for dns_probe
+#define VPN_DNS4 0xC6120001 // 198.18.0.1, host notation
 #define DNS_TCP_PUMP_MAX 4 // reads per direction and wake-up, NAT_PUMP_MAX of tcp_nat.c
 
 #define NAT_APP 0 // the sides of a nat_entry, as in tcp_nat.c
 #define NAT_UP 1
 
-// A connection to the VPN's DNS address gets the DNS relay: 1 = it has it now, 0 = not such a connection, -1 = no memory
-// (it must not be relayed unchecked)
+// A connection to port 53 gets the DNS relay: 1 = it has it now, 0 = not such a connection, -1 = no memory (it must not
+// be relayed unchecked)
 int nat_dns_start(const struct arguments *args, struct nat_entry *e) {
-    if (e->version != 4 || e->daddr.ip4 != htonl(0xC6120001) || ntohs(e->dest) != 53)
+    if (ntohs(e->dest) != 53)
         return 0;
     if (e->dns == NULL) {
         e->dns = ng_calloc(1, sizeof(struct nat_dns), "dns tcp");
         if (e->dns == NULL)
             return -1;
-        e->dns->clamp = (uint8_t) __atomic_load_n(&args->ctx->network_dns_clamp, __ATOMIC_ACQUIRE);
+        e->dns->vpn = (e->version == 4 && e->daddr.ip4 == htonl(VPN_DNS4));
+        // Only the VPN's DNS address carries nothing but DNS. The captive clamp is for the network's own DNS server, which
+        // it goes to while the network is captive, as for UDP.
+        e->dns->sure = e->dns->vpn;
+        if (e->dns->vpn)
+            e->dns->clamp = (uint8_t) __atomic_load_n(&args->ctx->network_dns_clamp, __ATOMIC_ACQUIRE);
     }
     return 1;
 }
@@ -114,15 +125,17 @@ static int dns_whole(const struct nat_dns_buf *b) {
 
 // Every answer of the DNS server passes here before it is queued for the app, the place for checks of answers, as for
 // UDP (udp_nat.c): an answer that points at a blocked name gets the blocked answer (CNAME uncloaking, dns.c), an answer
-// of a captive network's DNS server must not outlive the sign-in, a negative one must not hide a name on the next
-// network, and the addresses of the answer the app gets explain its connections to them (sni.c). The answer is copied
-// to the relay buffer t->buf first, as the blocked answer can be longer than the server's. Returns the length of the
-// answer in t->buf to pass on (dns_queue writes its 2-byte length), 0 to drop it.
+// of a captive network's DNS server must not outlive the sign-in, a negative one of the VPN's DNS must not hide a name
+// on the next network, and the addresses of the answer the app gets explain its connections to them (sni.c). The TTLs
+// of other servers' answers stay, as for UDP: the app asked that server itself. The answer is copied to the relay
+// buffer t->buf first, as the blocked answer can be longer than the server's. Returns the length of the answer in t->buf
+// to pass on (dns_queue writes its 2-byte length), 0 to drop it.
 static size_t nat_dns_answer(const struct arguments *args, struct nat_table *t, struct nat_entry *e, const uint8_t *msg, size_t len) {
     uint8_t *buf = t->buf;
     memcpy(buf, msg, len);
     if (len >= 12) {
-        len = dns_check_answer(args, buf, len, 65535, e->uid, IPPROTO_TCP, AF_INET, &e->daddr.ip4, ntohs(e->source));
+        len = dns_check_answer(args, buf, len, 65535, e->uid, IPPROTO_TCP, e->version == 4 ? AF_INET : AF_INET6,
+                               e->version == 4 ? (const void *) &e->daddr.ip4 : (const void *) &e->daddr.ip6, ntohs(e->source));
         if (len == 0)
             return 0;
     }
@@ -130,7 +143,7 @@ static size_t nat_dns_answer(const struct arguments *args, struct nat_table *t, 
         int clamped = dns_clamp_ttl(buf, len, CAPTIVE_DNS_TTL);
         if (clamped > 0)
             log_android(ANDROID_LOG_DEBUG, "Kernel TCP port %u: captive DNS answer, %d TTLs lowered to %d s", e->port, clamped, CAPTIVE_DNS_TTL);
-    } else if (len >= 12 && ((buf[3] & 0x0F) == 3 || (buf[6] == 0 && buf[7] == 0))) {
+    } else if (e->dns->vpn && len >= 12 && ((buf[3] & 0x0F) == 3 || (buf[6] == 0 && buf[7] == 0))) {
         int clamped = dns_clamp_ttl(buf, len, NEGATIVE_DNS_TTL);
         if (clamped > 0)
             log_android(ANDROID_LOG_DEBUG, "Kernel TCP port %u: negative DNS answer, %d TTLs lowered to %d s", e->port, clamped, NEGATIVE_DNS_TTL);
@@ -144,16 +157,35 @@ static int dns_query(const struct arguments *args, struct nat_table *t, struct n
     struct nat_dns *d = e->dns;
     uint8_t hdr[DNS_TCP_HDR];
     memset(hdr, 0, sizeof(hdr));
-    struct iphdr *ip = (struct iphdr *) hdr;
-    struct tcphdr *tcp = (struct tcphdr *) (hdr + sizeof(struct iphdr));
-    ip->version = 4;
-    ip->ihl = 5;
-    ip->ttl = 64;
-    ip->protocol = IPPROTO_TCP;
-    ip->tot_len = htons((uint16_t) (DNS_TCP_HDR + len > 65535 ? 65535 : DNS_TCP_HDR + len));
-    ip->saddr = e->saddr.ip4;
-    ip->daddr = e->daddr.ip4;
-    ip->check = ~calc_checksum(0, hdr, sizeof(struct iphdr));
+    size_t hlen, flen = len;
+    struct tcphdr *tcp;
+    if (e->version == 4) {
+        struct iphdr *ip = (struct iphdr *) hdr;
+        hlen = sizeof(struct iphdr) + sizeof(struct tcphdr);
+        tcp = (struct tcphdr *) (hdr + sizeof(struct iphdr));
+        ip->version = 4;
+        ip->ihl = 5;
+        ip->ttl = 64;
+        ip->protocol = IPPROTO_TCP;
+        ip->tot_len = htons((uint16_t) (hlen + len > 65535 ? 65535 : hlen + len));
+        ip->saddr = e->saddr.ip4;
+        ip->daddr = e->daddr.ip4;
+        ip->check = ~calc_checksum(0, hdr, sizeof(struct iphdr));
+    } else {
+        // The payload length must be exact (TunnelManager's IPv6 header check): the filter decides a query longer than
+        // an IPv6 packet holds by its first part, which has the header and the question. The whole query is forwarded.
+        struct ip6_hdr *ip6 = (struct ip6_hdr *) hdr;
+        hlen = sizeof(struct ip6_hdr) + sizeof(struct tcphdr);
+        tcp = (struct tcphdr *) (hdr + sizeof(struct ip6_hdr));
+        if (sizeof(struct tcphdr) + flen > 65535)
+            flen = 65535 - sizeof(struct tcphdr);
+        ip6->ip6_flow = htonl(6u << 28);
+        ip6->ip6_plen = htons((uint16_t) (sizeof(struct tcphdr) + flen));
+        ip6->ip6_nxt = IPPROTO_TCP;
+        ip6->ip6_hlim = 64;
+        ip6->ip6_src = e->saddr.ip6;
+        ip6->ip6_dst = e->daddr.ip6;
+    }
     tcp->source = e->source;
     tcp->dest = e->dest;
     tcp->doff = 5;
@@ -162,7 +194,7 @@ static int dns_query(const struct arguments *args, struct nat_table *t, struct n
 
     d->queries++;
     size_t alen = 0;
-    int verdict = filter_tcp_dns(args, hdr, sizeof(hdr), msg, len, t->buf, 65535, &alen);
+    int verdict = filter_tcp_dns(args, hdr, hlen, msg, flen, t->buf, 65535, &alen);
     if (verdict == DNS_TCP_FORWARD)
         return (e->shut[NAT_UP] ? 0 : dns_queue(&d->out[NAT_UP], msg, len));
     if (verdict == DNS_TCP_ANSWER) {
@@ -170,6 +202,48 @@ static int dns_query(const struct arguments *args, struct nat_table *t, struct n
         return (e->shut[NAT_APP] ? 0 : dns_queue(&d->out[NAT_APP], t->buf, alen));
     }
     d->dropped++;
+    return 0;
+}
+
+// Whether a connection to another server's port 53 carries DNS, from what was read before anything was passed on:
+// 1 = DNS, 0 = not, -1 = not known yet. A DNS server never speaks first. The app's first message has a DNS header: at
+// least 12 bytes, a query (QR 0) with at most one question (none: DSO, RFC 8490). A TLS record (0x16 0x03) is not DNS.
+static int dns_probe(const struct nat_entry *e) {
+    const struct nat_dns_buf *in = &e->dns->in[NAT_APP];
+    if (e->dns->in[NAT_UP].len > 0)
+        return 0;
+    if (in->len < 2)
+        return (!e->eof[NAT_APP] ? -1 : in->len == 0);
+    uint32_t len = ((uint32_t) in->data[0] << 8) | in->data[1];
+    if (len < 12 || (in->data[0] == 0x16 && in->data[1] == 0x03))
+        return 0;
+    if (in->len < DNS_TCP_PROBE)
+        return (e->eof[NAT_APP] ? 0 : -1);
+    const uint8_t *msg = in->data + 2;
+    return ((msg[2] & 0x80) == 0 && msg[4] == 0 && msg[5] <= 1);
+}
+
+// Not DNS: what was read goes on as it came, and the rest of the connection is relayed byte for byte (nat_pump). -1 if
+// there is no memory.
+static int dns_unframe(struct nat_entry *e) {
+    for (int src = 0; src < 2; src++) {
+        struct nat_dns_buf *in = &e->dns->in[src];
+        struct nat_pend *p = &e->pend[1 - src];
+        if (in->len == 0)
+            continue;
+        // Read DNS_TCP_INIT bytes at most while not known (dns_read), less than a relay buffer
+        if (p->data == NULL && (p->data = ng_malloc(NAT_BUF_SIZE, "nat pending")) == NULL)
+            return -1;
+        memcpy(p->data, in->data, in->len);
+        p->start = 0;
+        p->end = in->len;
+    }
+    char d[INET6_ADDRSTRLEN];
+    if (inet_ntop(e->version == 4 ? AF_INET : AF_INET6, &e->daddr, d, sizeof(d)) == NULL)
+        d[0] = 0;
+    log_android(ANDROID_LOG_DEBUG, "Kernel TCP port %u uid %d: %s port 53 over TCP is not DNS (%s), relayed byte for byte",
+                e->port, e->uid, d, e->dns->in[NAT_UP].len > 0 ? "the server spoke first" : "no DNS header");
+    nat_dns_free(e);
     return 0;
 }
 
@@ -214,7 +288,11 @@ static ssize_t dns_read(struct nat_entry *e, int src) {
         errno = ENOMEM;
         return -1;
     }
-    return recv(e->fd[src], in->data + in->len, in->cap - in->len, 0);
+    // While it is not known to be DNS, no more than dns_unframe can pass on
+    size_t room = in->cap - in->len;
+    if (!e->dns->sure && room > DNS_TCP_INIT - in->len)
+        room = DNS_TCP_INIT - in->len;
+    return recv(e->fd[src], in->data + in->len, room, 0);
 }
 
 // Sends what waits for fd[dst]. -1 if the socket failed.
@@ -231,8 +309,9 @@ static int dns_send(struct nat_entry *e, int dst) {
     return 0;
 }
 
-// nat_pump for a connection with the DNS relay: reads, decides, queues and sends without blocking
-void nat_dns_pump(const struct arguments *args, struct nat_table *t, struct nat_entry *e, int epoll_fd) {
+// nat_pump for a connection with the DNS relay: reads, decides, queues and sends without blocking. Returns 1 when the
+// connection turned out not to carry DNS: e->dns is gone and the caller relays it with nat_pump from now on.
+int nat_dns_pump(const struct arguments *args, struct nat_table *t, struct nat_entry *e, int epoll_fd) {
     struct nat_dns *d = e->dns;
     const char *why = NULL;
     for (int n = 0; n < DNS_TCP_PUMP_MAX && why == NULL; n++) {
@@ -245,6 +324,21 @@ void nat_dns_pump(const struct arguments *args, struct nat_table *t, struct nat_
             if (e->eof[src] || dns_whole(&d->in[src]) >= 0)
                 continue;
             ssize_t r = dns_read(e, src);
+            if (r > 0)
+                d->in[src].len += (uint32_t) r;
+            else if (r == 0)
+                e->eof[src] = 1;
+            if (r >= 0 && !d->sure) {
+                int dns = dns_probe(e);
+                if (dns == 0) {
+                    if (dns_unframe(e)) {
+                        nat_finish(t, e, 1, epoll_fd, "no memory");
+                        return 0;
+                    }
+                    return 1;
+                }
+                d->sure = (uint8_t) (dns > 0);
+            }
             if (r < 0) {
                 if (errno != EAGAIN && errno != EINTR)
                     why = (errno == ENOMEM ? "no memory" : src == NAT_APP ? "app reset" : "server reset");
@@ -254,9 +348,7 @@ void nat_dns_pump(const struct arguments *args, struct nat_table *t, struct nat_
                     log_android(ANDROID_LOG_DEBUG, "Kernel TCP port %u: %u bytes of a DNS message before the %s's FIN, dropped",
                                 e->port, d->in[src].len, src == NAT_APP ? "app" : "server");
                 d->in[src].len = 0;
-                e->eof[src] = 1;
             } else {
-                d->in[src].len += (uint32_t) r;
                 e->time = time(NULL);
                 more = 1;
                 if (dns_process(args, t, e, src))
@@ -271,7 +363,7 @@ void nat_dns_pump(const struct arguments *args, struct nat_table *t, struct nat_
     }
     if (why != NULL) {
         nat_finish(t, e, 1, epoll_fd, why);
-        return;
+        return 0;
     }
 
     // Half-close: the peer's FIN is passed on once every message before it is sent
@@ -284,7 +376,7 @@ void nat_dns_pump(const struct arguments *args, struct nat_table *t, struct nat_
     }
     if (e->eof[NAT_APP] && e->eof[NAT_UP] && e->shut[NAT_APP] && e->shut[NAT_UP]) {
         nat_finish(t, e, 0, epoll_fd, "both closed");
-        return;
+        return 0;
     }
     for (int i = 0; i < 2; i++) {
         uint32_t events = EPOLLERR;
@@ -294,7 +386,8 @@ void nat_dns_pump(const struct arguments *args, struct nat_table *t, struct nat_
             events |= EPOLLOUT;
         if (nat_set_events(t, e, i, events, epoll_fd)) {
             nat_finish(t, e, 1, epoll_fd, "epoll");
-            return;
+            return 0;
         }
     }
+    return 0;
 }

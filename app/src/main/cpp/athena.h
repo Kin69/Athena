@@ -236,7 +236,7 @@ struct nat_pend {
     uint32_t end;
 };
 
-// DNS over TCP to the VPN's DNS address (tcp_dns.c)
+// DNS over TCP to port 53 (tcp_dns.c)
 struct nat_dns_buf {
     uint8_t *data; // ng_malloc, NULL = none yet
     uint32_t start; // the first byte not sent yet (out only)
@@ -247,7 +247,9 @@ struct nat_dns_buf {
 struct nat_dns {
     struct nat_dns_buf in[2]; // read from fd[i]: the start of a message, or whole ones waiting for space in out
     struct nat_dns_buf out[2]; // whole messages with their length, still to send to fd[i]
-    uint8_t clamp; // answers get their TTLs lowered to CAPTIVE_DNS_TTL (network_dns_clamp at the accept)
+    uint8_t vpn; // to the VPN's DNS address: it goes to Athena's DNS server, negative answers get NEGATIVE_DNS_TTL
+    uint8_t sure; // it carries DNS: the VPN's DNS address, or the app's first message was a query (dns_probe)
+    uint8_t clamp; // answers get their TTLs lowered to CAPTIVE_DNS_TTL (network_dns_clamp at the accept, VPN DNS only)
     uint32_t queries;
     uint32_t answered; // by the filter (a blocked name)
     uint32_t dropped;
@@ -291,7 +293,7 @@ struct nat_entry {
     struct nat_pend pend[2]; // read from the other side, still to send to fd[i]
     struct nat_handle h[2];
     uint64_t bytes[2]; // relayed to fd[i]
-    struct nat_dns *dns; // DNS over TCP to the VPN's DNS address, relayed by message (tcp_dns.c); NULL = byte for byte
+    struct nat_dns *dns; // DNS over TCP to port 53, relayed by message (tcp_dns.c); NULL = byte for byte
     uint8_t sniff; // the app's first bytes are not relayed until their TLS server name is checked (SNI_CHECK)
     uint8_t sniff_data; // some of them came, a ClientHello not complete yet
     uint8_t sniff_final; // the app half-closed or failed: what came is all there is
@@ -525,7 +527,7 @@ int nat_reset(const struct arguments *args, const jint *uids, int count, long lo
 void nat_finish(struct nat_table *t, struct nat_entry *e, int abort, int epoll_fd, const char *why);
 int nat_set_events(struct nat_table *t, struct nat_entry *e, int i, uint32_t events, int epoll_fd);
 int nat_dns_start(const struct arguments *args, struct nat_entry *e);
-void nat_dns_pump(const struct arguments *args, struct nat_table *t, struct nat_entry *e, int epoll_fd);
+int nat_dns_pump(const struct arguments *args, struct nat_table *t, struct nat_entry *e, int epoll_fd);
 uint32_t nat_dns_waiting(const struct nat_entry *e, int i);
 void nat_dns_free(struct nat_entry *e);
 int dns_clamp_ttl(uint8_t *msg, size_t len, uint32_t max);

@@ -359,9 +359,9 @@ class TunnelManager(
     }
 
     /**
-     * A DNS query that an app sent over TCP to the VPN's DNS address: [data] is an IPv4 and TCP header of the app's
-     * connection, then the query without its 2-byte length. Decided with the rules of a query over UDP. Returns an
-     * empty array to forward it, the answer for a blocked name, or null to drop it.
+     * A DNS query that an app sent over TCP to port 53, of the VPN's DNS address or of any other server: [data] is an
+     * IPv4 or IPv6 and TCP header of the app's connection, then the query without its 2-byte length. Decided with the
+     * rules of a query over UDP. Returns an empty array to forward it, the answer for a blocked name, or null to drop it.
      */
     private fun onTcpDnsQuery(data: ByteArray, length: Int, direction: String): ByteArray? {
         return try {
