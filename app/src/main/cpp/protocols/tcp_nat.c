@@ -918,7 +918,10 @@ static void nat_accept(const struct arguments *args, struct nat_table *t, int ve
         e->fd[NAT_APP] = fd;
         e->state = NAT_RELAY;
         e->time = time(NULL);
-        if (nat_dns_start(args, e))
+        int dns = nat_dns_start(args, e);
+        if (dns < 0)
+            nat_finish(t, e, 1, epoll_fd, "no memory for DNS");
+        else if (dns)
             nat_dns_pump(args, t, e, epoll_fd);
         else
             nat_pump(args, t, e, epoll_fd);

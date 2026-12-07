@@ -31,14 +31,15 @@
 #define NAT_APP 0 // the sides of a nat_entry, as in tcp_nat.c
 #define NAT_UP 1
 
-// The connection to the VPN's DNS address gets the DNS relay. 1 = it has it now.
+// A connection to the VPN's DNS address gets the DNS relay: 1 = it has it now, 0 = not such a connection, -1 = no memory
+// (it must not be relayed unchecked)
 int nat_dns_start(const struct arguments *args, struct nat_entry *e) {
     if (e->version != 4 || e->daddr.ip4 != htonl(0xC6120001) || ntohs(e->dest) != 53)
         return 0;
     if (e->dns == NULL) {
         e->dns = ng_calloc(1, sizeof(struct nat_dns), "dns tcp");
         if (e->dns == NULL)
-            return 0;
+            return -1;
         e->dns->clamp = (uint8_t) __atomic_load_n(&args->ctx->network_dns_clamp, __ATOMIC_ACQUIRE);
     }
     return 1;
