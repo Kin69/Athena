@@ -86,6 +86,7 @@ write(ctx->pipefds[1], "w", 1);
 // Frees the context once nothing uses it anymore: no event loop runs and the owner called jni_done
 static void free_context(struct context *ctx) {
     clear(ctx);
+    sni_names_free(ctx);
     pthread_mutex_destroy(&ctx->lock);
     // A reset request that the event thread did not take anymore
     if (ctx->reset_uids != NULL)
@@ -213,12 +214,12 @@ JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni
     wake_event_thread(ctx, "IPv6");
 }
 
-// The TLS server name checks: SNI_CHECK, 0 = none. Any thread; new connections follow it.
+// The TLS server name checks: SNI_CHECK and SNI_EARLY bits, 0 = none. Any thread; new connections follow it.
 JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1set_1server_1names(JNIEnv *env, jobject instance, jlong context, jint mode) {
     if (context == 0) return;
     struct context *ctx = (struct context *) context;
     __atomic_store_n(&ctx->server_names, (int) mode, __ATOMIC_RELEASE);
-    log_android(ANDROID_LOG_INFO, "TLS server names: check %d", (mode & SNI_CHECK) != 0);
+    log_android(ANDROID_LOG_INFO, "TLS server names: check %d, before connecting %d", (mode & SNI_CHECK) != 0, (mode & SNI_EARLY) != 0);
 }
 
 JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1set_1dns_1servers(JNIEnv *env, jobject instance, jlong context, jstring dnsV4) {

@@ -72,6 +72,8 @@ data class Settings(
     val useNetworkDnsOnCaptivePortal: Boolean = true,
     // The DNS rules also check the TLS server name of the apps' connections, for apps that skip the VPN's DNS
     val serverNameBlocking: Boolean = true,
+    // Connections that no DNS answer explains connect upstream only once their server name is checked
+    val serverNameBeforeConnect: Boolean = false,
     val networkSpeedMonitor: Boolean = false,
 
     //Root

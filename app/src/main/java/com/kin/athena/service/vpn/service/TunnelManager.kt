@@ -425,6 +425,8 @@ class TunnelManager(
         // setServerNames bits, SNI_CHECK and the others in athena.h. The TLS server name of an app's TCP connection is
         // checked against the DNS rules before its data goes upstream:
         const val SERVER_NAME_CHECK = 1
+        // and a connection to port 443 that no DNS answer explains connects upstream only once it is checked
+        const val SERVER_NAME_EARLY = 2
 
         init {
             System.loadLibrary("athena")

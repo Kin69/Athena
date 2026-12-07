@@ -114,9 +114,18 @@
 
 // TLS server names (protocols/sni.c): jni_set_server_names' bits
 #define SNI_CHECK 1 // the TLS server name of an app's TCP connection is checked before its first bytes go upstream
+#define SNI_EARLY 2 // a connection to port 443 that no DNS answer explains is accepted and checked before upstream connects
 #define SNI_HELLO_MAX 16384 // bytes of a ClientHello handshake message, a larger one is let through unchecked
 #define SNI_PEEK_MAX (SNI_HELLO_MAX + 1024) // bytes of the app's first data read for it, its record headers included
 #define SNI_WAIT_MS 3000 // ms, a ClientHello begun but not complete by then is let through unchecked
+#define SNI_EARLY_WAIT_MS 1000 // ms, an early-accepted connection without data by then connects upstream: the server may speak first
+#define SNI_EARLY_SYN_RETRIES 3 // of the upstream connect of an early-accepted connection (about 15 s): its app already waits in the handshake
+#define SNI_UP_FRESH 600 // seconds: connections are accepted early only while an upstream connect of their IP version worked this recently
+#define SNI_NAMES 1024 // addresses of DNS answers kept, the DNS answers that explain a connection
+#define SNI_NAMES_PROBE 8 // slots probed per address
+#define SNI_NAME_LEN 48 // bytes of the looked-up name kept with an address, for the log
+#define SNI_TTL_MIN 600 // seconds an address of a DNS answer explains connections at least: apps keep answers longer than their TTL
+#define SNI_TTL_MAX 86400 // seconds at most
 
 struct context {
     pthread_mutex_t lock;
@@ -141,7 +150,8 @@ struct context {
     int network_dns_gen; // atomic: bumped by every change of network_dns, the event thread then moves the DNS flows (unat_dns_reroute)
     int network_dns_clamp; // atomic: 1 = the network is a captive portal, the TTLs of its answers are lowered to CAPTIVE_DNS_TTL
     struct nat_table *nat; // event thread only: the kernel TCP NAT and UDP relay of the running loop, NULL = not set up
-    int server_names; // atomic: SNI_CHECK, 0 = no TLS server name checks
+    int server_names; // atomic: SNI_CHECK and SNI_EARLY bits, 0 = no TLS server name checks
+    struct sni_names *names; // under lock: the addresses of recent DNS answers (sni.c), NULL until the first one
     struct ng_session *ng_session;    char dns_server_v4[INET_ADDRSTRLEN];
 };
 
@@ -260,7 +270,8 @@ struct nat_entry {
     uint8_t sniff; // the app's first bytes are not relayed until their TLS server name is checked (SNI_CHECK)
     uint8_t sniff_data; // some of them came, a ClientHello not complete yet
     uint8_t sniff_final; // the app half-closed or failed: what came is all there is
-    long long sniff_until; // get_ms() when the sniff gives up, 0 = none
+    uint8_t early; // accepted before its upstream connect (SNI_EARLY)
+    long long sniff_until; // get_ms() when the sniff gives up, or when an early connection without data connects, 0 = none
 };
 
 union unat_addr {
@@ -376,6 +387,20 @@ struct nat_table {
     struct nat_reasm6 reasm6[NAT_REASM_MAX];
     const uint8_t *fragmented6; // the last packet of nat_reassemble6: the app's kernel fragmented it, upstream may too
     int sniff_due; // entries with a sniff_until
+    time_t up_ok[2]; // second of the last upstream connect that worked, of IPv4 and of IPv6
+    int probe[2]; // protected UDP sockets of IPv4 and IPv6, whose connect() looks up the upstream route, -1 = none yet
+};
+
+// Addresses of recent DNS answers (sni.c)
+struct sni_name {
+    uint8_t addr[16];
+    uint8_t version; // 0 = free slot
+    time_t expires;
+    char name[SNI_NAME_LEN];
+};
+
+struct sni_names {
+    struct sni_name slot[SNI_NAMES];
 };
 
 // IPv6
@@ -486,6 +511,9 @@ int nat_sniff_check(const struct arguments *args, int epoll_fd);
 #define SNI_NONE 1 // not a ClientHello, or one without a host name: nothing to check
 #define SNI_NAME 2 // a ClientHello with this host name
 int tls_server_name(const uint8_t *data, size_t len, char *name, size_t size);
+void sni_dns_answer(struct context *ctx, const uint8_t *msg, size_t len);
+const char *sni_explained(struct context *ctx, int version, const void *addr);
+void sni_names_free(struct context *ctx);
 jboolean check_server_name(const struct arguments *args, const char *name, jint uid, int version, const void *daddr, uint16_t dport, uint16_t sport);
 
 #endif

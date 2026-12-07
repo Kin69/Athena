@@ -838,6 +838,9 @@ void unat_event(const struct arguments *args, const struct epoll_event *ev) {
             if (clamped > 0)
                 log_android(ANDROID_LOG_DEBUG, "UDP relay: negative DNS answer for :%u, %d TTLs lowered to %d s", ntohs(f->source), clamped, NEGATIVE_DNS_TTL);
         }
+        // Its addresses explain the app's connections to them (sni.c)
+        if (f->dns)
+            sni_dns_answer(args->ctx, t->buf, (size_t) r);
         if (f->version == 6)
             write_udp6(args, from.in6.sin6_addr, unat_port(&from), f->saddr.ip6, f->source, t->buf, (size_t) r);
         else

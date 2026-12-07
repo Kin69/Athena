@@ -285,7 +285,7 @@ void *handle_events(void *a) {
             }
         }
 
-        // ClientHellos that are late (nat_sniff_check), in ms
+        // ClientHellos that are late and early-accepted connections that waited long enough (nat_sniff_check), in ms
         if (args->ctx->nat != NULL && args->ctx->nat->sniff_due > 0) {
             if (pthread_mutex_lock(&args->ctx->lock)) {
                 log_android(ANDROID_LOG_ERROR, "Failed to lock mutex for the TLS server name timers");

@@ -88,7 +88,8 @@ class BackupManager @Inject constructor(
                     useNetworkDnsOnCaptivePortal = settings.useNetworkDnsOnCaptivePortal,
                     useNetworkDns = settings.useNetworkDns,
                     allowIpv6 = settings.allowIpv6,
-                    serverNameBlocking = settings.serverNameBlocking
+                    serverNameBlocking = settings.serverNameBlocking,
+                    serverNameBeforeConnect = settings.serverNameBeforeConnect
                 )
             } else {
                 SettingsBackup(
@@ -119,7 +120,8 @@ class BackupManager @Inject constructor(
                     useNetworkDnsOnCaptivePortal = true,
                     useNetworkDns = true,
                     allowIpv6 = false,
-                    serverNameBlocking = true
+                    serverNameBlocking = true,
+                    serverNameBeforeConnect = false
                 )
             }
 
@@ -251,7 +253,8 @@ class BackupManager @Inject constructor(
                     useNetworkDnsOnCaptivePortal = s.useNetworkDnsOnCaptivePortal,
                     useNetworkDns = s.useNetworkDns,
                     allowIpv6 = s.allowIpv6,
-                    serverNameBlocking = s.serverNameBlocking
+                    serverNameBlocking = s.serverNameBlocking,
+                    serverNameBeforeConnect = s.serverNameBeforeConnect
                 )
                 onSettingsRestored(settings)
             }

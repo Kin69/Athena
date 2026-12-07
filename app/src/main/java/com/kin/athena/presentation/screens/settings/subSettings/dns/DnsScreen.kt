@@ -337,6 +337,17 @@ fun DnsScreen(
                 },
                 isEnabled = vpnMode
             )
+            SettingsBox(
+                title = stringResource(R.string.dns_server_names_early),
+                description = stringResource(R.string.dns_server_names_early_desc),
+                icon = IconType.VectorIcon(Icons.Rounded.RemoveRedEye),
+                actionType = SettingType.SWITCH,
+                variable = settings.settings.value.serverNameBeforeConnect,
+                onSwitchEnabled = {
+                    settings.update(settings.settings.value.copy(serverNameBeforeConnect = it))
+                },
+                isEnabled = vpnMode && settings.settings.value.serverNameBlocking
+            )
 
             // Auto-update interval setting
             val autoUpdateIntervals = listOf(
