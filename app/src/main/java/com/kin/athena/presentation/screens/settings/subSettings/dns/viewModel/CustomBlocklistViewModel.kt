@@ -33,12 +33,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.BufferedReader
 import java.io.IOException
 import java.io.InputStream
 import java.io.InputStreamReader
+import java.net.HttpURLConnection
 import java.net.MalformedURLException
 import java.net.URL
 import java.util.concurrent.TimeUnit
@@ -83,11 +82,6 @@ sealed class ImportSource {
 class CustomBlocklistViewModel @Inject constructor(
     @ApplicationContext private val context: Context
 ) : ViewModel() {
-
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .build()
 
     private val _dialogState = MutableStateFlow<DialogState>(DialogState.Hidden)
     val dialogState: StateFlow<DialogState> = _dialogState.asStateFlow()
@@ -193,17 +187,23 @@ class CustomBlocklistViewModel @Inject constructor(
     private suspend fun validateBlocklistUrl(url: String): BlocklistValidationState {
         Logger.debug { "[Blocklist] Validating url=$url" }
         return try {
-            val request = Request.Builder()
-                .url(url)
-                .head()
-                .build()
+            val head = openConnection(url, "HEAD")
+            val headCode: Int
+            val headMessage: String?
+            val contentLength: Long?
+            val lastModified: String?
+            val contentType: String?
+            try {
+                headCode = head.responseCode
+                headMessage = head.responseMessage
+                contentLength = head.getHeaderField("Content-Length")?.toLongOrNull()
+                lastModified = head.getHeaderField("Last-Modified")
+                contentType = head.getHeaderField("Content-Type")
+            } finally {
+                head.disconnect()
+            }
 
-            val response = httpClient.newCall(request).execute()
-            
-            if (response.isSuccessful) {
-                val contentLength = response.header("Content-Length")?.toLongOrNull()
-                val lastModified = response.header("Last-Modified")
-                val contentType = response.header("Content-Type")
+            if (headCode in 200..299) {
 
                 if (contentLength != null && contentLength > 100_000_000) {
                     return BlocklistValidationState(
@@ -212,16 +212,21 @@ class CustomBlocklistViewModel @Inject constructor(
                     )
                 }
 
-                val getRequest = Request.Builder()
-                    .url(url)
-                    .header("Range", "bytes=0-${MAX_CHECKED_BYTES - 1}")
-                    .build()
-
-                val contentResponse = httpClient.newCall(getRequest).execute()
-                val sample = contentResponse.use { readSample(it.body?.byteStream()) }
-                val bodyType = contentResponse.header("Content-Type") ?: contentType
+                val get = openConnection(url, "GET")
+                val getCode: Int
+                val sample: ContentSample
+                val bodyType: String?
+                try {
+                    get.setRequestProperty("Range", "bytes=0-${MAX_CHECKED_BYTES - 1}")
+                    getCode = get.responseCode
+                    // An error answer is read too, as a page such as a 404 page
+                    sample = readSample(if (getCode >= 400) get.errorStream else get.inputStream)
+                    bodyType = get.getHeaderField("Content-Type") ?: contentType
+                } finally {
+                    get.disconnect()
+                }
                 Logger.debug {
-                    "[Blocklist] Checked url=$url http=${contentResponse.code} type=$bodyType read=${sample.bytesRead} " +
+                    "[Blocklist] Checked url=$url http=$getCode type=$bodyType read=${sample.bytesRead} " +
                         "rules=${sample.ruleCount} webPage=${sample.isWebPage}"
                 }
 
@@ -250,10 +255,10 @@ class CustomBlocklistViewModel @Inject constructor(
                     contentType = contentType
                 )
             } else {
-                Logger.debug { "[Blocklist] Invalid url=$url http=${response.code}" }
+                Logger.debug { "[Blocklist] Invalid url=$url http=$headCode" }
                 BlocklistValidationState(
                     isValid = false,
-                    errorMessage = "HTTP ${response.code}: ${response.message}"
+                    errorMessage = "HTTP $headCode: ${headMessage.orEmpty()}"
                 )
             }
         } catch (e: IOException) {
@@ -268,6 +273,23 @@ class CustomBlocklistViewModel @Inject constructor(
                 isValid = false,
                 errorMessage = "Validation error: ${e.message}"
             )
+        }
+    }
+
+    /** [method] on [url] with the check's timeouts, following redirects. A malformed URL is a validation error. */
+    private fun openConnection(url: String, method: String): HttpURLConnection {
+        val parsed = try {
+            URL(url)
+        } catch (e: MalformedURLException) {
+            throw IllegalArgumentException(e.message, e)
+        }
+        val connection = parsed.openConnection() as? HttpURLConnection
+            ?: throw IllegalArgumentException("Not an http(s) address: $url")
+        return connection.apply {
+            requestMethod = method
+            connectTimeout = CONNECT_TIMEOUT_MILLIS
+            readTimeout = READ_TIMEOUT_MILLIS
+            instanceFollowRedirects = true
         }
     }
 
@@ -539,6 +561,8 @@ class CustomBlocklistViewModel @Inject constructor(
     companion object {
         private const val MAX_CHECKED_BYTES = 1024 * 1024
         private const val ESTIMATE_SAMPLE_CHARS = 16 * 1024
+        private val CONNECT_TIMEOUT_MILLIS = TimeUnit.SECONDS.toMillis(10).toInt()
+        private val READ_TIMEOUT_MILLIS = TimeUnit.SECONDS.toMillis(30).toInt()
 
         const val CATEGORY_POPULAR = "Popular"
         const val CATEGORY_PRIVACY = "Privacy"
