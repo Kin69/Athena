@@ -412,17 +412,9 @@ fun DnsScreen(
                             description = stringResource(R.string.dns_auto_update_enabled_desc),
                             actionType = SettingType.SWITCH,
                             variable = settings.settings.value.autoUpdateEnabled,
+                            // The auto-update follows the setting in the LaunchedEffect above
                             onSwitchEnabled = { enabled ->
                                 settings.update(settings.settings.value.copy(autoUpdateEnabled = enabled))
-                                if (enabled) {
-                                    AutoUpdateManager.scheduleAutoUpdateWorker(
-                                        context,
-                                        settings.settings.value.autoUpdateInterval,
-                                        enabled = true
-                                    )
-                                } else {
-                                    AutoUpdateManager.cancelAutoUpdate(context)
-                                }
                             }
                         )
                     }
@@ -440,11 +432,6 @@ fun DnsScreen(
                                     onSwitchEnabled = {
                                         if (it) {
                                             settings.update(settings.settings.value.copy(autoUpdateInterval = interval))
-                                            AutoUpdateManager.scheduleAutoUpdateWorker(
-                                                context,
-                                                interval,
-                                                enabled = settings.settings.value.autoUpdateEnabled
-                                            )
                                         }
                                     }
                                 )
