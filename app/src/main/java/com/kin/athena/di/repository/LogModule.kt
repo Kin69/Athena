@@ -19,6 +19,7 @@ package com.kin.athena.di.repository
 
 import com.kin.athena.data.local.provider.DatabaseProvider
 import com.kin.athena.data.repository.LogRepositoryImpl
+import com.kin.athena.di.firewall.RulesModule.ApplicationScope
 import com.kin.athena.domain.repository.LogRepository
 import com.kin.athena.domain.usecase.log.AddLog
 import com.kin.athena.domain.usecase.log.DeleteLog
@@ -30,6 +31,7 @@ import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CoroutineScope
 import javax.inject.Singleton
 
 @Module
@@ -37,8 +39,11 @@ import javax.inject.Singleton
 object LogModule {
     @Provides
     @Singleton
-    fun provideLogRepository(provider: DatabaseProvider): LogRepository {
-        return LogRepositoryImpl(provider)
+    fun provideLogRepository(
+        provider: DatabaseProvider,
+        @ApplicationScope externalScope: CoroutineScope
+    ): LogRepository {
+        return LogRepositoryImpl(provider, externalScope)
     }
 
     @Provides

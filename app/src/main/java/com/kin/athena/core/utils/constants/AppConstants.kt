@@ -30,6 +30,9 @@ object AppConstants {
         const val DATABASE_NAME: String = "packages"
         const val DATABASE_VERSION: Int = 9
         const val SETTINGS_DATABASE_NAME: String = "settings"
+        // Packet logs kept: the newest entries, none older than the age
+        const val MAX_LOGS: Int = 20_000
+        const val MAX_LOG_AGE_MS: Long = 7L * 24 * 60 * 60 * 1000
     }
 
     object NetworkConstants {

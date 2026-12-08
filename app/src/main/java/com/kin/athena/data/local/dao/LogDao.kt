@@ -22,13 +22,14 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.kin.athena.domain.model.Log
+import com.kin.athena.domain.model.LogIdRange
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface LogDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertLog(log: Log)
+    suspend fun insertLogs(logs: List<Log>)
 
     @Query("DELETE FROM logs WHERE id = :id")
     suspend fun deleteLogById(id: Int)
@@ -36,9 +37,19 @@ interface LogDao {
     @Query("DELETE FROM logs")
     suspend fun deleteLogs()
 
+    @Query("DELETE FROM logs WHERE id < :id")
+    suspend fun deleteLogsBefore(id: Int): Int
+
     @Query("SELECT * FROM logs WHERE id = :id")
     suspend fun getLogById(id: Int): Log?
 
     @Query("SELECT * FROM logs")
     fun getAllLogs(): Flow<List<Log>>
+
+    @Query("SELECT MIN(id) AS first_id, MAX(id) AS last_id FROM logs")
+    suspend fun getLogIdRange(): LogIdRange
+
+    // Ids follow the insert order, so the scan stops at the first entry that is young enough
+    @Query("SELECT id FROM logs WHERE packet_time >= :since ORDER BY id LIMIT 1")
+    suspend fun getFirstLogIdSince(since: Long): Int?
 }
