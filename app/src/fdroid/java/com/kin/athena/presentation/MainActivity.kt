@@ -17,6 +17,8 @@
 
 package com.kin.athena.presentation
 
+import android.app.ActivityManager
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -37,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.splashscreen.SplashScreenViewProvider
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import com.kin.athena.core.logging.Logger
@@ -79,6 +82,11 @@ class MainActivity : AppCompatActivity() {
     // Main thread only: set by the first frame the window draws (see dispatchKeyEvent)
     private var firstFrameDrawn = false
 
+    // Main thread only: an activity this one started (a file picker, the VPN consent) is in front, see onStop
+    private var startedOwnActivity = false
+    private val hiddenHandler = Handler(Looper.getMainLooper())
+    private val finishWhileHidden = Runnable { finishIfHiddenBehindService() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // A full backup runs the process with the base Application: Hilt would crash in super.onCreate()
         if (exitIfRestrictedBackup()) return
@@ -111,10 +119,12 @@ class MainActivity : AppCompatActivity() {
             }
         })
         enableEdgeToEdge()
-        // Once per opening of the app, not on every re-creation such as a rotation
-        if (savedInstanceState == null) {
+        // Once per opening of the app, not on every re-creation such as a rotation, nor on a return to a UI that was
+        // closed while hidden
+        if (savedInstanceState == null && !closedWhileHidden) {
             RuleDatabaseUpdateWorker.enqueueRefresh(this)
         }
+        closedWhileHidden = false
         setupUI()
     }
 
@@ -126,8 +136,19 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        startedOwnActivity = true
+        super.startActivityForResult(intent, requestCode, options)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        hiddenHandler.removeCallbacks(finishWhileHidden)
+    }
+
     override fun onResume() {
         super.onResume()
+        startedOwnActivity = false
         settings?.let {
             it.loadDefaultRoute()
             if (it.defaultRoute != HomeRoutes.Home.route) {
@@ -152,7 +173,37 @@ class MainActivity : AppCompatActivity() {
             .start()
     }
 
+    override fun onStop() {
+        super.onStop()
+        // The user left the app (home, recents, another app), not for an activity this one started
+        if (!isChangingConfigurations && !isFinishing && !startedOwnActivity) {
+            hiddenHandler.postDelayed(finishWhileHidden, FINISH_HIDDEN_AFTER_MILLIS)
+        }
+    }
+
+    /**
+     * Closes the stopped UI while a foreground service (the firewall) keeps the process alive. Such a process never
+     * gets the background trim that frees the GPU memory of the windows it drew, and a window's renderer goes only with
+     * the window; with no renderer left, Android 14 and later also release the GPU context. Recents opens the app again
+     * at its start screen.
+     */
+    private fun finishIfHiddenBehindService() {
+        if (isFinishing || lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        val process = ActivityManager.RunningAppProcessInfo()
+        ActivityManager.getMyMemoryState(process)
+        if (process.importance > ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE) return
+        Logger.debug { "[UI] Closing the hidden UI behind a foreground service importance=${process.importance}" }
+        closedWhileHidden = true
+        finish()
+    }
+
     override fun onDestroy() {
+        hiddenHandler.removeCallbacks(finishWhileHidden)
+        if (closedWhileHidden) {
+            // The removed window's renderer is freed by its cleaner after a collection, and an idle process may not
+            // collect for a long time
+            Handler(Looper.getMainLooper()).postDelayed({ Runtime.getRuntime().gc() }, GC_AFTER_CLOSE_MILLIS)
+        }
         splashHandler.removeCallbacks(removeSplashLate)
         splashView?.remove()
         splashView = null
@@ -220,6 +271,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private companion object {
+        // Main thread only: finishIfHiddenBehindService closed the UI, so its next start is a return, not an opening
+        var closedWhileHidden = false
+
+        // A quick switch to another app and back keeps the screen as it was
+        const val FINISH_HIDDEN_AFTER_MILLIS = 20_000L
+        const val GC_AFTER_CLOSE_MILLIS = 1_000L
+
         // From the window's first frame: the list follows in one or two frames, a first start's scan in about a second
         // on a slow phone. Longer, and the splash screen goes anyway
         const val SPLASH_OVERLAY_MAX_MILLIS = 2000L
