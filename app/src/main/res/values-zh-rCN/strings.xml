@@ -338,7 +338,6 @@
     <string name="vpn_local_network_note">在 VPN 模式下，Android 还会请求附近的设备权限。Athena 仅使用此权限，以便应用可以像路由器一样访问您的本地网络。</string>
     <string name="vpn_only_description">Athena 需要权限才能使用 VPN 过滤您的网络流量。</string>
     <string name="vpn_only_description_local_network">Athena 需要权限才能使用 VPN 过滤您的网络流量，并需要访问附近的设备，以便应用仍然可以像路由器一样访问您的本地网络。</string>
-    <string name="behavior_shizuku_networks">Shizuku 模式无法区分 Wi-Fi 和移动数据：在其中一种网络下被阻止的应用，在另一种网络下也会被阻止</string>
     <string name="behavior_shizuku_needs_android13">需要 Android 13 或更高版本</string>
     <string name="home_shizuku_waiting">启动或重启 Shizuku 以开启防火墙</string>
     <string name="home_shizuku_permission">在 Shizuku 中允许 Athena。点击请求</string>
