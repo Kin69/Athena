@@ -17,10 +17,12 @@
 
 package com.kin.athena.di
 
+import android.content.Context
 import com.kin.athena.data.service.billing.BillingProvider
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 
@@ -30,7 +32,7 @@ object BillingModule {
 
     @Provides
     @Singleton
-    fun provideBillingProvider(): BillingProvider {
-        return BillingProvider()
+    fun provideBillingProvider(@ApplicationContext context: Context): BillingProvider {
+        return BillingProvider(context)
     }
 }

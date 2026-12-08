@@ -19,6 +19,7 @@ package com.kin.athena.presentation.screens.settings.subSettings.dns
 
 import CustomDnsDialog
 import android.annotation.SuppressLint
+import androidx.activity.compose.LocalActivity
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Message
 import androidx.compose.material.icons.rounded.Add
@@ -642,6 +643,7 @@ fun DnsScreen(
     )
     
     // Premium Feature Choice Dialog
+    val activity = LocalActivity.current
     if (showPremiumDialog) {
         PremiumFeatureChoiceDialog(
             featureName = "Custom Blocklist",
@@ -649,13 +651,13 @@ fun DnsScreen(
             singleFeaturePrice = settings.getProductPrice("custom_blocklist"),
             fullPremiumPrice = settings.getProductPrice("all_features"),
             onSingleFeaturePurchase = { 
-                settings.startBilling("custom_blocklist") {
+                settings.startBilling(activity, "custom_blocklist") {
                     navController.navigate(SettingRoutes.CustomBlocklist.route)
                 }
                 showPremiumDialog = false
             },
             onFullPremiumPurchase = { 
-                settings.startBilling("all_features") {
+                settings.startBilling(activity, "all_features") {
                     settings.update(settings.settings.value.copy(premiumUnlocked = true))
                     navController.navigate(SettingRoutes.CustomBlocklist.route)
                 }

@@ -17,28 +17,23 @@
 
 package com.kin.athena.data.service.billing
 
-import android.app.Activity
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** The process's one billing manager, on the application context; see PlayStoreBillingManager for its connection. */
 @Singleton
-class BillingProvider @Inject constructor() {
-    
-    private var currentActivity: Activity? = null
-    private var currentBillingInterface: BillingInterface? = null
-    
-    fun setActivity(activity: Activity) {
-        if (currentActivity != activity) {
-            currentActivity = activity
-            currentBillingInterface = createBillingInterface(activity)
-        }
+class BillingProvider @Inject constructor(@ApplicationContext context: Context) {
+
+    private val billingManager = PlayStoreBillingManager(context.applicationContext)
+
+    fun getBillingInterface(): BillingInterface {
+        return billingManager
     }
-    
-    fun getBillingInterface(): BillingInterface? {
-        return currentBillingInterface
-    }
-    
-    private fun createBillingInterface(activity: Activity): BillingInterface {
-        return PlayStoreBillingManager(activity)
+
+    /** The UI went away: the Play billing connection is ended until billing is needed again. */
+    fun release() {
+        billingManager.endConnection()
     }
 }

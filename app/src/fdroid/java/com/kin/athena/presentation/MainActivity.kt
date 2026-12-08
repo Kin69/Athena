@@ -84,7 +84,6 @@ class MainActivity : AppCompatActivity() {
         if (exitIfRestrictedBackup()) return
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
-        billingProvider.setActivity(this)
         // Before Android 12 the splash screen is the activity's theme, held as before until the list's data is read
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             val holdUntil = SystemClock.uptimeMillis() + SPLASH_HOLD_MAX_MILLIS
@@ -200,12 +199,12 @@ class MainActivity : AppCompatActivity() {
                         )
                         
                         // Show Ko-fi fallback dialog (F-Droid specific)
-                        billingProvider.getBillingInterface()?.let { billingInterface ->
+                        billingProvider.getBillingInterface().let { billingInterface ->
                             if (billingInterface is FDroidBillingManager) {
                                 if (billingInterface.showKofiDialog) {
                                     KofiFallbackDialog(
                                         onKofiClick = { 
-                                            billingInterface.handleKofiClick()
+                                            billingInterface.handleKofiClick(this@MainActivity)
                                         },
                                         onDismiss = { 
                                             billingInterface.dismissKofiDialog()

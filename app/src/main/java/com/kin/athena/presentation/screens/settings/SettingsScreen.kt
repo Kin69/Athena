@@ -19,11 +19,11 @@ package com.kin.athena.presentation.screens.settings
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.LocalActivity
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.navigation.NavController
@@ -55,7 +55,7 @@ fun SettingsScreen(
 
         if (!settings.settings.value.premiumUnlocked) {
             item {
-                val context = LocalContext.current
+                val activity = LocalActivity.current
                 val currentPrice = settings.getProductPrice("all_features")
                 val originalPrice = settings.calculateOriginalPrice(currentPrice)
 
@@ -67,7 +67,7 @@ fun SettingsScreen(
                     originalPrice = originalPrice,
                     salePrice = null,
                     onAction = {
-                        settings.startBilling("all_features") {
+                        settings.startBilling(activity, "all_features") {
                             settings.update(settings.settings.value.copy(premiumUnlocked = true))
                         }
                     }

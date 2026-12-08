@@ -16,6 +16,7 @@
 */
 package com.kin.athena.presentation.screens.settings.viewModel
 
+import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
@@ -111,18 +112,20 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun startBilling(item: String, onSuccess: () -> Unit) {
+    /** [activity] shows the purchase screen; it is passed on for this purchase only. */
+    fun startBilling(activity: Activity?, item: String, onSuccess: () -> Unit) {
         if (settings.value.premiumUnlocked) {
             Logger.info("Premium already unlocked, calling onSuccess")
             onSuccess()
+        } else if (activity == null) {
+            Logger.error("No activity to show the purchase of $item")
         } else {
-            billingProvider.getBillingInterface()?.showPurchaseDialog(item, onSuccess)
-                ?: Logger.error("BillingInterface not available - activity not set")
+            billingProvider.getBillingInterface().showPurchaseDialog(activity, item, onSuccess)
         }
     }
 
     fun getProductPrice(productId: String): String? {
-        return billingProvider.getBillingInterface()?.getProductPrice(productId)
+        return billingProvider.getBillingInterface().getProductPrice(productId)
     }
 
     fun calculateOriginalPrice(currentPrice: String?): String? {
@@ -152,7 +155,7 @@ class SettingsViewModel @Inject constructor(
         }
 
         // Check if this specific product is already owned
-        val isOwned = billingProvider.getBillingInterface()?.isProductOwned(productId) ?: false
+        val isOwned = billingProvider.getBillingInterface().isProductOwned(productId)
         if (isOwned) {
             Logger.info("Product $productId already owned, executing onSuccess without showing dialog")
             onSuccess()
@@ -175,16 +178,16 @@ class SettingsViewModel @Inject constructor(
         _currentFeatureChoice.value = null
     }
 
-    fun purchaseSingleFeature() {
+    fun purchaseSingleFeature(activity: Activity?) {
         currentFeatureChoice.value?.let { choice ->
-            startBilling(choice.productId, choice.onSuccess)
+            startBilling(activity, choice.productId, choice.onSuccess)
             dismissFeatureChoiceDialog()
         }
     }
 
-    fun purchaseFullPremium() {
+    fun purchaseFullPremium(activity: Activity?) {
         currentFeatureChoice.value?.let { choice ->
-            startBilling("all_features") {
+            startBilling(activity, "all_features") {
                 choice.onSuccess()
                 // Also unlock premium globally
                 update(settings.value.copy(premiumUnlocked = true))
@@ -373,7 +376,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun isProductOwned(productId: String): Boolean {
-        return billingProvider.getBillingInterface()?.isProductOwned(productId) ?: false
+        return billingProvider.getBillingInterface().isProductOwned(productId)
     }
 
     private companion object {

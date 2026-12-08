@@ -17,8 +17,11 @@
 
 package com.kin.athena.data.service.billing
 
+import android.app.Activity
+
 interface BillingInterface {
-    fun showPurchaseDialog(productId: String, onSuccess: () -> Unit)
+    /** [activity] shows the purchase screen; it is used for this call only and not kept. */
+    fun showPurchaseDialog(activity: Activity, productId: String, onSuccess: () -> Unit)
     fun isReady(): Boolean
     fun getProductPrice(productId: String): String?
     fun getAllProductPrices(): Map<String, String>
