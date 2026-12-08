@@ -60,25 +60,29 @@ object FileHelper{
         getItemHashFile(file).delete()
     }
 
-    // A downloaded list's SHA-256, with the size and time of the file it was taken from and its number of rules
+    // A downloaded list's SHA-256, with the size and time of the file it was taken from, its number of rules and the
+    // server's ETag for it
     private fun getItemHashFile(file: File): File = File(file.path + ".sha256")
 
-    fun writeItemHash(file: File, hash: String, rules: Int) {
+    fun writeItemHash(file: File, hash: String, rules: Int, eTag: String? = null) {
+        // An ETag is a quoted string; one with a space would break the record
+        val tag = eTag?.takeIf { it.isNotEmpty() && it.none { c -> c.isWhitespace() } }?.let { " $it" } ?: ""
         try {
-            getItemHashFile(file).writeText("$hash ${file.length()} ${file.lastModified()} $rules")
+            getItemHashFile(file).writeText("$hash ${file.length()} ${file.lastModified()} $rules$tag")
         } catch (e: IOException) {
             Logger.debug(e) { "[Blocklist] Cannot record the hash of ${file.name}" }
         }
     }
 
-    // The record of [file], or null when none was recorded or the file changed since. Older versions wrote no rule count.
+    // The record of [file], or null when none was recorded or the file changed since. Older versions wrote no rule count
+    // and no ETag.
     private fun readItemRecord(file: File): List<String>? {
         val parts = try {
             getItemHashFile(file).readText().split(' ')
         } catch (e: IOException) {
             return null
         }
-        if (parts.size !in 3..4 || parts[1] != file.length().toString() || parts[2] != file.lastModified().toString()) {
+        if (parts.size !in 3..5 || parts[1] != file.length().toString() || parts[2] != file.lastModified().toString()) {
             return null
         }
         return parts
@@ -89,6 +93,9 @@ object FileHelper{
 
     /** The recorded number of rules in [file], or null when none was recorded or the file changed since. */
     fun readItemRuleCount(file: File): Int? = readItemRecord(file)?.getOrNull(3)?.toIntOrNull()
+
+    /** The server's ETag for the download of [file], or null when it sent none or the file changed since. */
+    fun readItemETag(file: File): String? = readItemRecord(file)?.getOrNull(4)
 
     fun openItemFile(host: HostFile): InputStreamReader? {
         return if (host.data.startsWith("content://")) {
