@@ -20,7 +20,6 @@ package com.kin.athena.presentation.screens.settings.components
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.graphics.drawable.Drawable
 import android.widget.Space
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
@@ -62,7 +61,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
@@ -73,7 +72,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kin.athena.R
-import com.kin.athena.core.utils.extensions.toBitmap
 import com.kin.athena.presentation.components.CircleWrapper
 import com.kin.athena.presentation.components.material.MaterialText
 
@@ -99,7 +97,7 @@ fun LazyListScope.settingsContainer(content: @Composable () -> Unit) {
 
 sealed class IconType {
     data class VectorIcon(val imageVector: ImageVector) : IconType()
-    data class DrawableIcon(val drawable: Drawable) : IconType()
+    data class BitmapIcon(val bitmap: ImageBitmap) : IconType()
 }
 
 @Composable
@@ -263,13 +261,13 @@ fun SettingsBox(
                                     )
                                 }
                             }
-                            is IconType.DrawableIcon -> {
+                            is IconType.BitmapIcon -> {
                                 CircleWrapper(
                                     size = circleWrapperSize,
                                     color = circleWrapperColor
                                 ) {
                                     Image(
-                                        bitmap = it.drawable.toBitmap().asImageBitmap(),
+                                        bitmap = it.bitmap,
                                         contentDescription = null,
                                         modifier = Modifier
                                             .height(38.dp - circleWrapperSize)

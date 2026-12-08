@@ -45,6 +45,7 @@ import com.kin.athena.domain.model.PackageChange
 import com.kin.athena.domain.usecase.application.ApplicationUseCases
 import com.kin.athena.domain.usecase.application.UidChange
 import java.util.Locale
+import kotlin.math.roundToInt
 
 fun Application.toApplicationInfo(packageManager: PackageManager): ApplicationInfo? {
     return try {
@@ -98,12 +99,16 @@ fun Application.usesGooglePlayServices(): Boolean {
 
 
 
+/**
+ * The app's icon drawn into a [sizePx] x [sizePx] bitmap, the size it is shown at, cut to a circle. Null if the app is
+ * not installed or its icon cannot be drawn.
+ */
 fun Application.getApplicationIcon(
     packageManager: PackageManager,
     tintColor: Int,
     useDynamicIcon: Boolean = false,
-    context: Context
-): Drawable? {
+    sizePx: Int
+): Bitmap? {
     return try {
         val appInfo = toApplicationInfo(packageManager) ?: return null
         val icon = packageManager.getApplicationIcon(appInfo)
@@ -114,10 +119,10 @@ fun Application.getApplicationIcon(
                     icon is AdaptiveIconDrawable &&
                     useDynamicIcon -> {
                 icon.monochrome?.let { monochrome ->
-                    applyTint(monochrome, tintColor).processIcon(context)
-                } ?: icon.foreground?.processIcon(context) ?: icon
+                    applyTint(monochrome, tintColor).toIconBitmap(sizePx)
+                } ?: icon.foreground?.toIconBitmap(sizePx) ?: icon.toIconBitmap(sizePx, cutToCircle = false)
             }
-            else -> icon.processIcon(context)
+            else -> icon.toIconBitmap(sizePx)
         }
     } catch (e: NameNotFoundException) {
         Logger.error("Package not found for icon loading: ${packageID}")
@@ -132,27 +137,35 @@ fun Application.getApplicationIcon(
 }
 
 /**
- * Combines makeCircle() and removeWhite() into a single pass for efficiency.
+ * Draws this into a new [size] x [size] bitmap: scaled so its shorter side fills it, centred, and cut to a circle unless
+ * it is round already.
  */
-private fun Drawable.processIcon(context: Context): Drawable {
-    if (isAlreadyCircular()) {
-        return this
-    }
-
-    val bitmap = this.toBitmap()
-    val size = minOf(bitmap.width, bitmap.height)
+private fun Drawable.toIconBitmap(size: Int, cutToCircle: Boolean = true): Bitmap {
     val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(output)
-    val paint = Paint().apply { isAntiAlias = true }
-    val radius = size / 2f
+    val width = intrinsicWidth
+    val height = intrinsicHeight
+    if (width > 0 && height > 0) {
+        val scale = size.toFloat() / minOf(width, height)
+        val scaledWidth = (width * scale).roundToInt()
+        val scaledHeight = (height * scale).roundToInt()
+        val left = (size - scaledWidth) / 2
+        val top = (size - scaledHeight) / 2
+        setBounds(left, top, left + scaledWidth, top + scaledHeight)
+    } else {
+        setBounds(0, 0, size, size)
+    }
+    draw(canvas)
 
-    // Draw the circle mask
-    canvas.drawCircle(radius, radius, radius, paint)
-    paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
-
-
-    canvas.drawBitmap(bitmap, (size - bitmap.width) / 2f, (size - bitmap.height) / 2f, paint)
-    return BitmapDrawable(context.resources, output)
+    if (cutToCircle && !isAlreadyCircular()) {
+        // Keeps the pixels inside the circle
+        val paint = Paint().apply {
+            isAntiAlias = true
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+        }
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
+    }
+    return output
 }
 
 private fun Drawable.isAlreadyCircular(): Boolean {

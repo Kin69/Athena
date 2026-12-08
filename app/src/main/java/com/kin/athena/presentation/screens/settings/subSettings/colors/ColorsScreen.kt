@@ -139,7 +139,6 @@ fun ColorsScreen(
                     )
                 }
             )
-            val iconColors =  MaterialTheme.colorScheme.primary
             SettingsBox(
                 title = stringResource(id = R.string.colors_dynamic_icons),
                 description = stringResource(id = R.string.colors_dynamic_icons_desc),
@@ -147,22 +146,12 @@ fun ColorsScreen(
                 actionType = SettingType.SWITCH,
                 variable = settings.settings.value.useDynamicIcons,
                 onSwitchEnabled = {
+                    // The app list loads the icons for the new setting itself
                     settings.update(
                         settings.settings.value.copy(
                             useDynamicIcons = it
                         )
                     )
-                    CoroutineScope(Dispatchers.IO).launch {
-                        // Get current applications and load icons with new color
-                        val currentState = homeViewModel.applicationState.value
-                        if (currentState is com.kin.athena.presentation.screens.home.viewModel.ApplicationListState.Success) {
-                            homeViewModel.loadIcons(
-                                applications = currentState.applications,
-                                settingsViewModel = settings,
-                                color = iconColors
-                            )
-                        }
-                    }
                 }
             )
         }

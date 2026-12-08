@@ -136,11 +136,14 @@ import com.kin.athena.presentation.screens.home.components.ShizukuStatusLine
 import com.kin.athena.service.shizuku.ShizukuState
 import com.kin.athena.presentation.components.CircleWrapper
 import androidx.compose.foundation.Image
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import com.kin.athena.data.cache.AppIcon
+import com.kin.athena.presentation.components.rememberAppIcon
+import com.kin.athena.presentation.components.rememberIconRequest
+import com.kin.athena.presentation.components.rememberImage
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import com.kin.athena.core.utils.extensions.toBitmap
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.animation.AnimatedVisibility
@@ -572,22 +575,21 @@ private fun ProfessionalApplicationList(
     val calmPlacement = isFirstFill || fillEnded[0]
     SideEffect { fillEnded[0] = isFirstFill }
 
-    // Load icons for visible applications - debounced to prevent excessive calls. Keyed by the ids, not the size: a
-    // merge can add one app and remove another, and an update or reinstall drops the app's icon
+    // Icons are drawn at the size they are shown at. Each row loads its own; the rows below the screen load ahead, keyed
+    // by the ids, not the size: a merge can add one app and remove another. Again after the cache was cleared
+    val useDynamicIcons = settingsViewModel.settings.value.useDynamicIcons
+    val iconRequest = rememberIconRequest(
+        size = 38.dp - if (useDynamicIcons) 6.dp else 0.dp,
+        useDynamicIcon = useDynamicIcons,
+        tintColor = MaterialTheme.colorScheme.primary
+    )
     val applicationIds = remember(rows) { rows.map { it.packageID } }
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val iconsMissing by remember(applicationIds) {
-        derivedStateOf { applicationIds.any { it !in viewModel.iconMap.value } }
-    }
-    LaunchedEffect(applicationIds, iconsMissing) {
-        if (rows.isNotEmpty() && iconsMissing) {
+    val iconsCleared by viewModel.iconCache.cleared.collectAsState()
+    LaunchedEffect(applicationIds, iconRequest, iconsCleared) {
+        if (rows.isNotEmpty()) {
             // Small delay to debounce rapid size changes during pagination
             kotlinx.coroutines.delay(50)
-            viewModel.loadIcons(
-                applications = rows,
-                settingsViewModel = settingsViewModel,
-                color = primaryColor
-            )
+            viewModel.prefetchIcons(rows, iconRequest)
         }
     }
 
@@ -605,11 +607,7 @@ private fun ProfessionalApplicationList(
             key = { _, application -> application.packageID },
             contentType = { _, _ -> "application_item" }
         ) { index, application ->
-            // Only this row's icon: the row recomposes when its own icon arrives, not when any icon does
-            val iconState by remember(application.packageID) {
-                derivedStateOf { viewModel.iconMap.value.let { it[application.packageID] to (application.packageID in it) } }
-            }
-            val (icon, iconLoaded) = iconState
+            val icon = rememberAppIcon(viewModel.iconCache, application, iconRequest)
 
             val shape = when {
                 rows.size == 1 -> RoundedCornerShape(32.dp)
@@ -619,7 +617,7 @@ private fun ProfessionalApplicationList(
             }
 
             // Drawn before its icon has loaded; a row whose icon cannot load (the app is not installed) is hidden
-            if (icon != null || !iconLoaded) {
+            if (icon != AppIcon.Missing) {
                 Column(
                     modifier = Modifier
                         .animateItem(
@@ -636,7 +634,7 @@ private fun ProfessionalApplicationList(
                         application = application,
                         displayName = application.displayName.ifEmpty { application.packageID },
                         description = application.packageID,
-                        icon = icon,
+                        icon = icon.rememberImage(),
                         settingsViewModel = settingsViewModel,
                         viewModel = viewModel,
                         onApplicationClicked = onApplicationClicked
@@ -656,7 +654,7 @@ private fun ProfessionalApplicationItem(
     application: Application,
     displayName: String,
     description: String,
-    icon: Drawable?,
+    icon: ImageBitmap?,
     settingsViewModel: SettingsViewModel,
     viewModel: HomeViewModel,
     onApplicationClicked: (String) -> Unit
@@ -667,7 +665,7 @@ private fun ProfessionalApplicationItem(
         CustomSettingsBox(
             title = displayName,
             description = description,
-            icon = icon?.let { IconType.DrawableIcon(it) },
+            icon = icon?.let { IconType.BitmapIcon(it) },
             actionType = SettingType.CUSTOM,
             circleWrapperColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             circleWrapperSize = if (settingsViewModel.settings.value.useDynamicIcons) 6.dp else 0.dp,
@@ -1060,13 +1058,13 @@ private fun CustomSettingsBox(
             ) {
                 Box {
                     when (icon) {
-                        is IconType.DrawableIcon -> {
+                        is IconType.BitmapIcon -> {
                             CircleWrapper(
                                 size = circleWrapperSize,
                                 color = circleWrapperColor
                             ) {
                                 Image(
-                                    bitmap = icon.drawable.toBitmap().asImageBitmap(),
+                                    bitmap = icon.bitmap,
                                     contentDescription = null,
                                     modifier = Modifier
                                         .height(38.dp - circleWrapperSize)

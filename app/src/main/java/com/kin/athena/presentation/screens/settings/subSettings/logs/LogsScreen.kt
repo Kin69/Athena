@@ -44,7 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -56,7 +55,12 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.kin.athena.R
 import com.kin.athena.core.utils.extensions.*
+import com.kin.athena.data.cache.AppIcon
+import com.kin.athena.data.cache.AppIconCache
 import com.kin.athena.domain.model.Log
+import com.kin.athena.presentation.components.rememberAppIcon
+import com.kin.athena.presentation.components.rememberIconRequest
+import com.kin.athena.presentation.components.rememberImage
 import com.kin.athena.presentation.components.material.MaterialPlaceholder
 import com.kin.athena.presentation.components.material.MaterialScaffold
 import com.kin.athena.presentation.screens.home.components.SearchBar
@@ -111,12 +115,14 @@ fun LogsScreen(
                 0 -> DnsRequestsSection(
                     logs = filteredLogs.value,
                     context = context,
-                    navController = navController
+                    navController = navController,
+                    iconCache = logsViewModel.iconCache
                 )
                 1 -> PacketsSection(
                     logs = filteredLogs.value,
                     context = context,
-                    navController = navController
+                    navController = navController,
+                    iconCache = logsViewModel.iconCache
                 )
                 2 -> StatsSection(networkStats = networkStats.value)
             }
@@ -246,7 +252,8 @@ fun RowScope.SectionButton(
 fun PacketsSection(
     logs: List<List<Log>>,
     context: Context,
-    navController: NavController
+    navController: NavController,
+    iconCache: AppIconCache
 ) {
     // Show all packets regardless of whether destinationAddress is null
     val packetsWithDomains = remember(logs) {
@@ -283,7 +290,8 @@ fun PacketsSection(
                         LogGroupCard(
                             logGroup = logGroup,
                             context = context,
-                            navController = navController
+                            navController = navController,
+                            iconCache = iconCache
                         )
                     }
                 }
@@ -296,7 +304,8 @@ fun PacketsSection(
 fun DnsRequestsSection(
     logs: List<List<Log>>,
     context: Context,
-    navController: NavController
+    navController: NavController,
+    iconCache: AppIconCache
 ) {
     // Filter logs to show only DNS queries/responses (port 53)
     val dnsLogs = remember(logs) {
@@ -337,7 +346,8 @@ fun DnsRequestsSection(
                         LogGroupCard(
                             logGroup = logGroup,
                             context = context,
-                            navController = navController
+                            navController = navController,
+                            iconCache = iconCache
                         )
                     }
                 }
@@ -373,7 +383,7 @@ fun StatsSection(networkStats: com.kin.athena.domain.model.NetworkStatsState) {
 }
 
 @Composable
-fun LogsContent(logs: List<List<Log>>, context: Context, navController: NavController) {
+fun LogsContent(logs: List<List<Log>>, context: Context, navController: NavController, iconCache: AppIconCache) {
     if (logs.isEmpty()) {
         MaterialPlaceholder(
             placeholderIcon = {
@@ -396,7 +406,8 @@ fun LogsContent(logs: List<List<Log>>, context: Context, navController: NavContr
                     LogGroupCard(
                         logGroup = logGroup,
                         context = context,
-                        navController = navController
+                        navController = navController,
+                        iconCache = iconCache
                     )
                 }
             }
@@ -405,14 +416,9 @@ fun LogsContent(logs: List<List<Log>>, context: Context, navController: NavContr
 }
 
 @Composable
-fun LogGroupCard(logGroup: List<Log>, context: Context, includeHeader: Boolean = true, navController: NavController) {
-    val application = context.uidToApplication(logGroup.first().packageID)
-    val iconBitmap = application?.getApplicationIcon(
-        context.packageManager,
-        MaterialTheme.colorScheme.onSurface.toArgb(),
-        context = context
-    )?.toBitmap()?.asImageBitmap()
-    application?.getApplicationName(context.packageManager)?.let {
+fun LogGroupCard(logGroup: List<Log>, context: Context, includeHeader: Boolean = true, navController: NavController, iconCache: AppIconCache) {
+    val application = context.uidToApplication(logGroup.first().packageID) ?: return
+    application.getApplicationName(context.packageManager)?.let {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -426,7 +432,7 @@ fun LogGroupCard(logGroup: List<Log>, context: Context, includeHeader: Boolean =
                 if (includeHeader) {
                     ApplicationHeader(
                         appName = it,
-                        appIcon = iconBitmap,
+                        appIcon = rememberAppIcon(iconCache, application, rememberIconRequest(size = 48.dp)),
                         timestamp = logGroup.first().time.toFormattedDateTime()
                     )
                     Spacer(modifier = Modifier.height(24.dp))
@@ -438,14 +444,18 @@ fun LogGroupCard(logGroup: List<Log>, context: Context, includeHeader: Boolean =
 }
 
 @Composable
-fun ApplicationHeader(appName: String, appIcon: androidx.compose.ui.graphics.ImageBitmap?, timestamp: String) {
+fun ApplicationHeader(appName: String, appIcon: AppIcon, timestamp: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        appIcon?.let {
+        // Its space is kept while it loads, so the text does not move
+        val image = appIcon.rememberImage()
+        if (image != null) {
             Image(
-                bitmap = it,
+                bitmap = image,
                 contentDescription = null,
                 modifier = Modifier.size(48.dp)
             )
+        } else if (appIcon == AppIcon.Loading) {
+            Spacer(modifier = Modifier.size(48.dp))
         }
         Column(modifier = Modifier.padding(start = 12.dp)) {
             Text(text = appName)

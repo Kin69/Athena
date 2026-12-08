@@ -19,6 +19,7 @@ package com.kin.athena.di.repository
 
 import android.app.Application
 import android.content.Context
+import com.kin.athena.data.cache.AppIconCache
 import com.kin.athena.data.service.PackageScanner
 import com.kin.athena.di.firewall.RulesModule.ApplicationScope
 import com.kin.athena.data.local.provider.DatabaseProvider
@@ -103,5 +104,11 @@ object ApplicationModule {
         @ApplicationScope scope: CoroutineScope
     ): PackageScanner {
         return PackageScanner(context, applicationUseCases, preferencesUseCases, scope)
+    }
+
+    @Provides
+    @Singleton
+    fun provideAppIconCache(@ApplicationContext context: Context): AppIconCache {
+        return AppIconCache(context)
     }
 }

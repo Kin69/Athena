@@ -26,6 +26,7 @@ import androidx.lifecycle.viewModelScope
 import com.kin.athena.core.utils.extensions.getAppNameFromPackage
 import com.kin.athena.core.utils.extensions.toFormattedDateTime
 import com.kin.athena.core.utils.extensions.uidToApplication
+import com.kin.athena.data.cache.AppIconCache
 import com.kin.athena.domain.model.Log
 import com.kin.athena.domain.model.NetworkStatsState
 import com.kin.athena.domain.usecase.log.LogUseCases
@@ -52,7 +53,8 @@ import kotlin.math.abs
 class LogsViewModel @Inject constructor(
     private val logsUseCases: LogUseCases,
     private val firewallManager: FirewallManager,
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    val iconCache: AppIconCache
 ) : ViewModel() {
     private val _logs: MutableState<List<List<Log>>> = mutableStateOf(emptyList())
     val logs: State<List<List<Log>>> = _logs
