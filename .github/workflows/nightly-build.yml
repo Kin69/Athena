@@ -36,14 +36,7 @@ jobs:
           distribution: 'temurin'
           cache: gradle
 
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: app/src/main/go/go.mod
-          cache: false
-
-      # Must match the default ndkVersion in app/build.gradle.kts. The Go build
-      # looks for this exact directory under $ANDROID_HOME/ndk.
+      # Must match the default ndkVersion in app/build.gradle.kts.
       - name: Set up Android NDK and build tools
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
