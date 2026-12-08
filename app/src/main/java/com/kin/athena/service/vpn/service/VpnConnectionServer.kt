@@ -140,22 +140,10 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         }
     }
 
-    override fun updateServerNames() {
-        launch(Dispatchers.IO) {
-            preferencesUseCases.loadSettings.execute().fold(
-                ifSuccess = { if (::tunnelManager.isInitialized) tunnelManager.setServerNames(serverNameMode(it)) },
-                ifFailure = { Logger.error("Failed to load settings for the server name checks: ${it.message}") }
-            )
-        }
-    }
-
-    // The engine's TLS server name checks for the settings
-    private fun serverNameMode(settings: Settings?): Int {
-        val addresses = if (settings?.blockedNameAddresses != false) TunnelManager.SERVER_NAME_ADDRESSES else 0
-        if (settings?.serverNameBlocking == false) return addresses
-        return addresses or TunnelManager.SERVER_NAME_CHECK or TunnelManager.SERVER_NAME_QUIC or
-            (if (settings?.serverNameBeforeConnect == true) TunnelManager.SERVER_NAME_EARLY else 0)
-    }
+    // The engine's TLS server name checks: blocked domains are also blocked by the server name an app's connection
+    // sends and by their addresses; servers are not held back until their name is read
+    private val serverNameMode = TunnelManager.SERVER_NAME_ADDRESSES or TunnelManager.SERVER_NAME_CHECK or
+        TunnelManager.SERVER_NAME_QUIC
 
     override fun setDnsBlocking(enabled: Boolean) {
         ruleManager.setDnsBlocking(enabled)
@@ -480,8 +468,8 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         connectionStateManager.setDnsSettings(automaticDns, captivePortalDns)
 
         // Initialize TunnelManager with the injected RuleHandler and user's DNS server
-        tunnelManager = TunnelManager(ruleManager, dnsServerV4, forwardIpv6, serverNameMode(settings))
-        Logger.debug { "[Vpn] Server name checks: mode ${serverNameMode(settings)}" }
+        tunnelManager = TunnelManager(ruleManager, dnsServerV4, forwardIpv6, serverNameMode)
+        Logger.debug { "[Vpn] Server name checks: mode $serverNameMode" }
         // The DNS of a captive network is set again once ConnectionStateManager sees one
         ruleManager.setCaptiveSignIn(false)
         // A DNS server on the LAN the user chose (a Pi-hole) says nothing about the internet connection, so its silence

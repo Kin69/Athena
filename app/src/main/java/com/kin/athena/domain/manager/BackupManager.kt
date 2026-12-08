@@ -87,10 +87,7 @@ class BackupManager @Inject constructor(
                     autoUpdateInterval = settings.autoUpdateInterval,
                     useNetworkDnsOnCaptivePortal = settings.useNetworkDnsOnCaptivePortal,
                     useNetworkDns = settings.useNetworkDns,
-                    allowIpv6 = settings.allowIpv6,
-                    serverNameBlocking = settings.serverNameBlocking,
-                    serverNameBeforeConnect = settings.serverNameBeforeConnect,
-                    blockedNameAddresses = settings.blockedNameAddresses
+                    allowIpv6 = settings.allowIpv6
                 )
             } else {
                 SettingsBackup(
@@ -120,10 +117,7 @@ class BackupManager @Inject constructor(
                     autoUpdateInterval = 24 * 60 * 60 * 1000L,
                     useNetworkDnsOnCaptivePortal = true,
                     useNetworkDns = true,
-                    allowIpv6 = false,
-                    serverNameBlocking = true,
-                    serverNameBeforeConnect = false,
-                    blockedNameAddresses = true
+                    allowIpv6 = false
                 )
             }
 
@@ -254,10 +248,7 @@ class BackupManager @Inject constructor(
                     autoUpdateInterval = s.autoUpdateInterval,
                     useNetworkDnsOnCaptivePortal = s.useNetworkDnsOnCaptivePortal,
                     useNetworkDns = s.useNetworkDns,
-                    allowIpv6 = s.allowIpv6,
-                    serverNameBlocking = s.serverNameBlocking,
-                    serverNameBeforeConnect = s.serverNameBeforeConnect,
-                    blockedNameAddresses = s.blockedNameAddresses
+                    allowIpv6 = s.allowIpv6
                 )
                 onSettingsRestored(settings)
             }

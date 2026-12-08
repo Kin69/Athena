@@ -62,12 +62,6 @@
     <string name="dns_automatic_desc">Use the DNS servers of the Wi-Fi or mobile network you are on</string>
     <string name="dns_captive_portal">Use network DNS on captive portals</string>
     <string name="dns_captive_portal_desc">Use the Wi-Fi\'s own DNS until you sign in to the network (hotels, airports), so the sign-in page can load.</string>
-    <string name="dns_server_names">Block by server name</string>
-    <string name="dns_server_names_desc">Also block listed domains when an app skips Athena\'s DNS, by the server name it sends when it opens a secure connection. Apps then use TCP instead of QUIC with servers Athena\'s DNS did not name.</string>
-    <string name="dns_server_names_early">Check before connecting</string>
-    <string name="dns_blocked_addresses">Block addresses of blocked domains</string>
-    <string name="dns_blocked_addresses_desc">Also block connections to the addresses of blocked domains, for apps that kept an address from before or got it elsewhere. A connection that names its server is judged by that name. Addresses that allowed domains or big CDNs share are never blocked.</string>
-    <string name="dns_server_names_early_desc">For servers Athena\'s DNS did not name, read the server name before connecting, so a blocked server never sees your connection. A server that is down then shows up as a reset connection.</string>
     <string name="dns_set_custom">Set your own DNS server</string>
     <string name="dns_invalid">Invalid DNS</string>
     <string name="dns_rebind_protection">DNS rebinding protection</string>

@@ -79,7 +79,6 @@ interface FirewallService {
     suspend fun updateDomains(progressCallback: (suspend (Int) -> Unit)? = null)
     fun updateHttpSettings()
     fun updateCaptivePortalDns()
-    fun updateServerNames()
     fun setDnsBlocking(enabled: Boolean)
     fun isDnsBlockingEnabled(): Boolean
 }
@@ -196,12 +195,6 @@ class FirewallManager @Inject constructor(
         Logger.debug { "[Fw] updateCaptivePortalDns service=${currentService.value?.javaClass?.simpleName}" }
         // Without a running VPN there is nothing to update: it reads the setting when it starts
         if (firewallStateManager.mode == FirewallMode.VPN) vpnServer?.updateCaptivePortalDns() else currentService.value?.updateCaptivePortalDns()
-    }
-
-    fun updateServerNames() {
-        Logger.debug { "[Fw] updateServerNames service=${currentService.value?.javaClass?.simpleName}" }
-        // Without a running VPN there is nothing to update: it reads the settings when it starts
-        if (firewallStateManager.mode == FirewallMode.VPN) vpnServer?.updateServerNames() else currentService.value?.updateServerNames()
     }
 
     fun updateIpv6() {
