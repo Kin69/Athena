@@ -217,11 +217,6 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.androidx.datastore.preferences)
 
-    // Retrofit
-    implementation(libs.retrofit)
-    implementation(libs.converter.gson)
-    implementation(libs.converter.scalars)
-
     // Notification
     implementation(libs.androidx.core)
 
@@ -233,7 +228,6 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.dnsjava)
-    implementation(libs.pcap4j.core)
 
     //Billing (Play Store only)
     "playstoreImplementation"(libs.billing)

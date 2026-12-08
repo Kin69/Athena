@@ -25,19 +25,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.kin.athena.BuildConfig
 import com.kin.athena.core.logging.Logger
-import javax.inject.Inject
 
-class FDroidBillingManager @Inject constructor(
-    private val context: Activity
-) : BillingInterface {
+class FDroidBillingManager : BillingInterface {
 
     var showKofiDialog by mutableStateOf(false)
         private set
     private var currentOnSuccess: (() -> Unit)? = null
 
-    override fun showPurchaseDialog(productId: String, onSuccess: () -> Unit) {
+    override fun showPurchaseDialog(activity: Activity, productId: String, onSuccess: () -> Unit) {
         Logger.info("F-Droid: Opening Ko-fi directly for $productId")
-        openKofiPage()
+        openKofiPage(activity)
     }
 
     override fun isReady(): Boolean = true
@@ -67,17 +64,17 @@ class FDroidBillingManager @Inject constructor(
         currentOnSuccess = null
     }
 
-    fun handleKofiClick() {
-        openKofiPage()
+    fun handleKofiClick(activity: Activity) {
+        openKofiPage(activity)
         dismissKofiDialog()
     }
 
-    private fun openKofiPage() {
+    private fun openKofiPage(activity: Activity) {
         try {
             val kofiUrl = BuildConfig.KOFI_URL
             if (kofiUrl.isNotEmpty()) {
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(kofiUrl))
-                context.startActivity(intent)
+                activity.startActivity(intent)
                 Logger.info("F-Droid: Opened Ko-fi page: $kofiUrl")
             } else {
                 Logger.error("F-Droid: Ko-fi URL not configured")

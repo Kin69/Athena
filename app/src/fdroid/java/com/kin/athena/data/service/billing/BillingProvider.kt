@@ -17,28 +17,15 @@
 
 package com.kin.athena.data.service.billing
 
-import android.app.Activity
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class BillingProvider @Inject constructor() {
-    
-    private var currentActivity: Activity? = null
-    private var currentBillingInterface: BillingInterface? = null
-    
-    fun setActivity(activity: Activity) {
-        if (currentActivity != activity) {
-            currentActivity = activity
-            currentBillingInterface = createBillingInterface(activity)
-        }
-    }
-    
-    fun getBillingInterface(): BillingInterface? {
-        return currentBillingInterface
-    }
-    
-    private fun createBillingInterface(activity: Activity): BillingInterface {
-        return FDroidBillingManager(activity)
+
+    private val billingManager = FDroidBillingManager()
+
+    fun getBillingInterface(): BillingInterface {
+        return billingManager
     }
 }

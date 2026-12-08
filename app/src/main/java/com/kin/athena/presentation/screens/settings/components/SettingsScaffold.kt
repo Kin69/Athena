@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.unit.dp
@@ -56,6 +57,7 @@ fun SettingsScaffold(
     )
 
     // Premium feature choice dialog
+    val activity = LocalActivity.current
     if (settings.showFeatureChoiceDialog.value) {
         settings.currentFeatureChoice.value?.let { choice ->
             PremiumFeatureChoiceDialog(
@@ -64,10 +66,10 @@ fun SettingsScaffold(
                 singleFeaturePrice = settings.getProductPrice(choice.productId),
                 fullPremiumPrice = settings.getProductPrice("all_features"),
                 onSingleFeaturePurchase = {
-                    settings.purchaseSingleFeature()
+                    settings.purchaseSingleFeature(activity)
                 },
                 onFullPremiumPurchase = {
-                    settings.purchaseFullPremium()
+                    settings.purchaseFullPremium(activity)
                 },
                 onDismiss = {
                     settings.dismissFeatureChoiceDialog()

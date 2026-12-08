@@ -17,11 +17,6 @@
     private boolean onBlockedAddress(java.lang.String, int, int, byte[], int, byte[], int);
 }
 
-# Gson fills the license response by field name. Retrofit's own rules cover LicenseApi.
--keep class com.kin.athena.data.remote.LicenseResponse { <fields>; <init>(...); }
--keep class com.kin.athena.data.remote.LicenseData { <fields>; <init>(...); }
--keep class com.kin.athena.data.remote.ActivationData { <fields>; <init>(...); }
-
 # SettingsRepositoryImpl stores each Settings field under the field's name, read by reflection
 -keepclassmembers class com.kin.athena.domain.model.Settings {
     <fields>;

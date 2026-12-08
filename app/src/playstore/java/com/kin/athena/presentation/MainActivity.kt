@@ -83,7 +83,6 @@ class MainActivity : AppCompatActivity() {
         if (exitIfRestrictedBackup()) return
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
-        billingProvider.setActivity(this)
         // Before Android 12 the splash screen is the activity's theme, held as before until the list's data is read
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             val holdUntil = SystemClock.uptimeMillis() + SPLASH_HOLD_MAX_MILLIS
@@ -152,6 +151,12 @@ class MainActivity : AppCompatActivity() {
             .start()
     }
 
+    override fun onStop() {
+        super.onStop()
+        // Billing is for the UI only: the Play billing connection does not stay with a VPN that runs on in the background
+        if (!isChangingConfigurations && ::billingProvider.isInitialized) billingProvider.release()
+    }
+
     override fun onDestroy() {
         splashHandler.removeCallbacks(removeSplashLate)
         splashView?.remove()
@@ -170,7 +175,7 @@ class MainActivity : AppCompatActivity() {
                 LaunchedEffect(Unit) {
                     try {
                         kotlinx.coroutines.withTimeoutOrNull(3000) {
-                            billingProvider.getBillingInterface()?.checkExistingPurchases {
+                            billingProvider.getBillingInterface().checkExistingPurchases {
                                 // User already owns premium, update settings
                                 if (!settings.value.premiumUnlocked) {
                                     Logger.info("Restoring premium purchase from Play Store")
