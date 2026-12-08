@@ -73,6 +73,3 @@ render.experimental.xml
 
 # Android Profiling
 *.hprof
-
-# Generated native libraries
-app/libs/

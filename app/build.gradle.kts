@@ -83,12 +83,6 @@ android {
             isDebuggable = true
         }
     }
-    
-    tasks.whenTaskAdded {
-        if (name.startsWith("merge") && name.contains("JniLibFolders")) {
-            dependsOn("buildGoLibraries")
-        }
-    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -113,48 +107,6 @@ android {
             )
         }
     }
-    sourceSets {
-        getByName("main") {
-            jniLibs.directories.add("libs/")
-        }
-    }
-    
-    tasks.register<Exec>("buildGoLibraries") {
-        group = "build"
-        description = "Build Go libraries for Android"
-        
-        val goDir = layout.projectDirectory.dir("src/main/go")
-        val libsDir = layout.projectDirectory.dir("libs")
-        
-        inputs.dir(goDir)
-        outputs.files(
-            libsDir.file("arm64-v8a/libnflog.so"),
-            libsDir.file("armeabi-v7a/libnflog.so")
-        )
-        outputs.upToDateWhen { false }
-        
-        workingDir(goDir)
-        environment("NDK_VERSION", athenaNdkVersion)
-        
-        val isWindows = org.gradle.internal.os.OperatingSystem.current().isWindows
-        val buildScript = if (isWindows) "build-android.bat" else "build-android.sh"
-        
-        if (isWindows) {
-            commandLine("cmd", "/c", buildScript)
-        } else {
-            commandLine("bash", buildScript)
-        }
-        
-        doFirst {
-            val buildScriptFile = goDir.file(buildScript).asFile
-            if (!buildScriptFile.exists()) {
-                throw GradleException("Build script $buildScript not found in ${goDir.asFile}")
-            }
-            
-            libsDir.dir("arm64-v8a").asFile.mkdirs()
-            libsDir.dir("armeabi-v7a").asFile.mkdirs()
-        }
-    }
     ksp {
         arg("dagger.fastInit", "enabled")
         arg("room.schemaLocation", "$projectDir/schemas")
@@ -172,6 +124,7 @@ android {
         }
     }
     packaging {
+        // Extracted to nativeLibraryDir, so root mode can run libnflog.so (an executable) from there
         jniLibs.useLegacyPackaging = true
     }
 }

@@ -37,3 +37,9 @@ endif()
 target_link_options(${CMAKE_PROJECT_NAME} PRIVATE
     -Wl,-z,max-page-size=16384
 )
+
+# Root mode's packet logger (nflog/nflog.c). An executable, named like a library so that it is
+# packaged in lib/<abi>/ and extracted to nativeLibraryDir, where NflogManager runs it with su.
+add_executable(nflog nflog/nflog.c)
+set_target_properties(nflog PROPERTIES OUTPUT_NAME "libnflog" SUFFIX ".so")
+target_link_options(nflog PRIVATE -Wl,-z,max-page-size=16384)
