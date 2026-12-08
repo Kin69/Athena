@@ -40,23 +40,16 @@ class DomainCacheService @Inject constructor(
     private val _isInitialized = MutableStateFlow(false)
     val isInitialized: StateFlow<Boolean> = _isInitialized
     
-    private var lastInitializationTime = 0L
-    private val CACHE_VALIDITY_MS = 5 * 60 * 1000L // 5 minutes
-    // Guarded by this: a list was added or removed while a load ran, which may have read the lists before the change
+    // Guarded by this: a load was asked for while one ran, which may have read the lists before the change or before
+    // the VPN retained the rules
     private var refreshPending = false
 
+    /** Loads the rules, or counts them when nothing checks names. Costs nothing when the lists did not change. */
     @Synchronized
     fun initializeGlobally() {
-        val currentTime = System.currentTimeMillis()
-
-        // Skip if recently initialized and still valid
-        if (_isInitialized.value && (currentTime - lastInitializationTime) < CACHE_VALIDITY_MS) {
-            Logger.debug("DomainCache: Using cached data (${(currentTime - lastInitializationTime) / 1000}s old)")
-            return
-        }
-
         if (_isLoading.value) {
-            Logger.debug("DomainCache: Already loading, skipping duplicate request")
+            Logger.debug("DomainCache: Already loading, loading again after it")
+            refreshPending = true
             return
         }
 
@@ -66,7 +59,6 @@ class DomainCacheService @Inject constructor(
             try {
                 ruleDatabase.initialize()
                 _isInitialized.value = true
-                lastInitializationTime = currentTime
                 Logger.info("DomainCache: Background initialization completed")
             } catch (e: Exception) {
                 Logger.error("DomainCache: Failed to initialize domains", e)
@@ -75,8 +67,8 @@ class DomainCacheService @Inject constructor(
                     _isLoading.value = false
                     if (refreshPending) {
                         refreshPending = false
-                        Logger.debug { "[Blocklist] Loading the lists again for a change made during the last load" }
-                        forceRefresh()
+                        Logger.debug { "[Blocklist] Loading the lists again for a request made during the last load" }
+                        initializeGlobally()
                     }
                 }
             }
@@ -86,18 +78,12 @@ class DomainCacheService @Inject constructor(
     fun invalidateCache() {
         Logger.info("DomainCache: Cache invalidated, will reload on next access")
         _isInitialized.value = false
-        lastInitializationTime = 0L
     }
     
     @Synchronized
     fun forceRefresh() {
         Logger.info("DomainCache: Force refresh requested")
         _isInitialized.value = false
-        lastInitializationTime = 0L
-        if (_isLoading.value) {
-            refreshPending = true
-            return
-        }
         initializeGlobally()
     }
 }

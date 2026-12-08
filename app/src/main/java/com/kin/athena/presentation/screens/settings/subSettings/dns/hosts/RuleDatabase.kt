@@ -46,6 +46,9 @@ class RuleDatabase {
 
         private val NO_HASHES = LongArray(0)
 
+        private val NOTHING_LOADED =
+            Snapshot(NO_HASHES, NO_HASHES, NO_HASHES, NO_HASHES, NO_HASHES, NO_HASHES, NO_HASHES, DomainPatterns.EMPTY, inputs = null)
+
         // What verdict() found for a name
         private const val UNLISTED = 0
         private const val BLOCKED = 1
@@ -56,6 +59,10 @@ class RuleDatabase {
 
         // Lists that ran out of memory are loaded again only when they change or after this time
         private const val OUT_OF_MEMORY_RETRY_MILLIS = 60 * 60 * 1000L
+
+        /** The users of [retain]: the VPN's DNS and server name checks, and root mode while it writes its hosts file */
+        const val USER_VPN = "vpn"
+        const val USER_HOSTS = "hosts"
 
         private fun hash(name: String, start: Int): Long {
             var hash = FNV_OFFSET
@@ -131,7 +138,7 @@ class RuleDatabase {
         }
     }
 
-    // Number of blocked names, shown on the DNS screen
+    // Number of blocked names, shown on the DNS screen. Kept when the rules are dropped, see [release].
     val blockedCount = MutableStateFlow(0)
 
     /**
@@ -148,6 +155,8 @@ class RuleDatabase {
         val important: LongArray,
         val listAllow: LongArray,
         val patterns: DomainPatterns,
+        // The inputs these rules were loaded from, null when they must be read again on the next load
+        val inputs: Long?,
     )
 
     /** A growable LongArray, so a list of a million names never holds a million boxed values. */
@@ -203,12 +212,15 @@ class RuleDatabase {
 
     // Replaced as a whole, so lookups on the tunnel thread never see a half-loaded rule set
     @Volatile
-    private var snapshot = Snapshot(NO_HASHES, NO_HASHES, NO_HASHES, NO_HASHES, NO_HASHES, NO_HASHES, NO_HASHES, DomainPatterns.EMPTY)
+    private var snapshot = NOTHING_LOADED
     private val requested = AtomicLong(0)
     private var completed = 0L // guarded by parseLock
 
-    // Guarded by parseLock: the inputs of the loaded rules, null when they must be read again on the next load
-    private var loadedInputs: Long? = null
+    // Guarded by itself: who checks names with the rules now, see retain()
+    private val users = HashSet<String>()
+
+    // Guarded by parseLock: the inputs [blockedCount] was counted from, also after the rules were dropped
+    private var countedInputs: Long? = null
 
     // Guarded by parseLock: the inputs of the last load that ran out of memory, and its SystemClock.elapsedRealtime()
     private var outOfMemoryInputs: Long? = null
@@ -324,6 +336,27 @@ class RuleDatabase {
     }
 
 
+    /**
+     * [user] checks names with the rules from now on (one of the USER_ constants): [initialize] loads them and they stay
+     * loaded until [release]. Without a user, a load only counts the rules for the DNS screen, as nothing checks names.
+     */
+    fun retain(user: String) {
+        val added = synchronized(users) { users.add(user) }
+        if (added) Logger.debug { "[Blocklist] Rules retained by $user" }
+    }
+
+    /** [user] no longer checks names. When it was the last one the rules are dropped; [blockedCount] stays. */
+    fun release(user: String) {
+        synchronized(users) {
+            if (!users.remove(user)) return
+            if (users.isNotEmpty()) return
+            snapshot = NOTHING_LOADED
+        }
+        Logger.debug { "[Blocklist] Rules released by $user, none loaded now" }
+    }
+
+    private fun isRetained(): Boolean = synchronized(users) { users.isNotEmpty() }
+
     @Throws(InterruptedException::class)
     suspend fun initialize(progressCallback: (suspend (Int) -> Unit)? = null) {
         val ticket = requested.incrementAndGet()
@@ -342,14 +375,15 @@ class RuleDatabase {
                 completed = covers
                 return@withLock
             }
-            // Also true when every download was answered "not modified"
-            if (inputs != null && inputs == loadedInputs) {
-                Logger.debug { "[Blocklist] Skipping rebuild, no list file or exception changed since the last load" }
+            // Also true when every download was answered "not modified". Without a user only the count is needed.
+            val keep = isRetained()
+            if (inputs != null && (inputs == snapshot.inputs || (!keep && inputs == countedInputs))) {
+                Logger.debug { "[Blocklist] Skipping rebuild, no list file or exception changed since the last load (keep=$keep)" }
                 completed = covers
                 return@withLock
             }
             try {
-                rebuild(inputs, progressCallback)
+                rebuild(inputs, keep, progressCallback)
             } catch (e: OutOfMemoryError) {
                 // The half-built rules are dropped and the loaded ones stay in use
                 Logger.error("Out of memory loading the domain rules, keeping the ${blockedCount.value} loaded ones", e)
@@ -408,7 +442,7 @@ class RuleDatabase {
     }
 
     @Throws(InterruptedException::class)
-    private suspend fun rebuild(inputs: Long?, progressCallback: (suspend (Int) -> Unit)?) {
+    private suspend fun rebuild(inputs: Long?, keep: Boolean, progressCallback: (suspend (Int) -> Unit)?) {
         val startedAt = System.currentTimeMillis()
 
         val sortedHostItems = config.hosts.items
@@ -417,12 +451,13 @@ class RuleDatabase {
             }
             .sortedBy { it.state.ordinal }
 
+        // The loaded rules keep blocking until the new ones replace them
         val build = Build(snapshot)
 
         val totalItems = sortedHostItems.size
         Logger.debug {
             "[Blocklist] Loading domain rules lists=$totalItems of ${config.hosts.items.size} " +
-                "exceptions=${config.hosts.exceptions.size}"
+                "exceptions=${config.hosts.exceptions.size} keep=$keep"
         }
         for ((index, item) in sortedHostItems.withIndex()) {
             if (Thread.interrupted()) {
@@ -459,6 +494,7 @@ class RuleDatabase {
         val withSubdomains = build.withSubdomains.toSortedArray(remove = build.badWithSubdomains.toSortedArray())
         val important = build.important.toSortedArray(remove = build.badImportant.toSortedArray())
         val patterns = build.patterns.build()
+        val loadedInputs = if (build.complete) inputs else null
         val newSnapshot = Snapshot(
             exact = exact,
             withSubdomains = withSubdomains,
@@ -468,9 +504,14 @@ class RuleDatabase {
             important = important,
             listAllow = build.listAllow.toSortedArray(remove = build.badListAllow.toSortedArray()),
             patterns = patterns,
+            inputs = loadedInputs,
         )
-        snapshot = newSnapshot
-        loadedInputs = if (build.complete) inputs else null
+        // A user that came while this load ran gets these rules; the old ones are let go here
+        val kept = synchronized(users) {
+            if (users.isNotEmpty()) snapshot = newSnapshot
+            users.isNotEmpty()
+        }
+        countedInputs = loadedInputs
         blockedCount.value = exact.size + withSubdomains.size + important.size
         val totalRules = exact.size + withSubdomains.size + important.size + patterns.templateCount + patterns.wildcardCount + patterns.regexCount
         val allowed = newSnapshot.allowExact.size + newSnapshot.allowWithSubdomains.size + newSnapshot.importantAllow.size + newSnapshot.listAllow.size
@@ -480,7 +521,8 @@ class RuleDatabase {
         )
         Logger.debug {
             "[Blocklist] Domain rules loaded in ${System.currentTimeMillis() - startedAt} ms " +
-                "(sort ${System.currentTimeMillis() - parsedAt} ms) hashBytes=${8L * (exact.size + withSubdomains.size + important.size + allowed)}"
+                "(sort ${System.currentTimeMillis() - parsedAt} ms) hashBytes=${8L * (exact.size + withSubdomains.size + important.size + allowed)} " +
+                "kept=$kept"
         }
     }
 
