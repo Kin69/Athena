@@ -46,8 +46,16 @@ class RuleDatabase {
 
         private val NO_HASHES = LongArray(0)
 
-        private val NOTHING_LOADED =
-            Snapshot(NO_HASHES, NO_HASHES, NO_HASHES, NO_HASHES, NO_HASHES, NO_HASHES, NO_HASHES, DomainPatterns.EMPTY, inputs = null)
+        private val NOTHING_LOADED = Hashes.NONE.let { none ->
+            Snapshot(none, none, none, none, none, none, none, DomainPatterns.EMPTY, inputs = null)
+        }
+
+        // The overflow of a HashList past its first array, in steps that are never copied to grow
+        private const val CHUNK_SIZE = 16384
+
+        // A reload is sized for the last load's lists plus this share (1/64), so lists that grew a little still fit
+        private const val ROOM_SHIFT = 6
+        private const val ROOM_MIN = 1024
 
         // What verdict() found for a name
         private const val UNLISTED = 0
@@ -72,19 +80,8 @@ class RuleDatabase {
             return hash
         }
 
-        private fun LongArray.hasHash(hash: Long): Boolean = isNotEmpty() && Arrays.binarySearch(this, hash) >= 0
-
-        /** [name] or one of its parent domains is listed. A single label such as "com" is never matched. */
-        private fun LongArray.hasDomainOrParent(name: String, nameHash: Long): Boolean {
-            if (isEmpty()) return false
-            if (hasHash(nameHash)) return true
-            var start = name.indexOf('.') + 1
-            while (start > 0 && name.indexOf('.', start) != -1) {
-                if (hasHash(hash(name, start))) return true
-                start = name.indexOf('.', start) + 1
-            }
-            return false
-        }
+        // The first array of a HashList that gets [size] hashes again
+        private fun room(size: Int): Int = if (size == 0) 0 else size + (size shr ROOM_SHIFT) + ROOM_MIN
 
         @Deprecated("Use BlocklistParser.parseLine() instead")
         fun parseLine(line: String): String? {
@@ -147,57 +144,132 @@ class RuleDatabase {
      * AdGuard Home: [importantAllow] ("@@||x^$important"), [important] ("||x^$important"), [listAllow] ("@@||x^").
      */
     private class Snapshot(
-        val exact: LongArray,
-        val withSubdomains: LongArray,
-        val allowExact: LongArray,
-        val allowWithSubdomains: LongArray,
-        val importantAllow: LongArray,
-        val important: LongArray,
-        val listAllow: LongArray,
+        val exact: Hashes,
+        val withSubdomains: Hashes,
+        val allowExact: Hashes,
+        val allowWithSubdomains: Hashes,
+        val importantAllow: Hashes,
+        val important: Hashes,
+        val listAllow: Hashes,
         val patterns: DomainPatterns,
         // The inputs these rules were loaded from, null when they must be read again on the next load
         val inputs: Long?,
     )
 
-    /** A growable LongArray, so a list of a million names never holds a million boxed values. */
+    /**
+     * The first [size] values of [values], sorted and without duplicates. The rest of [values] is room a load left
+     * unused, so the array it sorted in place is kept instead of a copy.
+     */
+    private class Hashes(private val values: LongArray, val size: Int) {
+        fun indexOf(hash: Long): Int = if (size == 0) -1 else Arrays.binarySearch(values, 0, size, hash)
+
+        fun has(hash: Long): Boolean = indexOf(hash) >= 0
+
+        /** [name] or one of its parent domains is listed. A single label such as "com" is never matched. */
+        fun hasDomainOrParent(name: String, nameHash: Long): Boolean {
+            if (size == 0) return false
+            if (has(nameHash)) return true
+            var start = name.indexOf('.') + 1
+            while (start > 0 && name.indexOf('.', start) != -1) {
+                if (has(hash(name, start))) return true
+                start = name.indexOf('.', start) + 1
+            }
+            return false
+        }
+
+        companion object {
+            val NONE = Hashes(NO_HASHES, 0)
+        }
+    }
+
+    /**
+     * Hashes as they are read: a first array of [capacity], then chunks that are never copied to grow, so a list of a
+     * million names never holds a million boxed values or two copies of itself.
+     */
     private class HashList(capacity: Int) {
-        private var hashes = LongArray(capacity.coerceAtLeast(16))
+        private var first = if (capacity > 0) LongArray(capacity) else NO_HASHES
+        private var chunks = ArrayList<LongArray>()
+        // False once dropping the duplicates of a full first array freed too little room to try again
+        private var compactable = true
         var size = 0
             private set
 
         fun add(hash: Long) {
-            if (size == hashes.size) {
-                hashes = hashes.copyOf(size + (size shr 1))
+            if (size == first.size && compactable && chunks.isEmpty() && size > 0) compact()
+            if (size < first.size) {
+                first[size++] = hash
+                return
             }
-            hashes[size++] = hash
+            val overflow = size - first.size
+            if (overflow % CHUNK_SIZE == 0) chunks.add(LongArray(CHUNK_SIZE))
+            chunks[overflow / CHUNK_SIZE][overflow % CHUNK_SIZE] = hash
+            size++
         }
 
-        /** Sorted, without duplicates and without the hashes in the sorted [remove]. Empties the list. */
-        fun toSortedArray(remove: LongArray = NO_HASHES): LongArray {
-            Arrays.sort(hashes, 0, size)
+        /**
+         * Lists that overlap, such as Pro and Pro++, repeat most names: a full first array drops its duplicates in
+         * place, so the rest of the names still fit in it.
+         */
+        private fun compact() {
+            Arrays.sort(first, 0, size)
             var count = 0
             for (i in 0 until size) {
+                if (count == 0 || first[count - 1] != first[i]) first[count++] = first[i]
+            }
+            compactable = size - count >= (first.size shr 4)
+            size = count
+        }
+
+        /**
+         * Sorted, without duplicates and without the hashes in the sorted [remove]. Empties the list. Sorted in place
+         * when everything fit in the first array, which a reload of the same lists does.
+         */
+        fun toSorted(remove: Hashes = Hashes.NONE): Hashes {
+            val hashes: LongArray
+            if (chunks.isEmpty()) {
+                hashes = first
+            } else {
+                // One exact copy; each part is let go once it is copied
+                hashes = LongArray(size)
+                System.arraycopy(first, 0, hashes, 0, first.size)
+                var at = first.size
+                first = NO_HASHES
+                for (i in chunks.indices) {
+                    val count = minOf(CHUNK_SIZE, size - at)
+                    System.arraycopy(chunks[i], 0, hashes, at, count)
+                    chunks[i] = NO_HASHES
+                    at += count
+                }
+            }
+            val total = size
+            first = NO_HASHES
+            chunks = ArrayList()
+            size = 0
+
+            Arrays.sort(hashes, 0, total)
+            var count = 0
+            for (i in 0 until total) {
                 val hash = hashes[i]
-                if ((count == 0 || hashes[count - 1] != hash) && !remove.hasHash(hash)) {
+                if ((count == 0 || hashes[count - 1] != hash) && !remove.has(hash)) {
                     hashes[count++] = hash
                 }
             }
-            val result = hashes.copyOf(count)
-            hashes = NO_HASHES
-            size = 0
-            return result
+            // Room left by the sizing (up to twice what room() adds, for lists that got a little shorter) is kept;
+            // more, as left by duplicates of lists that overlap, is not
+            val unused = hashes.size - count
+            return Hashes(if (unused <= (count shr (ROOM_SHIFT - 1)) + ROOM_MIN) hashes else hashes.copyOf(count), count)
         }
     }
 
-    // Sized from the last load, so a reload of the same lists does not grow the arrays step by step
-    private class Build(previous: Snapshot) {
-        val exact = HashList(previous.exact.size)
-        val withSubdomains = HashList(previous.withSubdomains.size)
-        val allowExact = HashList(previous.allowExact.size)
-        val allowWithSubdomains = HashList(previous.allowWithSubdomains.size)
-        val importantAllow = HashList(previous.importantAllow.size)
-        val important = HashList(previous.important.size)
-        val listAllow = HashList(previous.listAllow.size)
+    // Sized from the last load, so a reload of the same lists neither grows nor copies the arrays
+    private class Build(sizes: IntArray) {
+        val exact = HashList(room(sizes[0]))
+        val withSubdomains = HashList(room(sizes[1]))
+        val allowExact = HashList(room(sizes[2]))
+        val allowWithSubdomains = HashList(room(sizes[3]))
+        val importantAllow = HashList(room(sizes[4]))
+        val important = HashList(room(sizes[5]))
+        val listAllow = HashList(room(sizes[6]))
         val patterns = DomainPatterns.Builder()
 
         // The "$badfilter" rules of every list, applied when all lists are read
@@ -222,6 +294,9 @@ class RuleDatabase {
     // Guarded by parseLock: the inputs [blockedCount] was counted from, also after the rules were dropped
     private var countedInputs: Long? = null
 
+    // Guarded by parseLock: how many hashes the last load kept in each array, the sizes of the next one
+    private var lastSizes = IntArray(7)
+
     // Guarded by parseLock: the inputs of the last load that ran out of memory, and its SystemClock.elapsedRealtime()
     private var outOfMemoryInputs: Long? = null
     private var outOfMemoryAt = 0L
@@ -243,7 +318,7 @@ class RuleDatabase {
         val hostHash = hash(lowerHost, 0)
 
         // Check if whitelisted first
-        if (current.allowExact.hasHash(hostHash) || current.allowWithSubdomains.hasDomainOrParent(lowerHost, hostHash) ||
+        if (current.allowExact.has(hostHash) || current.allowWithSubdomains.hasDomainOrParent(lowerHost, hostHash) ||
             current.importantAllow.hasDomainOrParent(lowerHost, hostHash)
         ) {
             return ALLOWED
@@ -256,7 +331,7 @@ class RuleDatabase {
         }
 
         // Check the listed names
-        if (current.exact.hasHash(hostHash) || current.withSubdomains.hasDomainOrParent(lowerHost, hostHash)) {
+        if (current.exact.has(hostHash) || current.withSubdomains.hasDomainOrParent(lowerHost, hostHash)) {
             return BLOCKED
         }
 
@@ -279,8 +354,8 @@ class RuleDatabase {
 
         fun write(name: String) {
             val nameHash = hash(name, 0)
-            val i = Arrays.binarySearch(current.exact, nameHash)
-            val j = Arrays.binarySearch(current.withSubdomains, nameHash)
+            val i = current.exact.indexOf(nameHash)
+            val j = current.withSubdomains.indexOf(nameHash)
             if (i < 0 && j < 0) {
                 if (!writtenExtra.add(name)) return
             } else {
@@ -452,7 +527,7 @@ class RuleDatabase {
             .sortedBy { it.state.ordinal }
 
         // The loaded rules keep blocking until the new ones replace them
-        val build = Build(snapshot)
+        val build = Build(lastSizes)
 
         val totalItems = sortedHostItems.size
         Logger.debug {
@@ -490,22 +565,26 @@ class RuleDatabase {
         }
         val parsedAt = System.currentTimeMillis()
 
-        val exact = build.exact.toSortedArray()
-        val withSubdomains = build.withSubdomains.toSortedArray(remove = build.badWithSubdomains.toSortedArray())
-        val important = build.important.toSortedArray(remove = build.badImportant.toSortedArray())
+        val exact = build.exact.toSorted()
+        val withSubdomains = build.withSubdomains.toSorted(remove = build.badWithSubdomains.toSorted())
+        val important = build.important.toSorted(remove = build.badImportant.toSorted())
         val patterns = build.patterns.build()
         val loadedInputs = if (build.complete) inputs else null
         val newSnapshot = Snapshot(
             exact = exact,
             withSubdomains = withSubdomains,
-            allowExact = build.allowExact.toSortedArray(remove = deniedByException.toSortedArray()),
-            allowWithSubdomains = build.allowWithSubdomains.toSortedArray(),
-            importantAllow = build.importantAllow.toSortedArray(remove = build.badImportantAllow.toSortedArray()),
+            allowExact = build.allowExact.toSorted(remove = deniedByException.toSorted()),
+            allowWithSubdomains = build.allowWithSubdomains.toSorted(),
+            importantAllow = build.importantAllow.toSorted(remove = build.badImportantAllow.toSorted()),
             important = important,
-            listAllow = build.listAllow.toSortedArray(remove = build.badListAllow.toSortedArray()),
+            listAllow = build.listAllow.toSorted(remove = build.badListAllow.toSorted()),
             patterns = patterns,
             inputs = loadedInputs,
         )
+        // Without duplicates: a full first array drops them while it is read, see HashList.compact()
+        lastSizes = newSnapshot.run {
+            intArrayOf(exact.size, withSubdomains.size, allowExact.size, allowWithSubdomains.size, importantAllow.size, important.size, listAllow.size)
+        }
         // A user that came while this load ran gets these rules; the old ones are let go here
         val kept = synchronized(users) {
             if (users.isNotEmpty()) snapshot = newSnapshot

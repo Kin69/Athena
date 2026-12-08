@@ -417,25 +417,31 @@ object BlocklistParser {
             return false
         }
 
-        // Check each label - be more lenient, allow consecutive hyphens
-        val labels = domain.split(".")
-        for (label in labels) {
-            if (label.isEmpty() || label.length > 63) {
+        // Check each label - be more lenient, allow consecutive hyphens. Walked in place: no list or string per label.
+        var start = 0
+        while (true) {
+            var end = domain.indexOf('.', start)
+            if (end == -1) end = domain.length
+            val length = end - start
+            if (length == 0 || length > 63) {
                 return false
             }
 
             // Labels can only contain alphanumeric, hyphens, and underscores, so whitespace is invalid too
-            if (!label.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' || it == '-' }) {
-                return false
+            for (i in start until end) {
+                val c = domain[i]
+                if (!(c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '_' || c == '-')) {
+                    return false
+                }
             }
 
             // Cannot start or end with hyphen (but allow consecutive hyphens in middle)
-            if (label.startsWith("-") || label.endsWith("-")) {
+            if (domain[start] == '-' || domain[end - 1] == '-') {
                 return false
             }
+            if (end == domain.length) return true
+            start = end + 1
         }
-
-        return true
     }
 
     /**
