@@ -50,7 +50,7 @@ class LogRepositoryImpl @Inject constructor(
     private val wake = Channel<Unit>(Channel.CONFLATED)
     // A batch is written either before or after "delete all", never across it
     private val writeLock = Mutex()
-    // Writer coroutine only
+    // Writer coroutine, or under writeLock
     private var insertedSinceTrim = 0
     private var lastAgeTrim = 0L
     private var dropped = 0
@@ -82,6 +82,8 @@ class LogRepositoryImpl @Inject constructor(
     }
 
     override suspend fun getAllLogs(): Flow<List<Log>> {
+        // A full read includes what is still queued
+        writePending()
         return provider.logDao().getAllLogs()
     }
 
@@ -100,16 +102,20 @@ class LogRepositoryImpl @Inject constructor(
             wake.receive()
             delay(FLUSH_DELAY_MS)
             guarded("write packet logs") {
-                writeLock.withLock {
-                    val batch = synchronized(pending) { ArrayList(pending).also { pending.clear() } }
-                    if (batch.isNotEmpty()) {
-                        provider.logDao().insertLogs(batch)
-                        insertedSinceTrim += batch.size
-                    }
-                }
+                writePending()
                 val lost = synchronized(pending) { dropped.also { dropped = 0 } }
                 if (lost > 0) Logger.warn("Dropped $lost packet logs: the database fell behind")
                 trim(force = false)
+            }
+        }
+    }
+
+    private suspend fun writePending() {
+        writeLock.withLock {
+            val batch = synchronized(pending) { ArrayList(pending).also { pending.clear() } }
+            if (batch.isNotEmpty()) {
+                provider.logDao().insertLogs(batch)
+                insertedSinceTrim += batch.size
             }
         }
     }
