@@ -67,7 +67,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.kin.athena.presentation.navigation.routes.LogRoutes
 import com.kin.athena.presentation.screens.settings.subSettings.logs.components.NetworkStatsSection
@@ -84,11 +84,11 @@ fun LogsScreen(
     logsViewModel: LogsViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
-    val networkStats = logsViewModel.networkStats.collectAsState()
+    val networkStats = logsViewModel.networkStats.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
     val coroutineScope = rememberCoroutineScope()
 
-    val filteredLogs = logsViewModel.filteredLogs.collectAsState()
+    val filteredLogs = logsViewModel.filteredLogs.collectAsStateWithLifecycle()
 
     MaterialScaffold(
         topBar = {

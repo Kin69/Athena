@@ -18,15 +18,17 @@
 package com.kin.athena.presentation.screens.settings.subSettings.logs.viewModel
 
 import android.content.Context
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.kin.athena.core.utils.constants.AppConstants
 import com.kin.athena.core.utils.extensions.getAppNameFromPackage
 import com.kin.athena.core.utils.extensions.toFormattedDateTime
 import com.kin.athena.core.utils.extensions.uidToApplication
 import com.kin.athena.domain.model.Log
+import com.kin.athena.domain.model.LogIdRange
 import com.kin.athena.domain.model.NetworkStatsState
 import com.kin.athena.domain.usecase.log.LogUseCases
 import com.kin.athena.service.firewall.model.FirewallResult
@@ -34,14 +36,23 @@ import com.kin.athena.service.firewall.utils.FirewallStatus
 import com.kin.athena.service.utils.manager.FirewallManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import com.kin.athena.core.logging.Logger
@@ -54,18 +65,32 @@ class LogsViewModel @Inject constructor(
     private val firewallManager: FirewallManager,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
-    private val _logs: MutableState<List<List<Log>>> = mutableStateOf(emptyList())
-    val logs: State<List<List<Log>>> = _logs
-
-    private val _filteredLogs = MutableStateFlow<List<List<Log>>>(emptyList())
-    val filteredLogs: StateFlow<List<List<Log>>> = _filteredLogs.asStateFlow()
-
     private val _query = mutableStateOf("")
     val query: State<String> = _query
 
-    private val _networkStats = MutableStateFlow(NetworkStatsState())
-    val networkStats: StateFlow<NetworkStatsState> = _networkStats.asStateFlow()
+    // Kept while the screen is hidden, so coming back loads only what changed meanwhile
+    private val groups = LogGroups()
+    private val syncLock = Mutex()
 
+    // Filter results of the current query per group; a group that did not change keeps its list instance
+    private var filterQuery = ""
+    private var filterCache = IdentityHashMap<List<Log>, List<Log>>()
+
+    // The database is read only while the screen is visible (and 5 s after, for rotations)
+    private val groupedLogs = logsUseCases.observeLogRange.execute()
+        .distinctUntilChanged()
+        .conflate()
+        .mapNotNull { range -> sync(range) }
+
+    val filteredLogs: StateFlow<List<List<Log>>> = combine(groupedLogs, snapshotFlow { _query.value }) { logs, query ->
+        applyFilter(logs, query)
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    private var shownStats = NetworkStatsState()
+
+    @Volatile
     private var sessionStartTime: Long? = null
     
     // Performance optimization: Cache for statistics calculations
@@ -80,8 +105,29 @@ class LogsViewModel @Inject constructor(
     private var cacheHits = 0
     private var cacheMisses = 0
 
+    // Performance optimization: Implement batched updates for multiple rapid log insertions
+    @OptIn(FlowPreview::class)
+    val networkStats: StateFlow<NetworkStatsState> = combine(
+        filteredLogs,
+        firewallManager.rulesLoaded
+    ) { filteredLogs, _ ->
+        // Track pending updates for batching
+        pendingUpdates++
+
+        // Calculate stats based on filtered logs, firewall status is used in calculateNetworkStats
+        calculateNetworkStats(filteredLogs)
+    }
+        .distinctUntilChanged() // Only emit when stats actually change
+        .debounce(150) // Increased debounce time for better batching of rapid updates
+        // Performance optimization: Only update if we have significant changes or reached batch limit
+        .filter { stats -> shouldUpdateStats(stats) }
+        .onEach { stats ->
+            shownStats = stats
+            pendingUpdates = 0 // Reset batch counter
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), NetworkStatsState())
+
     init {
-        getLogs()
         observeFirewallStatus()
     }
 
@@ -98,19 +144,15 @@ class LogsViewModel @Inject constructor(
             }
             // Performance optimization: Clear cache when logs are deleted
             clearStatsCache()
-            getLogs()
         }
     }
 
     fun onQueryChanged(newQuery: String) {
         _query.value = newQuery
-        applyFilter()
     }
 
     fun clearQuery() {
         _query.value = ""
-        // Use applyFilter to ensure consistent filtering logic and trigger statistics update
-        applyFilter()
     }
 
     private fun calculateNetworkStats(logs: List<List<Log>>): NetworkStatsState {
@@ -217,7 +259,6 @@ class LogsViewModel @Inject constructor(
         return Pair(allowedCount, blockedCount)
     }
 
-    @OptIn(FlowPreview::class)
     private fun observeFirewallStatus() {
         viewModelScope.launch {
             // Track firewall status changes for session start time management
@@ -227,29 +268,6 @@ class LogsViewModel @Inject constructor(
                 clearStatsCache()
             }
         }
-        
-        viewModelScope.launch {
-            // Performance optimization: Implement batched updates for multiple rapid log insertions
-            combine(
-                _filteredLogs,
-                firewallManager.rulesLoaded
-            ) { filteredLogs, _ ->
-                // Track pending updates for batching
-                pendingUpdates++
-                
-                // Calculate stats based on filtered logs, firewall status is used in calculateNetworkStats
-                calculateNetworkStats(filteredLogs)
-            }
-            .distinctUntilChanged() // Only emit when stats actually change
-            .debounce(150) // Increased debounce time for better batching of rapid updates
-            .collect { stats ->
-                // Performance optimization: Only update if we have significant changes or reached batch limit
-                if (shouldUpdateStats(stats)) {
-                    _networkStats.value = stats
-                    pendingUpdates = 0 // Reset batch counter
-                }
-            }
-        }
     }
     
     /**
@@ -257,7 +275,7 @@ class LogsViewModel @Inject constructor(
      * Helps prevent excessive UI updates during rapid log insertions.
      */
     private fun shouldUpdateStats(newStats: NetworkStatsState): Boolean {
-        val currentStats = _networkStats.value
+        val currentStats = shownStats
         
         // Always update if firewall status changed
         if (currentStats.isFirewallActive != newStats.isFirewallActive) {
@@ -321,42 +339,30 @@ class LogsViewModel @Inject constructor(
         }
     }
 
-    private fun applyFilter() {
-        val currentQuery = query.value.trim()
-        val filteredResult = if (currentQuery.isEmpty()) {
-            _logs.value
-        } else {
-            // Performance optimization: Use more efficient filtering for large datasets
-            applyFilterOptimized(currentQuery)
+    private fun applyFilter(logs: List<List<Log>>, query: String): List<List<Log>> {
+        val currentQuery = query.trim()
+        if (currentQuery.isEmpty()) {
+            filterCache.clear()
+            return logs
         }
-        
-        // Update filtered logs StateFlow to trigger statistics recalculation
-        _filteredLogs.value = filteredResult
-    }
-    
-    /**
-     * Performance-optimized filtering for large log datasets.
-     * Reduces string operations and improves search efficiency.
-     */
-    private fun applyFilterOptimized(query: String): List<List<Log>> {
+        if (currentQuery != filterQuery) {
+            filterQuery = currentQuery
+            filterCache.clear()
+        }
         return PerformanceMonitor.measureTime("applyFilterOptimized") {
-            val lowerQuery = query.lowercase() // Convert once instead of per comparison
-            
-            // Use sequence for lazy evaluation with large datasets
-            _logs.value.asSequence()
-                .mapNotNull { group ->
-                    val filteredGroup = group.filter { log ->
-                        // Performance optimization: Early exit on first match
-                        matchesQuery(log, lowerQuery)
-                    }
-                    
-                    // Only return non-empty groups
-                    if (filteredGroup.isNotEmpty()) filteredGroup else null
-                }
-                .toList()
+            val lowerQuery = currentQuery.lowercase() // Convert once instead of per comparison
+            val next = IdentityHashMap<List<Log>, List<Log>>()
+            val filtered = logs.mapNotNull { group ->
+                val filteredGroup = filterCache[group] ?: group.filter { log -> matchesQuery(log, lowerQuery) }
+                next[group] = filteredGroup
+                // Only return non-empty groups
+                if (filteredGroup.isNotEmpty()) filteredGroup else null
+            }
+            filterCache = next
+            filtered
         }
     }
-    
+
     /**
      * Optimized query matching with early exit strategy.
      */
@@ -386,71 +392,41 @@ class LogsViewModel @Inject constructor(
         return formattedTime.contains(lowerQuery)
     }
 
-    private fun groupConsecutiveLogs(logs: List<Log>): List<List<Log>> {
-        return PerformanceMonitor.measureTime("groupConsecutiveLogs") {
-            // Performance optimization: Pre-filter and use more efficient grouping for large datasets
-            val validLogs = logs.filter { it.packageID != -1 }
-            if (validLogs.isEmpty()) return@measureTime emptyList()
-            
-            val groupedLogs = mutableListOf<MutableList<Log>>()
-            var currentPackageId = -1
-
-            for (log in validLogs) {
-                if (log.packageID != currentPackageId) {
-                    // Start new group
-                    currentPackageId = log.packageID
-                    groupedLogs.add(mutableListOf(log))
-                } else {
-                    // Add to current group
-                    groupedLogs.last().add(log)
-                }
-            }
-
-            // Performance optimization: Use more efficient deduplication for large groups
-            groupedLogs.map { group ->
-                if (group.size > 50) {
-                    // For large groups, use LinkedHashSet for better performance
-                    deduplicateLogsOptimized(group)
-                } else {
-                    // For small groups, use simple distinctBy
-                    group.distinctBy { log ->
-                        "${log.packageID}_${log.destinationIP}_${log.destinationPort}_${log.packetStatus}"
-                    }
-                }
-            }
-        }
-    }
-    
     /**
-     * Optimized deduplication for large log groups.
+     * Brings [groups] up to [range]: forgets the entries deleted from the database and reads only the newer ones,
+     * at most [AppConstants.DatabaseConstants.MAX_LOGS]. Returns the groups, or null when nothing could be read.
      */
-    private fun deduplicateLogsOptimized(logs: List<Log>): List<Log> {
-        val seen = LinkedHashSet<String>()
-        val result = mutableListOf<Log>()
-        
-        for (log in logs) {
-            val key = "${log.packageID}_${log.destinationIP}_${log.destinationPort}_${log.packetStatus}"
-            if (seen.add(key)) {
-                result.add(log)
-            }
+    private suspend fun sync(range: LogIdRange): List<List<Log>>? = syncLock.withLock {
+        val first = range.firstId
+        val last = range.lastId
+        if (first == null || last == null) {
+            groups.clear()
+            return@withLock groups.snapshot()
         }
-        
-        return result
-    }
-
-    private fun getLogs() {
-        viewModelScope.launch {
-            logsUseCases.getLogs.execute().fold(
-                ifSuccess = { logsUpdated ->
-                    logsUpdated?.collect { logs ->
-                        val groupedLogs = groupConsecutiveLogs(logs).reversed()
-                        _logs.value = groupedLogs
-                        _filteredLogs.value = groupedLogs // Set initial filtered logs immediately
-                        // Apply filter which will update _filteredLogs and trigger statistics recalculation
-                        applyFilter()
-                    }
+        if (last < groups.lastId) groups.clear()
+        val windowStart = maxOf(first, last - AppConstants.DatabaseConstants.MAX_LOGS + 1)
+        var after = maxOf(groups.lastId, windowStart - 1)
+        val added = ArrayList<Log>()
+        while (after < last) {
+            val chunk = logsUseCases.getLogsAfter.execute(after, LOAD_CHUNK).fold(
+                ifSuccess = { it },
+                ifFailure = { error ->
+                    Logger.error("Failed to load packet logs: ${error.message}")
+                    return@withLock null
                 }
             )
+            if (chunk.isEmpty()) break
+            added.addAll(chunk)
+            after = chunk.last().id
         }
+        // Nothing suspends below, so a cancelled sync leaves the groups as they were
+        groups.dropBefore(windowStart)
+        groups.append(added)
+        groups.snapshot()
+    }
+
+    private companion object {
+        const val STOP_TIMEOUT_MS = 5_000L
+        const val LOAD_CHUNK = 2_000
     }
 }

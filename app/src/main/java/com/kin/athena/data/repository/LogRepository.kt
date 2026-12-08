@@ -21,6 +21,7 @@ import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.constants.AppConstants
 import com.kin.athena.data.local.provider.DatabaseProvider
 import com.kin.athena.domain.model.Log
+import com.kin.athena.domain.model.LogIdRange
 import com.kin.athena.domain.repository.LogRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -82,6 +83,14 @@ class LogRepositoryImpl @Inject constructor(
 
     override suspend fun getAllLogs(): Flow<List<Log>> {
         return provider.logDao().getAllLogs()
+    }
+
+    override suspend fun getLogsAfter(afterId: Int, limit: Int): List<Log> {
+        return provider.logDao().getLogsAfter(afterId, limit)
+    }
+
+    override fun observeLogIdRange(): Flow<LogIdRange> {
+        return provider.logDao().observeLogIdRange()
     }
 
     private suspend fun writeLoop() {

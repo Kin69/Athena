@@ -46,8 +46,14 @@ interface LogDao {
     @Query("SELECT * FROM logs")
     fun getAllLogs(): Flow<List<Log>>
 
+    @Query("SELECT * FROM logs WHERE id > :afterId ORDER BY id LIMIT :limit")
+    suspend fun getLogsAfter(afterId: Int, limit: Int): List<Log>
+
     @Query("SELECT MIN(id) AS first_id, MAX(id) AS last_id FROM logs")
     suspend fun getLogIdRange(): LogIdRange
+
+    @Query("SELECT MIN(id) AS first_id, MAX(id) AS last_id FROM logs")
+    fun observeLogIdRange(): Flow<LogIdRange>
 
     // Ids follow the insert order, so the scan stops at the first entry that is young enough
     @Query("SELECT id FROM logs WHERE packet_time >= :since ORDER BY id LIMIT 1")

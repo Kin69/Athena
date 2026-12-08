@@ -26,6 +26,8 @@ import com.kin.athena.domain.usecase.log.DeleteLog
 import com.kin.athena.domain.usecase.log.DeleteLogs
 import com.kin.athena.domain.usecase.log.GetLog
 import com.kin.athena.domain.usecase.log.GetLogs
+import com.kin.athena.domain.usecase.log.GetLogsAfter
+import com.kin.athena.domain.usecase.log.ObserveLogRange
 import com.kin.athena.domain.usecase.log.LogUseCases
 import dagger.Module
 import dagger.Provides
@@ -54,7 +56,9 @@ object LogModule {
             deleteLog = DeleteLog(repository),
             getLog = GetLog(repository),
             addLog = AddLog(repository),
-            deleteLogs = DeleteLogs(repository)
+            deleteLogs = DeleteLogs(repository),
+            getLogsAfter = GetLogsAfter(repository),
+            observeLogRange = ObserveLogRange(repository)
         )
     }
 }
