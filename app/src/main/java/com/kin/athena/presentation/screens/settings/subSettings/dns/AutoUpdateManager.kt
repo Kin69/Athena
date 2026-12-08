@@ -21,7 +21,6 @@ import android.content.Context
 import androidx.work.Data
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.RuleDatabaseUpdateWorker
@@ -34,30 +33,6 @@ object AutoUpdateManager {
 
     private const val AUTO_UPDATE_TAG = "auto_update_blocklists"
     private const val AUTO_UPDATE_WORK = "auto_update_blocklists"
-
-    fun initializeAutoUpdate(context: Context, enabled: Boolean, intervalMs: Long) {
-        Logger.debug { "[Blocklist] Auto-update init enabled=$enabled intervalMs=$intervalMs" }
-        if (!enabled) {
-            cancelAutoUpdate(context)
-            return
-        }
-
-        val workManager = WorkManager.getInstance(context)
-
-        // Check if auto-update worker is already scheduled
-        val existingWork = workManager.getWorkInfosByTag(AUTO_UPDATE_TAG)
-        try {
-            if (existingWork.get().any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING }) {
-                Logger.debug { "[Blocklist] Auto-update already scheduled" }
-                return
-            }
-        } catch (e: Exception) {
-            // Proceed with scheduling if check fails
-            Logger.debug(e) { "[Blocklist] Cannot check the scheduled auto-update, scheduling it again" }
-        }
-
-        scheduleAutoUpdateWorker(context, intervalMs)
-    }
 
     /**
      * Keeps the auto-update that is queued or running when it already has this interval. A new schedule runs at once,

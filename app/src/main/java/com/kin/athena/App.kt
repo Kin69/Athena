@@ -28,10 +28,15 @@ import androidx.work.Configuration
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.data.cache.DomainCacheService
 import com.kin.athena.data.service.PackageScanner
+import com.kin.athena.di.firewall.RulesModule
+import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
 import com.kin.athena.presentation.screens.settings.subSettings.dns.AutoUpdateManager
 import com.kin.athena.service.root.RootFirewall
 import com.kin.athena.service.shizuku.ShizukuFirewallController
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltAndroidApp
@@ -51,6 +56,13 @@ class App : Application(), Configuration.Provider {
 
     @Inject
     lateinit var rootFirewall: RootFirewall
+
+    @Inject
+    lateinit var preferencesUseCases: PreferencesUseCases
+
+    @Inject
+    @RulesModule.ApplicationScope
+    lateinit var externalScope: CoroutineScope
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
@@ -75,10 +87,9 @@ class App : Application(), Configuration.Provider {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || getProcessName() == packageName) {
             shizukuController.attach()
             rootFirewall.attach()
+            // Also after an app update, and for work an older version queued with another interval
+            scheduleAutoUpdate()
         }
-
-        // Initialize auto-update on app startup
-        initializeAutoUpdate()
         
         // Don't initialize domains on app startup - they'll be loaded when needed
         // This significantly improves app startup time
@@ -89,16 +100,13 @@ class App : Application(), Configuration.Provider {
         // 4. Auto-update worker runs
     }
     
-    private fun initializeAutoUpdate() {
-        try {
-            // Use default interval of 15 minutes if settings aren't available yet
-            // The actual interval and enabled state will be updated when settings are loaded
-            val defaultInterval = 15 * 60 * 1000L // 15 minutes
-            val defaultEnabled = true // Default to enabled
-            AutoUpdateManager.initializeAutoUpdate(this, defaultEnabled, defaultInterval)
-        } catch (e: Exception) {
-            // Silently handle initialization errors
-            Logger.debug(e) { "[App] Auto-update initialization failed" }
+    // The blocklists' auto-update as Settings say: on or off, and its interval. Kept as it is when it already matches.
+    private fun scheduleAutoUpdate() {
+        externalScope.launch(Dispatchers.IO) {
+            preferencesUseCases.loadSettings.execute().fold(
+                ifSuccess = { AutoUpdateManager.ensureAutoUpdateScheduled(this@App, it.autoUpdateInterval, it.autoUpdateEnabled) },
+                ifFailure = { Logger.error("Failed to load settings for the blocklist auto-update: ${it.message}") }
+            )
         }
     }
 

@@ -257,8 +257,8 @@ class TestControl @Inject constructor(
     }
 
     /**
-     * App.onCreate schedules the auto-update again at every process start unless one is queued, and its first run
-     * downloads the lists at once. A placeholder in its place that runs in ten years keeps the lists as SET left them.
+     * The auto-update's first run downloads the lists at once. A placeholder in its place that runs in ten years keeps
+     * the lists as SET left them. With the auto-update off in Settings, App.onCreate removes it and nothing is queued.
      */
     private fun freezeLists() {
         AutoUpdateManager.cancelAutoUpdate(context)
@@ -273,6 +273,9 @@ class TestControl @Inject constructor(
     private suspend fun isFrozen(): Boolean {
         val queued = WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(AUTO_UPDATE_WORK).first()
             .filter { !it.state.isFinished }
+        if (queued.isEmpty()) {
+            return preferencesUseCases.loadSettings.execute().fold(ifSuccess = { !it.autoUpdateEnabled }, ifFailure = { false })
+        }
         return queued.size == 1 && FrozenListsWorker::class.java.name in queued[0].tags
     }
 

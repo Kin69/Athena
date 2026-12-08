@@ -87,9 +87,15 @@ class HostsManager @Inject constructor(
                 return@withLock
             }
 
-            ruleDatabase.initialize()
-            val count = withContext(Dispatchers.IO) {
-                temp.bufferedWriter().use { ruleDatabase.writeHosts(it, allowlist::matches, blocklist) }
+            // Loaded for the hosts file only: the kernel reads the names from it, so the rules are dropped once it is written
+            val count = try {
+                ruleDatabase.retain(RuleDatabase.USER_HOSTS)
+                ruleDatabase.initialize()
+                withContext(Dispatchers.IO) {
+                    temp.bufferedWriter().use { ruleDatabase.writeHosts(it, allowlist::matches, blocklist) }
+                }
+            } finally {
+                ruleDatabase.release(RuleDatabase.USER_HOSTS)
             }
             if (StatFs(context.filesDir.path).availableBytes < temp.length() + FREE_SPACE_MARGIN) {
                 throw HostsException("Not enough free space for ${temp.length() / 1024} KB")

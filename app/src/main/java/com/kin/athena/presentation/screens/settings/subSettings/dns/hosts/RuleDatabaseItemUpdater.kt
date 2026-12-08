@@ -163,6 +163,8 @@ class RuleDatabaseItemUpdate(
         try {
             singleWriterMultipleReaderFile.openRead().close()
             connection.ifModifiedSince = file.lastModified()
+            // Servers without Last-Modified, such as raw.githubusercontent.com, answer "not modified" to the ETag only
+            FileHelper.readItemETag(file)?.let { connection.setRequestProperty("If-None-Match", it) }
         } catch (e: IOException) {
             Logger.debug { "[Blocklist] ${item.title}: no local copy yet, full download (${e.message})" }
         }
@@ -239,7 +241,7 @@ class RuleDatabaseItemUpdate(
             }
             // The rules are loaded again only when the content changed, not when the same bytes were downloaded again
             val hash = digest.digest().joinToString("") { "%02x".format(it) }
-            FileHelper.writeItemHash(file, hash, rules)
+            FileHelper.writeItemHash(file, hash, rules, connection.getHeaderField("ETag"))
             Logger.debug { "[Blocklist] ${item.title}: content ${if (hash == previousHash) "unchanged" else "changed"}" }
         } finally {
             if (outStream != null) {

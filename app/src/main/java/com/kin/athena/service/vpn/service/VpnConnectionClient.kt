@@ -36,6 +36,7 @@ import com.kin.athena.core.logging.Logger
 import com.kin.athena.data.service.ConnectionStateManager
 import com.kin.athena.domain.model.Settings
 import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
+import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.RuleDatabase
 import com.kin.athena.service.utils.manager.FirewallManager
 import com.kin.athena.service.utils.manager.StartSource
 import com.kin.athena.service.utils.manager.VpnManager
@@ -68,6 +69,7 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
     @Inject lateinit var preferencesUseCases: PreferencesUseCases
     @Inject lateinit var applicationUseCases: com.kin.athena.domain.usecase.application.ApplicationUseCases
     @Inject lateinit var domainCacheService: com.kin.athena.data.cache.DomainCacheService
+    @Inject lateinit var ruleDatabase: RuleDatabase
     @Inject lateinit var connectionStateManager: ConnectionStateManager
     @Inject lateinit var firewallManager: FirewallManager
 
@@ -205,7 +207,8 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
         }
         Logger.debug { "[Vpn] Client starting: no VPN interface yet, source=${source.tag}" }
         val error = try {
-            // Initialize domain cache when VPN starts (lazy loading)
+            // The DNS and server name checks use the rules while the VPN runs: loaded now, dropped in stopVpn
+            ruleDatabase.retain(RuleDatabase.USER_VPN)
             domainCacheService.initializeGlobally()
 
             if (configureAndStartVpn(loadBypassApps())) null else "establish() returned null"
@@ -435,6 +438,8 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
         vpnInterface.closeSafely()
         vpnInterface = null
         runningSince = null
+        // Nothing checks names until the next start
+        if (::ruleDatabase.isInitialized) ruleDatabase.release(RuleDatabase.USER_VPN)
         if (shouldStopSelf) {
             isStoppedBySelf = true
             stopSelf()
