@@ -57,7 +57,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.asImageBitmap
+import com.kin.athena.data.cache.AppIcon
+import com.kin.athena.presentation.components.rememberAppIcon
+import com.kin.athena.presentation.components.rememberIconRequest
+import com.kin.athena.presentation.components.rememberImage
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -70,11 +73,9 @@ import androidx.navigation.NavController
 import com.kin.athena.R
 import com.kin.athena.service.shizuku.BlockKind
 import com.kin.athena.core.utils.extensions.getAppNameFromPackage
-import com.kin.athena.core.utils.extensions.getApplicationIcon
 import com.kin.athena.core.utils.extensions.getApplicationName
 import com.kin.athena.core.utils.extensions.getPermissions
 import com.kin.athena.core.utils.extensions.safeNavigate
-import com.kin.athena.core.utils.extensions.toBitmap
 import com.kin.athena.core.utils.extensions.toFormattedDateTime
 import com.kin.athena.core.utils.extensions.toPackageInfo
 import com.kin.athena.domain.model.Application
@@ -141,23 +142,29 @@ private fun PackageDetails(
     val packageInfo = packageEntity.toPackageInfo(context.packageManager)
     val title = packageEntity.getApplicationName(context.packageManager)
 
-    val icon = packageEntity.getApplicationIcon(
-        context.packageManager,
-        tintColor = MaterialTheme.colorScheme.onSurface.toArgb(),
+    val iconRequest = rememberIconRequest(
+        size = 68.dp,
         useDynamicIcon = settings.settings.value.useDynamicIcons,
-        context
+        tintColor = MaterialTheme.colorScheme.onSurface
     )
+    val icon = rememberAppIcon(homeViewModel.iconCache, packageEntity, iconRequest)
 
     @Composable
     fun showIcon() {
-        icon?.let {
+        // Its space is kept while it loads, so the title does not move
+        if (icon != AppIcon.Missing) {
             Spacer(modifier = Modifier.height(48.dp))
-            Image(
-                bitmap = icon.toBitmap().asImageBitmap(),
-                contentDescription = null,
-                modifier = Modifier
-                    .size(68.dp)
-            )
+            val image = icon.rememberImage()
+            if (image != null) {
+                Image(
+                    bitmap = image,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(68.dp)
+                )
+            } else {
+                Spacer(modifier = Modifier.size(68.dp))
+            }
             Spacer(modifier = Modifier.height(16.dp))
         }
     }

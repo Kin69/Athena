@@ -21,11 +21,13 @@ import android.os.Build
 import android.app.Activity
 import android.app.Application
 import android.app.Service
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.os.Process
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.kin.athena.core.logging.Logger
+import com.kin.athena.data.cache.AppIconCache
 import com.kin.athena.data.cache.DomainCacheService
 import com.kin.athena.data.service.PackageScanner
 import com.kin.athena.di.firewall.RulesModule
@@ -63,6 +65,9 @@ class App : Application(), Configuration.Provider {
     @Inject
     @RulesModule.ApplicationScope
     lateinit var externalScope: CoroutineScope
+
+    @Inject
+    lateinit var appIconCache: AppIconCache
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
@@ -107,6 +112,16 @@ class App : Application(), Configuration.Provider {
                 ifSuccess = { AutoUpdateManager.ensureAutoUpdateScheduled(this@App, it.autoUpdateInterval, it.autoUpdateEnabled) },
                 ifFailure = { Logger.error("Failed to load settings for the blocklist auto-update: ${it.message}") }
             )
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        Logger.debug { "[App] onTrimMemory level=$level" }
+        // The UI is hidden or the process is in the background: its caches go, what the VPN uses stays
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            val released = appIconCache.clear()
+            Logger.debug { "[App] Released ${released / 1024} KB of app icons" }
         }
     }
 

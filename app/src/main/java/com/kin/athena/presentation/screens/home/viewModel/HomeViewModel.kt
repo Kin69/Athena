@@ -18,13 +18,9 @@
 package com.kin.athena.presentation.screens.home.viewModel
 
 import android.content.Context
-import android.graphics.drawable.Drawable
 import android.os.Process
 import android.os.SystemClock
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kin.athena.core.utils.Result
@@ -33,8 +29,8 @@ import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.RootAccess
 import com.kin.athena.core.utils.RootShell
 import com.kin.athena.core.utils.extensions.currentApplication
-import com.kin.athena.core.utils.extensions.getApplicationIcon
 import com.kin.athena.core.utils.extensions.refreshUpdatedApplication
+import com.kin.athena.data.cache.AppIconCache
 import com.kin.athena.data.service.PackageScanner
 import com.kin.athena.domain.model.Application
 import com.kin.athena.domain.model.PackageChange
@@ -71,7 +67,8 @@ class HomeViewModel @Inject constructor(
     val firewallManager: FirewallManager,
     val shizukuController: ShizukuFirewallController,
     val rootFirewall: RootFirewall,
-    private val hostsManager: HostsManager
+    private val hostsManager: HostsManager,
+    val iconCache: AppIconCache
 ) : ViewModel() {
     
     // Professional state management
@@ -123,12 +120,8 @@ class HomeViewModel @Inject constructor(
     private val _savedScrollOffset = mutableStateOf(0)
     val savedScrollOffset: State<Int> = _savedScrollOffset
 
-    // Icon cache
-    val iconMap: MutableState<Map<String, Drawable?>> = mutableStateOf(emptyMap())
-    
-    // Track icon loading to prevent duplicates
-    private var iconLoadingJob: Job? = null
-    private var lastIconLoadSize = 0
+    // Loads icons of rows below the screen ahead of them, see prefetchIcons()
+    private var iconPrefetchJob: Job? = null
     
     // Throttle refresh calls
     private var lastRefreshTime = 0L
@@ -519,84 +512,19 @@ class HomeViewModel @Inject constructor(
         if (_applicationState.value !is ApplicationListState.Success) requestPackageScan()
     }
 
-    fun loadIcons(applications: List<Application>, settingsViewModel: SettingsViewModel, color: Color) {
-        // Prevent duplicate icon loading. The same size is not enough: an install plus an uninstall, or an update that
-        // dropped an icon, keep the size, and rows without an icon are not drawn.
-        if (applications.size == lastIconLoadSize && applications.all { iconMap.value.containsKey(it.packageID) }) {
-            return // Same size, likely a duplicate call
-        }
-        
-        // Cancel previous icon loading job
-        iconLoadingJob?.cancel()
-        
-        iconLoadingJob = viewModelScope.launch(Dispatchers.IO) {
-            val existingIcons = iconMap.value
-            
-            // Only load icons for new applications
-            val newApps = applications.filter { !existingIcons.containsKey(it.packageID) }
-            if (newApps.isEmpty()) {
-                lastIconLoadSize = applications.size
-                return@launch
-            }
-            
-            // Prioritize the first 15 applications for immediate loading
-            val priorityApps = newApps.take(15)
-            val remainingApps = newApps.drop(15)
-            
-            // Load priority apps first (first 15) with no delay
-            if (priorityApps.isNotEmpty()) {
-                val priorityIcons = priorityApps.mapNotNull { application ->
-                    try {
-                        val icon = application.getApplicationIcon(
-                            context.packageManager,
-                            tintColor = color.toArgb(),
-                            useDynamicIcon = settingsViewModel.settings.value.useDynamicIcons,
-                            context
-                        )
-                        application.packageID to icon
-                    } catch (e: Exception) {
-                        Logger.error("Failed to load icon for ${application.packageID}: ${e.message}", e)
-                        application.packageID to null
-                    }
-                }.toMap()
-                
-                // Update priority icons immediately
-                iconMap.value = iconMap.value + priorityIcons
-                Logger.info("HomeViewModel: Loaded ${priorityIcons.size} priority icons (total apps: ${applications.size})")
-            }
-            
-            // Load remaining icons in background with delays
-            if (remainingApps.isNotEmpty()) {
-                remainingApps.chunked(3).forEachIndexed { index, chunk ->
-                    delay(100) // Increased delay to reduce background loading frequency
-                    
-                    val chunkIcons = chunk.mapNotNull { application ->
-                        try {
-                            val icon = application.getApplicationIcon(
-                                context.packageManager,
-                                tintColor = color.toArgb(),
-                                useDynamicIcon = settingsViewModel.settings.value.useDynamicIcons,
-                                context
-                            )
-                            application.packageID to icon
-                        } catch (e: Exception) {
-                            Logger.error("Failed to load icon for ${application.packageID}: ${e.message}", e)
-                            application.packageID to null
-                        }
-                    }.toMap()
-                    
-                    // Update icons incrementally
-                    iconMap.value = iconMap.value + chunkIcons
-                }
-            }
-            
-            lastIconLoadSize = applications.size
-        }
+    /** Loads the icons of [applications] ahead of their rows, as many as [iconCache] holds; each row loads its own too */
+    fun prefetchIcons(applications: List<Application>, request: AppIconCache.Request) {
+        iconPrefetchJob?.cancel()
+        iconPrefetchJob = viewModelScope.launch { iconCache.prefetch(applications, request) }
     }
 
     private fun createAppChangeCallback() = object : AppChangeCallback {
         override fun onAppInstalled(packageName: String?) {
-            packageName?.let { addPackageByName(it) }
+            packageName?.let {
+                // A row kept by pm uninstall -k had no icon
+                iconCache.remove(it)
+                addPackageByName(it)
+            }
         }
 
         override fun onAppUninstalled(packageName: String?, dataRemoved: Boolean) {
@@ -608,7 +536,7 @@ class HomeViewModel @Inject constructor(
                     }.fold(
                         ifSuccess = {
                             // A row kept by pm uninstall -k has no icon any more and is hidden; a reinstall loads a new one
-                            iconMap.value = iconMap.value - pkg
+                            iconCache.remove(pkg)
                             refreshList(debounceMillis = PACKAGE_EVENT_DEBOUNCE_MS)
                         },
                         ifFailure = { error -> Logger.error("Failed to remove application $pkg: ${error.message}") }
@@ -624,7 +552,7 @@ class HomeViewModel @Inject constructor(
                         context.packageManager.refreshUpdatedApplication(it, applicationUseCases, by = "ui")
                     }
                     // The update may bring a new icon
-                    iconMap.value = iconMap.value - it
+                    iconCache.remove(it)
                     refreshList(debounceMillis = PACKAGE_EVENT_DEBOUNCE_MS)
                 }
             }
@@ -677,6 +605,8 @@ class HomeViewModel @Inject constructor(
         // Registered on the application context: without this it outlives the ViewModel and every new one adds another
         appChangeReceiver?.unregister(context)
         appChangeReceiver = null
+        // The activity is gone for good: its icons are not needed until it comes back
+        iconCache.clear()
     }
 
     private companion object {
