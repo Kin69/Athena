@@ -61,6 +61,9 @@ class RuleDatabaseUpdateWorker @AssistedInject constructor(
         // One queue for the refreshes and list updates, so their downloads and reloads never run side by side
         private const val UPDATE_WORK = "blocklist_update"
         private const val KEY_ALL_FAILED = "all_failed"
+        private const val KEY_AUTO_UPDATE = "auto_update"
+        // The auto-update as one of the queued updates, see enqueueAutoUpdate
+        private const val KEY_QUEUED = "queued"
 
         /** Downloads every list and reloads the rules. A refresh or list update that is already queued or running covers it. */
         fun enqueueRefresh(context: Context) {
@@ -78,6 +81,18 @@ class RuleDatabaseUpdateWorker @AssistedInject constructor(
             return request.id
         }
 
+        /**
+         * The periodic auto-update's run only queues the update behind the refreshes and list updates, so the two
+         * never download the same lists or reload the rules side by side.
+         */
+        private fun enqueueAutoUpdate(context: Context) {
+            val request = OneTimeWorkRequestBuilder<RuleDatabaseUpdateWorker>()
+                .setInputData(workDataOf(KEY_AUTO_UPDATE to true, KEY_QUEUED to true))
+                .build()
+            Logger.debug { "[Blocklist] Auto-update queued work=${request.id}" }
+            WorkManager.getInstance(context).enqueueUniqueWork(UPDATE_WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+        }
+
         /** The update finished and at least one of its lists was downloaded or already up to date. */
         fun isSuccessful(workInfo: WorkInfo): Boolean =
             workInfo.state == WorkInfo.State.SUCCEEDED && !workInfo.outputData.getBoolean(KEY_ALL_FAILED, false)
@@ -88,23 +103,23 @@ class RuleDatabaseUpdateWorker @AssistedInject constructor(
     private val done = ArrayList<String>()
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        // Check if this is an auto-update
+        val isAutoUpdate = inputData.getBoolean(KEY_AUTO_UPDATE, false)
+        if (isAutoUpdate && !inputData.getBoolean(KEY_QUEUED, false)) {
+            enqueueAutoUpdate(context)
+            return@withContext Result.success()
+        }
+
         val start = System.currentTimeMillis()
         _isRefreshing.value = true
-
-        // Check if this is an auto-update
-        val isAutoUpdate = inputData.getBoolean("auto_update", false)
         
         // Check if we should update specific lists only
         val targetLists = inputData.getStringArray("target_lists")
         val hostsToProcess = if (targetLists != null && targetLists.isNotEmpty()) {
             config.hosts.items.filter { targetLists.contains(it.data) }
         } else {
-            // For auto-updates, only update enabled lists
-            if (isAutoUpdate) {
-                config.hosts.items.filter { it.state == HostState.DENY }
-            } else {
-                config.hosts.items
-            }
+            // Only the lists in use: one that is off is downloaded when it is turned on
+            config.hosts.items.filter { it.state != HostState.IGNORE }
         }
 
         val updateType = if (isAutoUpdate) "auto-update" else "manual update"
