@@ -61,3 +61,27 @@ data class Log(
     @ColumnInfo(name = "packet_status")
     val packetStatus: FirewallResult,
 )
+
+/** How often an app reached [destination] (a name, else an ip), and its oldest entry with that name or ip */
+data class LogDestinationCount(
+    @ColumnInfo(name = "destination")
+    val destination: String,
+
+    @ColumnInfo(name = "hits")
+    val hits: Int,
+
+    @ColumnInfo(name = "first_id")
+    val firstId: Int
+)
+
+/**
+ * The lowest and highest id in the logs table, both null when it is empty. Ids only grow, so a new highest id means
+ * new entries and a new lowest id means old ones were deleted.
+ */
+data class LogIdRange(
+    @ColumnInfo(name = "first_id")
+    val firstId: Int?,
+
+    @ColumnInfo(name = "last_id")
+    val lastId: Int?
+)

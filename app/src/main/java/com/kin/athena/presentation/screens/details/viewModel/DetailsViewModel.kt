@@ -18,22 +18,28 @@
 package com.kin.athena.presentation.screens.details.viewModel
 
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.domain.model.Application
-import com.kin.athena.domain.model.Log
 import com.kin.athena.domain.usecase.application.ApplicationUseCases
 import com.kin.athena.domain.usecase.log.LogUseCases
-import com.kin.athena.service.firewall.model.FireWallModel
 import com.kin.athena.service.firewall.utils.FirewallStatus
 import com.kin.athena.service.utils.manager.FirewallManager
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -53,35 +59,20 @@ class DetailsViewModel @Inject constructor(
     private val applicationID = savedStateHandle.get<String>("applicationID")
     var uiState: MutableState<DetailsUiState> = mutableStateOf(DetailsUiState.Loading)
 
-    private val _topDomainsAndIps: MutableState<List<Triple<String, Int, String>>> = mutableStateOf(emptyList())
-    val topDomainsAndIps: State<List<Triple<String, Int, String>>> = _topDomainsAndIps
+    private val applicationUid = MutableStateFlow<Int?>(null)
+
+    // Counted by the database, and only while the screen is visible (and 5 s after, for rotations)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val topDomainsAndIps: StateFlow<List<Triple<String, Int, String>>> = applicationUid
+        .filterNotNull()
+        .distinctUntilChanged()
+        .flatMapLatest { uid -> logUseCases.observeTopDestinations.execute(uid, TOP_DESTINATIONS) }
+        .map { rows -> rows.map { Triple(it.destination, it.hits, it.firstId.toString()) } }
+        .catch { e -> Logger.error("Failed to count the top connections: ${e.message}", e) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
     init {
         loadPackage()
-    }
-
-    private fun loadLogs(application: Application) {
-        viewModelScope.launch {
-            logUseCases.getLogs.execute().fold(
-                ifSuccess = { logs ->
-                    logs?.collectLatest { logs ->
-                        val appLogs = logs.filter { it.packageID == application.uid }
-
-                        val domainAndIpCounts = appLogs.groupingBy {
-                            it.destinationAddress ?: it.destinationIP ?: "Unknown"
-                        }.eachCount()
-
-                        _topDomainsAndIps.value = domainAndIpCounts.entries
-                            .sortedByDescending { it.value }
-                            .take(5)
-                            .map { (key, value) ->
-                                val logId = appLogs.firstOrNull { it.destinationAddress == key || it.destinationIP == key }?.id.toString()
-                                Triple(key, value, logId)
-                            }
-                    }
-                }
-            )
-        }
     }
 
     private fun loadPackage() {
@@ -91,7 +82,7 @@ class DetailsViewModel @Inject constructor(
                 applicationUseCases.observeApplication.execute(applicationID).collectLatest { application ->
                     application?.let {
                         uiState.value = DetailsUiState.Success(application)
-                        loadLogs(application)
+                        applicationUid.value = application.uid
                     }
                 }
             }
@@ -124,5 +115,10 @@ class DetailsViewModel @Inject constructor(
 
     fun isVpnMode(): Boolean {
         return firewallManager.rulesLoaded.value == FirewallStatus.ONLINE
+    }
+
+    private companion object {
+        const val TOP_DESTINATIONS = 5
+        const val STOP_TIMEOUT_MS = 5_000L
     }
 }
