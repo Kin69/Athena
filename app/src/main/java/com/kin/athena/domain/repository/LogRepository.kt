@@ -18,6 +18,7 @@
 package com.kin.athena.domain.repository
 
 import com.kin.athena.domain.model.Log
+import com.kin.athena.domain.model.LogDestinationCount
 import com.kin.athena.domain.model.LogIdRange
 import kotlinx.coroutines.flow.Flow
 
@@ -36,4 +37,6 @@ interface LogRepository {
     suspend fun getLogsAfter(afterId: Int, limit: Int): List<Log>
 
     fun observeLogIdRange(): Flow<LogIdRange>
+
+    fun observeTopDestinations(uid: Int, limit: Int): Flow<List<LogDestinationCount>>
 }

@@ -51,6 +51,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -135,6 +137,7 @@ private fun PackageDetails(
     navController: NavController,
     homeViewModel: com.kin.athena.presentation.screens.home.viewModel.HomeViewModel
 ) {
+    val topDomainsAndIps by viewModel.topDomainsAndIps.collectAsStateWithLifecycle()
     val packageInfo = packageEntity.toPackageInfo(context.packageManager)
     val title = packageEntity.getApplicationName(context.packageManager)
 
@@ -363,7 +366,7 @@ private fun PackageDetails(
                 )
             }
             settingsContainer {
-                if (viewModel.topDomainsAndIps.value.isNotEmpty()) {
+                if (topDomainsAndIps.isNotEmpty()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -382,7 +385,7 @@ private fun PackageDetails(
                         Column(
                             modifier = Modifier.clip(RoundedCornerShape(16.dp))
                         ) {
-                            viewModel.topDomainsAndIps.value.forEach { pair: Triple<String, Int, String> ->
+                            topDomainsAndIps.forEach { pair: Triple<String, Int, String> ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()

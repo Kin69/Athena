@@ -25,4 +25,5 @@ data class LogUseCases(
     val deleteLogs: DeleteLogs,
     val getLogsAfter: GetLogsAfter,
     val observeLogRange: ObserveLogRange,
+    val observeTopDestinations: ObserveTopDestinations,
 )
