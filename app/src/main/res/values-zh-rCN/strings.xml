@@ -200,7 +200,7 @@
     <string name="dns_ads_extreme">广告拦截强化</string>
     <string name="dns_ads_extreme_desc">增强型广告拦截</string>
     <string name="dns_block_trackers">拦截跟踪器</string>
-    <string name="dns_block_trackers_desc">拦截跟踪域名</string>
+    <string name="dns_block_trackers_desc">拦截跟踪域名和应用自身的加密 DNS</string>
     <string name="dns_social_media_desc">拦截社交媒体网站</string>
     <string name="dns_block_adult">拦截成人内容</string>
     <string name="dns_block_gambling">拦截赌博网站</string>
@@ -411,4 +411,7 @@
     <string name="dns_root_hosts_failed">Root 广告拦截不可用：%1$s</string>
     <string name="network_ipv6">IPv6</string>
     <string name="network_ipv6_desc">允许应用使用 IPv6，并遵循相同的规则</string>
+    <string name="rule_https_only">仅可下载 https:// 列表</string>
+    <string name="rule_download_cut_off">下载在 %2$d 字节中的 %1$d 字节处中断，保留最后一个副本</string>
+    <string name="rule_too_few_rules">下载仅包含 %1$d 条规则而非 %2$d 条，保留最后一个副本</string>
 </resources>
