@@ -55,8 +55,8 @@ fun blockedAppCount(applications: List<Application>, settings: Settings, package
 }
 
 /**
- * The firewall's notification: that it protects, or until when it is paused, then the requests it blocked today
- * ([blockedToday], null where they are not counted) and the apps blocked by their rules. [pauseButton] adds Pause, or
+ * The firewall's notification: that it protects, or until when it is paused, then the ads and trackers it blocked
+ * today ([blockedToday], null where they are not counted) and the apps whose rules block them on a network. [pauseButton] adds Pause, or
  * Resume while paused.
  */
 fun Context.serviceNotification(
@@ -80,7 +80,10 @@ fun Context.serviceNotification(
         getString(R.string.notification_protecting)
     }
     val parts = buildList {
-        if (blockedToday != null) add(getString(R.string.notification_blocked_today, NumberFormat.getIntegerInstance().format(blockedToday)))
+        if (blockedToday != null) {
+            val count = blockedToday.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            add(resources.getQuantityString(R.plurals.notification_blocked_today, count, NumberFormat.getIntegerInstance().format(blockedToday)))
+        }
         if (blockedApps > 0) add(resources.getQuantityString(R.plurals.notification_apps_blocked, blockedApps, blockedApps))
     }
     val text = parts.joinToString(" · ").ifEmpty { getString(R.string.notification_no_apps_blocked) }

@@ -32,9 +32,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Counts the requests the firewall blocks today, for the service notification. A request is an app ([uid]) asking for
- * a blocked name or address; the same request again within [REPEAT_MS] (a retry, the A and AAAA query of one name, a
- * TCP SYN sent again) is not counted again, so the number follows what apps tried, not how often they retried.
+ * Counts the ads and trackers the firewall blocks today, for the service notification: an app ([uid]) asking for a
+ * name that the lists or the user's blocklist block. The same name again within [REPEAT_MS] (a retry, the A and AAAA
+ * query of one name) is not counted again, so the number follows what apps tried, not how often they retried.
  * Starts again at local midnight. Saved every [SAVE_MS] while it grows, so a restart keeps the day's count.
  * [record] is called on the tunnel thread.
  */
@@ -69,7 +69,7 @@ class BlockCounter @Inject constructor(private val repository: BlockStatsReposit
         }
     }
 
-    /** Counts a request of [uid] for [target] (a domain, or an address and port) that a rule blocked. */
+    /** Counts a request of [uid] for the blocked name [target]. */
     fun record(uid: Int, target: String) {
         val now = SystemClock.uptimeMillis()
         val save: Boolean
@@ -86,7 +86,7 @@ class BlockCounter @Inject constructor(private val repository: BlockStatsReposit
         if (save) save()
     }
 
-    /** The requests blocked today. */
+    /** The names blocked today. */
     fun blockedToday(): Long = synchronized(recent) {
         rollOver()
         blocked

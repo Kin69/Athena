@@ -235,12 +235,14 @@ class RuleHandler @Inject constructor(
         return Triple(result == FirewallResult.ACCEPT, packet.uid, result)
     }
 
-    /** Logs the verdict (the log rule is the last) and counts a block for the service notification. */
+    /**
+     * Logs the verdict (the log rule is the last) and counts a blocked name (the lists' ads and trackers, the user's
+     * blocklist) for the service notification. Connections of blocked apps are not counted: it shows those apps.
+     */
     private fun finish(packet: FireWallModel, dnsModel: DNSModel?, result: FirewallResult) {
         rules.last().check(packet, dnsModel, logUseCases, result)
-        if (result != FirewallResult.ACCEPT) {
-            val target = dnsModel?.domainName?.lowercase()?.trimEnd('.') ?: "${packet.destinationIP}:${packet.destinationPort}"
-            blockCounter.record(packet.uid, target)
+        if (result == FirewallResult.DNS_BLOCKED && dnsModel != null) {
+            blockCounter.record(packet.uid, dnsModel.domainName.lowercase().trimEnd('.'))
         }
     }
 
