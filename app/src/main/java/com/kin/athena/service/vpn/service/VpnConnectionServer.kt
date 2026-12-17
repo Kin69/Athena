@@ -693,14 +693,13 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         if (foreground) startForeground(2, notification) else NotificationManagerCompat.from(this).notify(2, notification)
     }
 
-    /** Keeps the notification's blocked count current, at most once a [NOTIFICATION_REFRESH_MS], and follows Pause. */
+    /** Keeps the notification's blocked count current, at most once a [NOTIFICATION_REFRESH_MS], and follows the pause. */
     private fun startNotificationUpdates() {
         notificationJob?.cancel()
         notificationJob = launch(Dispatchers.Default) {
             launch {
-                pauseController.pausedUntil.drop(1).collect { until ->
+                pauseController.pausedUntil.drop(1).collect {
                     showServiceNotification(foreground = false, recount = false)
-                    if (until == 0L) onPauseEnded()
                 }
             }
             var shown = blockCounter.blockedToday()
@@ -713,14 +712,6 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
                 }
             }
         }
-    }
-
-    // Connections that blocked apps opened during the pause are reset, so their rules apply again when they reconnect
-    private fun onPauseEnded() {
-        if (isShuttingDown || !::tunnelManager.isInitialized) return
-        val uids = ruleManager.blockedUids(connectionStateManager.getCurrentConnectionType())
-        Logger.debug { "[Vpn] Pause ended: resetting the connections of ${uids.size} blocked uids" }
-        if (uids.isNotEmpty()) tunnelManager.resetSessions(uids)
     }
 
     private companion object {

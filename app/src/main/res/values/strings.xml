@@ -63,7 +63,7 @@
     <string name="logs_search_packets">Filter (app, ip, domains)</string>
     <string name="notification_install_message">Has been installed</string>
     <string name="notification_protecting">Athena is protecting you</string>
-    <string name="notification_paused_until">Protection paused until %1$s</string>
+    <string name="notification_paused_until">Filtering paused until %1$s</string>
     <plurals name="notification_blocked_today">
         <item quantity="one">%1$s ad or tracker blocked today</item>
         <item quantity="other">%1$s ads and trackers blocked today</item>
@@ -73,7 +73,11 @@
         <item quantity="other">%d apps without internet</item>
     </plurals>
     <string name="notification_no_apps_blocked">No apps without internet</string>
-    <string name="notification_pause">Pause 5 min</string>
+    <plurals name="notification_apps_still_blocked">
+        <item quantity="one">%d app still without internet</item>
+        <item quantity="other">%d apps still without internet</item>
+    </plurals>
+    <string name="notification_pause">Pause filtering</string>
     <string name="notification_resume">Resume</string>
     <string name="dns_protection_tile_label">DNS Protection</string>
     <string name="dns_blocking_title">DNS Blocking</string>

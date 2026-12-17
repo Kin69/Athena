@@ -195,10 +195,6 @@ class RuleHandler @Inject constructor(
         if (bypassCheck) {
             return Triple(true, packet.uid, FirewallResult.ACCEPT)
         }
-        // Paused from the service notification: nothing is blocked, logged or counted
-        if (pauseController.isPaused) {
-            return Triple(true, packet.uid, FirewallResult.ACCEPT)
-        }
 
         val nat64 = if (packet.isIPv6) nat64IPv4(packet.destination) else null
         packet.nat64IP = nat64?.toIp()
@@ -216,10 +212,13 @@ class RuleHandler @Inject constructor(
         val allowlisted = dnsModel != null && (customDomainRule?.isAllowlisted(dnsModel.domainName) == true ||
             isPrivateDnsServer(dnsModel.domainName))
         val signIn = captiveSignIn
+        // "Pause filtering" of the service notification: the domain rules are skipped, the app and IP rules apply
+        val filteringPaused = pauseController.isPaused
         var result = FirewallResult.ACCEPT
         var decidedBy: FirewallRule? = null
         packet.apply {
             for (rule in filterRules) {
+                if (filteringPaused && (rule is DNSRule || rule is CustomDomainRule)) continue
                 if ((allowlisted || signIn) && rule is DNSRule) continue
                 if (signIn && rule is HTTPRule) continue
                 val ruleResult = rule.check(packet, dnsModel, logUseCases, result)
@@ -298,7 +297,7 @@ class RuleHandler @Inject constructor(
      * skip the VPN's DNS.
      */
     fun isHostNameBlocked(host: String, uid: Int, destination: ByteArray, destinationPort: Int, sourcePort: Int, http: Boolean): Boolean {
-        // Athena's own downloads were never subject to the rules, and nothing is blocked while paused
+        // Athena's own downloads were never subject to the rules. Only domain rules decide here, and filtering is paused.
         if (uid == Process.myUid() || pauseController.isPaused) return false
         val name = host.lowercase().trimEnd('.')
         if (http && name in CAPTIVE_CHECK_HOSTS) return false

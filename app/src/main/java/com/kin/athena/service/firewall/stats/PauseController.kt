@@ -31,8 +31,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * "Pause" of the service notification: while paused the VPN firewall allows every new connection and DNS query, the
- * tunnel keeps running. Ends by itself at [pausedUntil], or with [resume].
+ * "Pause filtering" of the service notification: while paused the VPN firewall blocks no domain (the lists of
+ * Filtering and the user's blocklist). The app and IP rules still apply, the tunnel keeps running. Ends by itself at
+ * [pausedUntil], or with [resume].
  */
 @Singleton
 class PauseController @Inject constructor() {
@@ -48,7 +49,7 @@ class PauseController @Inject constructor() {
     @Synchronized
     fun pause(durationMs: Long = PAUSE_MS) {
         val until = System.currentTimeMillis() + durationMs
-        Logger.info("Firewall paused for ${durationMs / 1000} s")
+        Logger.info("Filtering paused for ${durationMs / 1000} s")
         timer?.cancel()
         _pausedUntil.value = until
         timer = scope.launch {
@@ -66,7 +67,7 @@ class PauseController @Inject constructor() {
     @Synchronized
     private fun end(why: String) {
         if (_pausedUntil.value == 0L) return
-        Logger.info("Firewall pause ended: $why")
+        Logger.info("Filtering pause ended: $why")
         _pausedUntil.value = 0L
     }
 
