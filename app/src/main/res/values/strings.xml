@@ -19,7 +19,7 @@
     <string name="home_firewall_state_on">On</string>
     <string name="home_firewall_state_off">Off</string>
     <string name="home_firewall_state_starting">Starting</string>
-    <string name="home_bypassed">Bypasses the VPN</string>
+    <string name="home_bypassed">Excluded</string>
     <string name="home_pinned">Pinned</string>
     <string name="home_unpin">Unpin app</string>
     <string name="details_title">Details</string>
@@ -30,7 +30,7 @@
     <string name="details_pinned_desc">App is pinned to the top of the list</string>
     <string name="network_wifi">WiFi</string>
     <string name="network_cellular">Cellular</string>
-    <string name="network_bypass_vpn">Bypass VPN</string>
+    <string name="network_bypass_vpn">Exclude</string>
     <string name="network_cellular_shizuku">Cellular + hotspots</string>
     <string name="network_cellular_shizuku_desc">Mobile data and metered Wi-Fi (hotspots)</string>
     <string name="network_allowed">Allowed</string>
