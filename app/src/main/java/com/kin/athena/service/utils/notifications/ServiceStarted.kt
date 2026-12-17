@@ -90,7 +90,8 @@ fun Context.serviceNotification(
             add(resources.getQuantityString(apps, blockedApps, blockedApps))
         }
     }
-    val text = parts.joinToString(" · ").ifEmpty { getString(R.string.notification_no_apps_blocked) }
+    // One line each when expanded; collapsed, Android shows the first
+    val lines = parts.ifEmpty { listOf(getString(R.string.notification_no_apps_blocked)) }
 
     val openApp = PendingIntent.getActivity(
         this,
@@ -100,7 +101,8 @@ fun Context.serviceNotification(
     )
     return NotificationCompat.Builder(this, channelID).apply {
         setContentTitle(title)
-        setContentText(text)
+        setContentText(lines.first())
+        if (lines.size > 1) setStyle(NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n")))
         // Updated while it runs: only its first post may make a sound
         setOnlyAlertOnce(true)
         if (settings.permanentNotification) {
