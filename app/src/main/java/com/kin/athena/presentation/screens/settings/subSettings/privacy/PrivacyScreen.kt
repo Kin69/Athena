@@ -32,6 +32,9 @@ import androidx.compose.material.icons.rounded.DoDisturbAlt
 import androidx.compose.material.icons.rounded.LockReset
 import androidx.compose.material.icons.rounded.RestorePage
 import androidx.compose.material3.Icon
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -274,68 +277,85 @@ private fun OnLockClicked(
     navController: NavController
 ) {
     val context = LocalContext.current
+    // The lock to turn off, waiting for the user to confirm
+    var pendingOff by remember { mutableStateOf<ActionType?>(null) }
+
+    fun turnOff(type: ActionType) {
+        val current = settings.settings.value
+        settings.update(
+            when (type) {
+                ActionType.PASSCODE -> current.copy(passcode = null, defaultRoute = HomeRoutes.Home.route)
+                ActionType.FINGERPRINT -> current.copy(fingerprint = false, defaultRoute = HomeRoutes.Home.route)
+                ActionType.PATTERN -> current.copy(pattern = null, defaultRoute = HomeRoutes.Home.route)
+            }
+        )
+        settings.loadDefaultRoute()
+    }
+
+    pendingOff?.let { type ->
+        AlertDialog(
+            onDismissRequest = { pendingOff = null; onExit() },
+            title = { Text(stringResource(R.string.privacy_lock_off_title)) },
+            text = { Text(stringResource(R.string.privacy_lock_off_message)) },
+            confirmButton = {
+                TextButton(onClick = { turnOff(type); pendingOff = null; onExit() }) {
+                    Text(stringResource(R.string.common_disable))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingOff = null; onExit() }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
+    }
 
     CustomListDialog(
         text = stringResource(id = R.string.privacy_app_lock),
         onExit = onExit
     ) {
         item {
+            val passcodeOn = !settings.settings.value.passcode.isNullOrBlank()
             CreateSettingBox(
                 title = stringResource(id = R.string.privacy_passcode),
-                description = stringResource(id = R.string.privacy_authorize_passcode),
-                isEnabled = settings.settings.value.passcode.isNullOrBlank(),
+                description = stringResource(if (passcodeOn) R.string.privacy_lock_on else R.string.privacy_authorize_passcode),
+                isEnabled = !passcodeOn,
                 onAction = {
-                    onExit()
-                    if (settings.settings.value.passcode.isNullOrBlank()) {
+                    if (!passcodeOn) {
+                        onExit()
                         navController.safeNavigate(SettingRoutes.LockScreen.createRoute(ActionType.PASSCODE))
                     } else {
-                        settings.update(
-                            settings.settings.value.copy(
-                                passcode = null,
-                                defaultRoute = HomeRoutes.Home.route
-                            )
-                        )
-                        settings.loadDefaultRoute()
+                        pendingOff = ActionType.PASSCODE
                     }
                 }
             )
             if (context.isFingerprintSupported()) {
+                val fingerprintOn = settings.settings.value.fingerprint
                 CreateSettingBox(
                     title = stringResource(id = R.string.lock_fingerprint),
-                    description = stringResource(id = R.string.privacy_authorize_fingerprint),
-                    isEnabled = !settings.settings.value.fingerprint,
+                    description = stringResource(if (fingerprintOn) R.string.privacy_lock_on else R.string.privacy_authorize_fingerprint),
+                    isEnabled = !fingerprintOn,
                     onAction = {
-                        onExit()
-                        if (!settings.settings.value.fingerprint) {
+                        if (!fingerprintOn) {
+                            onExit()
                             navController.safeNavigate(SettingRoutes.LockScreen.createRoute(ActionType.FINGERPRINT))
                         } else {
-                            settings.update(
-                                settings.settings.value.copy(
-                                    fingerprint = false,
-                                    defaultRoute = HomeRoutes.Home.route
-                                )
-                            )
-                            settings.loadDefaultRoute()
+                            pendingOff = ActionType.FINGERPRINT
                         }
                     }
                 )
             }
+            val patternOn = !settings.settings.value.pattern.isNullOrBlank()
             CreateSettingBox(
                 title = stringResource(id = R.string.privacy_pattern),
-                description = stringResource(id = R.string.privacy_authorize_pattern),
-                isEnabled = settings.settings.value.pattern.isNullOrBlank(),
+                description = stringResource(if (patternOn) R.string.privacy_lock_on else R.string.privacy_authorize_pattern),
+                isEnabled = !patternOn,
                 onAction = {
-                    onExit()
-                    if (settings.settings.value.pattern.isNullOrBlank()) {
+                    if (!patternOn) {
+                        onExit()
                         navController.safeNavigate(SettingRoutes.LockScreen.createRoute(ActionType.PATTERN))
                     } else {
-                        settings.update(
-                            settings.settings.value.copy(
-                                pattern = null,
-                                defaultRoute = HomeRoutes.Home.route
-                            )
-                        )
-                        settings.loadDefaultRoute()
+                        pendingOff = ActionType.PATTERN
                     }
                 }
             )
@@ -360,13 +380,14 @@ private fun CreateSettingBox(
             }
         },
         customButton = {
+            // Decorative: the description says whether this lock is on
             Icon(
                 imageVector = if (isEnabled) {
                     Icons.AutoMirrored.Rounded.ArrowForwardIos
                 } else {
                     Icons.Rounded.DoDisturbAlt
                 },
-                contentDescription = "",
+                contentDescription = null,
                 modifier = Modifier.scale(0.75f)
             )
         }

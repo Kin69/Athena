@@ -51,6 +51,15 @@ class LockScreenViewModel : ViewModel() {
     private val _animateError = mutableStateOf(false)
     val animateError: State<Boolean> = _animateError
 
+    // The last PIN was wrong: shown as text until the next digit
+    private val _wrongAttempt = mutableStateOf(false)
+    val wrongAttempt: State<Boolean> = _wrongAttempt
+
+    // Setting up: the first entry of the new PIN, waiting for the same PIN again
+    private var firstEntry: String? = null
+    private val _confirming = mutableStateOf(false)
+    val confirming: State<Boolean> = _confirming
+
     fun updatePath(cellCenter: Offset) {
         lastCellCenter?.let {
             path.lineTo(it.x, it.y)
@@ -71,6 +80,7 @@ class LockScreenViewModel : ViewModel() {
     fun addNumber(settingsViewModel: SettingsViewModel, number: Int, onResult: (Boolean) -> Unit) {
         viewModelScope.launch {
             if (_pinCode.value.size < 6) {
+                _wrongAttempt.value = false
                 _pinCode.value += number
                 if (pinCode.value.size == 6) {
                     onResult(checkPinCode(settingsViewModel))
@@ -89,6 +99,21 @@ class LockScreenViewModel : ViewModel() {
 
     private fun checkPinCode(settingsViewModel: SettingsViewModel): Boolean {
         if (settingsViewModel.settings.value.passcode == null) {
+            val entered = _pinCode.value.joinToString("")
+            if (firstEntry == null) {
+                // A new PIN is entered twice, so a typo cannot lock the user out
+                firstEntry = entered
+                _confirming.value = true
+                _pinCode.value = emptyList()
+                return false
+            }
+            if (entered != firstEntry) {
+                Logger.debug { "[UI] Lock PIN confirmation did not match" }
+                firstEntry = null
+                _confirming.value = false
+                showWrong()
+                return false
+            }
             // Never log the PIN itself
             Logger.debug { "[UI] Lock PIN set, pattern and fingerprint cleared" }
             settingsViewModel.update(
@@ -106,15 +131,20 @@ class LockScreenViewModel : ViewModel() {
                 return true
             } else {
                 Logger.debug { "[UI] Lock PIN incorrect" }
-                _isPinIncorrect.value = true
-                _animateError.value = true
-                viewModelScope.launch {
-                    delay(500)
-                    _animateError.value = false
-                    onReset()
-                }
+                showWrong()
                 return false
             }
+        }
+    }
+
+    private fun showWrong() {
+        _isPinIncorrect.value = true
+        _animateError.value = true
+        _wrongAttempt.value = true
+        viewModelScope.launch {
+            delay(500)
+            _animateError.value = false
+            onReset()
         }
     }
 

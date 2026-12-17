@@ -129,10 +129,10 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         settings?.let {
             it.loadDefaultRoute()
-            if (it.defaultRoute != HomeRoutes.Home.route) {
-                if (it.settings.value.lockImmediately) {
-                    navController.navigate(it.defaultRoute!!) { popUpToTop(navController) }
-                }
+            // The route is null until the settings are read, and the UI may not be composed yet on the first resume
+            val route = it.defaultRoute ?: return
+            if (route != HomeRoutes.Home.route && it.settings.value.lockImmediately && ::navController.isInitialized) {
+                navController.navigate(route) { popUpToTop(navController) }
             }
         }
     }

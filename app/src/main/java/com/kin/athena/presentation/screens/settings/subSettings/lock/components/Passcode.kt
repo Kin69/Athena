@@ -17,7 +17,6 @@
 
 package com.kin.athena.presentation.screens.settings.subSettings.lock.components
 
-import android.icu.text.CaseMap.Title
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
@@ -25,38 +24,43 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
-import androidx.compose.material.icons.rounded.Backspace
-import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -67,6 +71,7 @@ import com.kin.athena.presentation.navigation.routes.HomeRoutes
 import com.kin.athena.presentation.screens.settings.subSettings.lock.viewModel.LockScreenViewModel
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
 
+private const val PIN_LENGTH = 6
 
 @Composable
 fun PasscodeLock(
@@ -84,86 +89,108 @@ fun PasscodeLock(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .padding(horizontal = 32.dp)
-            .fillMaxSize(),
-        horizontalAlignment = Alignment.Start,
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Spacer(modifier = Modifier.fillMaxHeight(0.2f))
-
-            val text = if (settingsViewModel.settings.value.passcode.isNullOrBlank()) stringResource(id = R.string.lock_setup_password) else stringResource(
-                id = R.string.lock_enter_password
-            )
-
-            TitleText(text = text)
-
-            PinCodeDisplay(
-                pinCode = passcodeLockViewModel.pinCode.value,
-                isPinIncorrect = passcodeLockViewModel.isPinIncorrect.value,
-                animateError = passcodeLockViewModel.animateError.value
-            )
+    val onDigit: (Int) -> Unit = { number ->
+        passcodeLockViewModel.addNumber(settingsViewModel, number) { result ->
+            if (result) {
+                navController.navigate(HomeRoutes.Home.route) { popUpToTop(navController) }
+            }
         }
+    }
+    val onBackspace = { passcodeLockViewModel.removeNumber() }
 
-        Column {
-            NumberPad(
-                numbers = (1..9).toList(),
-                onNumberClick = { number ->
-                    passcodeLockViewModel.addNumber(settingsViewModel, number) { result ->
-                        if (result) {
-                            navController.navigate(HomeRoutes.Home.route) { popUpToTop(navController) }
-                        }
-                    }
+    val header: @Composable () -> Unit = {
+        val settingUp = settingsViewModel.settings.value.passcode.isNullOrBlank()
+        val text = when {
+            !settingUp -> stringResource(R.string.lock_enter_password)
+            passcodeLockViewModel.confirming.value -> stringResource(R.string.lock_confirm_password)
+            else -> stringResource(R.string.lock_setup_password)
+        }
+        TitleText(text = text)
+        PinCodeDisplay(
+            pinCode = passcodeLockViewModel.pinCode.value,
+            isPinIncorrect = passcodeLockViewModel.isPinIncorrect.value,
+            animateError = passcodeLockViewModel.animateError.value
+        )
+        // A wrong PIN is said in words too, not only by the boxes' red border
+        Text(
+            text = stringResource(
+                if (settingsViewModel.settings.value.passcode.isNullOrBlank()) R.string.lock_pin_mismatch else R.string.lock_pin_wrong
+            ),
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier
+                .padding(top = 12.dp)
+                .alpha(if (passcodeLockViewModel.wrongAttempt.value) 1f else 0f)
+        )
+    }
+
+    // The keys shrink on short windows (landscape, split screen, large display size) so the whole pad stays on screen
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        if (maxWidth > maxHeight) {
+            val keyHeight = ((maxHeight - 24.dp) / 4).coerceIn(36.dp, 84.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 32.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(32.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) { header() }
+                Keypad(Modifier.weight(1f), keyHeight, onDigit, onBackspace)
+            }
+        } else {
+            val keyHeight = ((maxHeight * 0.88f - 170.dp) / 4).coerceIn(40.dp, 84.dp)
+            val topSpace = (maxHeight * 0.12f).coerceAtMost(96.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Spacer(modifier = Modifier.height(topSpace))
+                    header()
                 }
-            )
-            Spacer(modifier = Modifier.height(24.dp))
-
-            ActionRow(
-                onFingerprintClick = {
-                    passcodeLockViewModel.onReset()
-                },
-                onZeroClick = {
-                    passcodeLockViewModel.addNumber(settingsViewModel, 0) { result ->
-                        if (result) {
-                            navController.navigate(HomeRoutes.Home.route) { popUpToTop(navController) }
-                        }
-                    }
-                },
-                onBackspaceClick = {
-                    passcodeLockViewModel.removeNumber()
-                }
-            )
-
-            Spacer(modifier = Modifier.height(48.dp))
+                Keypad(Modifier.padding(bottom = 24.dp), keyHeight, onDigit, onBackspace)
+            }
         }
     }
 }
 
 @Composable
 fun PinCodeDisplay(pinCode: List<Int>, isPinIncorrect: Boolean, animateError: Boolean) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly
-    ) {
-        repeat(6) { index ->
-            Box(
-                modifier = Modifier
-                    .size(55.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .border(
-                        width = 2.dp,
-                        color = getBorderColor(index < pinCode.size, isPinIncorrect, animateError),
-                        shape = RoundedCornerShape(8.dp)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                if (index < pinCode.size) {
-                    PinCodeDot()
+    val progress = stringResource(R.string.lock_pin_progress, pinCode.size, PIN_LENGTH)
+    // Digits fill from the left in every language, like Android's own PIN screen
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { contentDescription = progress },
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+        ) {
+            repeat(PIN_LENGTH) { index ->
+                // Up to 55dp each, smaller when six do not fit the width
+                Box(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .widthIn(max = 55.dp)
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .border(
+                            width = 2.dp,
+                            color = getBorderColor(index < pinCode.size, isPinIncorrect, animateError),
+                            shape = RoundedCornerShape(8.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (index < pinCode.size) {
+                        PinCodeDot()
+                    }
                 }
             }
         }
@@ -193,78 +220,42 @@ fun getBorderColor(isFilled: Boolean, isPinIncorrect: Boolean, animateError: Boo
     }
 }
 
+/** 1-9 in three rows, then 0 and backspace under the 8 and 9. A keypad keeps its left-to-right order in every language. */
 @Composable
-fun ActionRow(
-    onFingerprintClick: () -> Unit,
-    onZeroClick: () -> Unit,
-    onBackspaceClick: () -> Unit
+private fun Keypad(
+    modifier: Modifier,
+    keyHeight: Dp,
+    onDigit: (Int) -> Unit,
+    onBackspace: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .padding(horizontal = 48.dp)
-            .fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Fingerprint,
-            contentDescription = "Fingerprint",
-            modifier = Modifier
-                .scale(2f)
-                .clickable(onClick = onFingerprintClick),
-            tint = MaterialTheme.colorScheme.primary
-        )
-        NumberButton(
-            number = 0,
-        ) {
-            onZeroClick()
-        }
-        Icon(
-            imageVector = Icons.AutoMirrored.Rounded.Backspace,
-            contentDescription = "Backspace",
-            modifier = Modifier
-                .scale(1.5f)
-                .clickable(onClick = onBackspaceClick),
-            tint = MaterialTheme.colorScheme.outline
-        )
-    }
-}
-
-@Composable
-fun NumberPad(
-    numbers: List<Int>,
-    onNumberClick: (Int) -> Unit
-) {
-    Column {
-        numbers.chunked(3).forEach { rowNumbers ->
-            NumberRow(
-                rowNumbers = rowNumbers,
-                onNumberClick = onNumberClick
-            )
-        }
-    }
-}
-
-@Composable
-fun NumberRow(
-    rowNumbers: List<Int>,
-    onNumberClick: (Int) -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly
-    ) {
-        rowNumbers.forEach { number ->
-            NumberButton(
-                modifier = Modifier
-                    .height(84.dp)
-                    .weight(1f),
-                number = number,
-                onClick = onNumberClick
-            )
-        }
-        if (rowNumbers.size < 3) {
-            repeat(3 - rowNumbers.size) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Column(modifier = modifier.fillMaxWidth()) {
+            (1..9).chunked(3).forEach { row ->
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    row.forEach { number ->
+                        NumberButton(Modifier.height(keyHeight).weight(1f), number, onDigit)
+                    }
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth()) {
                 Spacer(modifier = Modifier.weight(1f))
+                NumberButton(Modifier.height(keyHeight).weight(1f), 0, onDigit)
+                val backspace = stringResource(R.string.common_delete)
+                Box(
+                    modifier = Modifier
+                        .height(keyHeight)
+                        .weight(1f)
+                        .clip(RoundedCornerShape(50))
+                        .clickable(role = Role.Button, onClickLabel = backspace, onClick = onBackspace),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Backspace,
+                        contentDescription = backspace,
+                        modifier = Modifier.size(32.dp),
+                        tint = MaterialTheme.colorScheme.outline
+                    )
+                }
             }
         }
     }
@@ -276,15 +267,10 @@ fun NumberButton(
     number: Int,
     onClick: (Int) -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(50))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null
-            ) { onClick(number) },
+            .clickable(role = Role.Button) { onClick(number) },
         contentAlignment = Alignment.Center
     ) {
         Text(
