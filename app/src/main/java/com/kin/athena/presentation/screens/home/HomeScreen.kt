@@ -54,11 +54,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.VpnLock
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.ui.draw.alpha
@@ -91,6 +91,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -726,7 +728,7 @@ private fun AccessControlButtons(
                 modifier = Modifier.semantics { stateDescription = wifiState }
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Wifi,
+                    imageVector = if (wifiAccess) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
                     contentDescription = stringResource(R.string.network_wifi),
                     tint = getAccessControlTint(wifiAccess),
                     modifier = Modifier.padding(horizontal = 6.dp)
@@ -741,7 +743,7 @@ private fun AccessControlButtons(
                 modifier = Modifier.semantics { stateDescription = cellularState }
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.SignalCellularAlt,
+                    imageVector = ImageVector.vectorResource(if (cellularAccess) R.drawable.ic_net_cellular else R.drawable.ic_net_cellular_off),
                     contentDescription = cellularLabel,
                     tint = getAccessControlTint(cellularAccess)
                 )
@@ -807,7 +809,9 @@ private fun handleFirewallClick(homeViewModel: HomeViewModel, context: Context, 
 
 @Composable
 private fun getAccessControlTint(isAccessEnabled: Boolean): Color {
-    return if (isAccessEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant
+    // Blocked is the allowed colour at Material's "disabled" opacity: dimmer than allowed at every theme and system
+    // contrast level (outlineVariant grows almost as bright as onSurface with Android's high contrast)
+    return if (isAccessEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

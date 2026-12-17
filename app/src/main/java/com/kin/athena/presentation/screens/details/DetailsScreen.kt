@@ -34,16 +34,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.ArrowForwardIos
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Numbers
 import androidx.compose.material.icons.rounded.RuleFolder
-import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Update
 import androidx.compose.material.icons.rounded.VpnLock
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.Icon
@@ -55,6 +55,8 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import com.kin.athena.data.cache.AppIcon
@@ -216,7 +218,7 @@ private fun PackageDetails(
                     if (!packageEntity.bypassVpn) {
                         // Show WiFi button only if not bypassing VPN
                         NetworkOption(
-                            icon = Icons.Rounded.Wifi,
+                            icon = if (packageEntity.internetAccess) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
                             label = stringResource(id = R.string.network_wifi),
                             cornerShape = RoundedCornerShape(topStart = 32.dp, bottomStart = 32.dp),
                             onClick = {
@@ -253,7 +255,7 @@ private fun PackageDetails(
                         // Show Cellular button only if not bypassing VPN
                         Spacer(modifier = Modifier.width(1.dp))
                         NetworkOption(
-                            icon = Icons.Rounded.SignalCellularAlt,
+                            icon = ImageVector.vectorResource(if (packageEntity.cellularAccess) R.drawable.ic_net_cellular else R.drawable.ic_net_cellular_off),
                             label = stringResource(id = if (isShizukuMode) R.string.network_cellular_shizuku else R.string.network_cellular),
                             cornerShape = RoundedCornerShape(topEnd = 32.dp, bottomEnd = 32.dp),
                             onClick = {
