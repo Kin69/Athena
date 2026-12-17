@@ -689,7 +689,7 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         val blockedToday = blockCounter.blockedToday()
         val pausedUntil = pauseController.pausedUntil.value
         Logger.debug { "[Vpn] Service notification: blocked today=$blockedToday apps=$notifiedBlockedApps paused=${pausedUntil != 0L} foreground=$foreground" }
-        val notification = serviceNotification(notifiedSettings ?: return, notifiedBlockedApps, blockedToday, pausedUntil, pauseButton = true)
+        val notification = serviceNotification(notifiedSettings ?: return, notifiedBlockedApps, blockedToday, pausedUntil, buttons = true)
         if (foreground) startForeground(2, notification) else NotificationManagerCompat.from(this).notify(2, notification)
     }
 

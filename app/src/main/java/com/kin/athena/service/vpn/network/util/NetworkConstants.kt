@@ -77,9 +77,10 @@ object NetworkConstants {
     // The access an install notification button sets for its network: true allows, false blocks
     const val EXTRA_ALLOWED = "com.kin.athena.vpn.controller.EXTRA_ALLOWED"
 
-    // The Pause and Resume buttons of the service notification (VPN mode)
+    // The buttons of the service notification (VPN mode): Pause filtering, Resume, Stop firewall
     const val ACTION_PAUSE_FIREWALL = "com.kin.athena.vpn.controller.ACTION_PAUSE_FIREWALL"
     const val ACTION_RESUME_FIREWALL = "com.kin.athena.vpn.controller.ACTION_RESUME_FIREWALL"
+    const val ACTION_STOP_FIREWALL = "com.kin.athena.vpn.controller.ACTION_STOP_FIREWALL"
 
     const val ACTION_CLEAR_SESSIONS =  "com.kin.athena.vpn.controller.ACTION_CLEAR_SESSIONS"
 

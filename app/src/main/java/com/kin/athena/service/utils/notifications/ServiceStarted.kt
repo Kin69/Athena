@@ -37,7 +37,7 @@ import com.kin.athena.domain.model.Application
 import com.kin.athena.domain.model.Settings
 import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
 import com.kin.athena.presentation.MainActivity
-import com.kin.athena.service.utils.receiver.PauseActionReceiver
+import com.kin.athena.service.utils.receiver.FirewallActionReceiver
 import com.kin.athena.service.vpn.network.util.NetworkConstants
 import java.text.NumberFormat
 import java.util.Date
@@ -57,14 +57,14 @@ fun blockedAppCount(applications: List<Application>, settings: Settings, package
 /**
  * The firewall's notification: that it protects, or until when filtering is paused, then the ads and trackers it blocked
  * today ([blockedToday], null where they are not counted) and the apps whose rules block them on a network.
- * [pauseButton] adds Pause filtering, or Resume while paused.
+ * [buttons] adds Pause filtering (Resume while paused) and Stop firewall.
  */
 fun Context.serviceNotification(
     settings: Settings,
     blockedApps: Int,
     blockedToday: Long?,
     pausedUntil: Long = 0,
-    pauseButton: Boolean = false
+    buttons: Boolean = false
 ): Notification {
     val channelID = NotificationUtils.createNotificationChannel(
         context = this,
@@ -114,16 +114,25 @@ fun Context.serviceNotification(
         }
         setSmallIcon(R.drawable.logo)
         setContentIntent(openApp)
-        if (pauseButton) {
-            val action = if (paused) NetworkConstants.ACTION_RESUME_FIREWALL else NetworkConstants.ACTION_PAUSE_FIREWALL
+        if (buttons) {
             val context = this@serviceNotification
-            val intent = PendingIntent.getBroadcast(
-                context,
-                if (paused) 1 else 0,
-                Intent(context, PauseActionReceiver::class.java).setAction(action),
-                PendingIntent.FLAG_IMMUTABLE
+            // One request code per action, so each button keeps its own PendingIntent
+            fun button(action: String, requestCode: Int, label: Int) = addAction(
+                0,
+                getString(label),
+                PendingIntent.getBroadcast(
+                    context,
+                    requestCode,
+                    Intent(context, FirewallActionReceiver::class.java).setAction(action),
+                    PendingIntent.FLAG_IMMUTABLE
+                )
             )
-            addAction(0, getString(if (paused) R.string.notification_resume else R.string.notification_pause), intent)
+            if (paused) {
+                button(NetworkConstants.ACTION_RESUME_FIREWALL, 1, R.string.notification_resume)
+            } else {
+                button(NetworkConstants.ACTION_PAUSE_FIREWALL, 0, R.string.notification_pause)
+            }
+            button(NetworkConstants.ACTION_STOP_FIREWALL, 2, R.string.notification_stop)
         }
     }.build()
 }

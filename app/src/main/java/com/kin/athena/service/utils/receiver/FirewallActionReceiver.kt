@@ -22,24 +22,33 @@ import android.content.Context
 import android.content.Intent
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.service.firewall.stats.PauseController
+import com.kin.athena.service.utils.manager.FirewallManager
 import com.kin.athena.service.vpn.network.util.NetworkConstants
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
 /**
- * The Pause and Resume buttons of the VPN firewall's notification. The running service follows [PauseController] and
- * updates its notification. Starts no service.
+ * The buttons of the VPN firewall's notification: Pause filtering and Resume (the running service follows
+ * [PauseController] and updates its notification), and Stop firewall, as the shield on the home screen turns it off.
+ * Starts no service.
  */
 @AndroidEntryPoint
-class PauseActionReceiver : BroadcastReceiver() {
+class FirewallActionReceiver : BroadcastReceiver() {
 
     @Inject
     lateinit var pauseController: PauseController
+
+    @Inject
+    lateinit var firewallManager: FirewallManager
 
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             NetworkConstants.ACTION_PAUSE_FIREWALL -> pauseController.pause()
             NetworkConstants.ACTION_RESUME_FIREWALL -> pauseController.resume()
+            NetworkConstants.ACTION_STOP_FIREWALL -> {
+                Logger.info("Firewall stopped from its notification")
+                firewallManager.stopFirewall()
+            }
             else -> Logger.warn("Ignoring firewall notification action ${intent.action}")
         }
     }
