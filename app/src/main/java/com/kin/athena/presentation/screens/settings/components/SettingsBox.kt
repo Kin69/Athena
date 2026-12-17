@@ -82,6 +82,7 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.Shape
 
 enum class SettingType {
     RADIOBUTTON,
@@ -95,21 +96,26 @@ enum class SettingType {
 
 fun LazyListScope.settingsContainer(content: @Composable () -> Unit) {
     item {
-        val rowGap = dimensionResource(id = R.dimen.card_padding_bottom)
-        Column(
-            modifier = Modifier
-                .clip(RoundedCornerShape(32.dp))
-                // Every row keeps its gap below it. The last row's gap is left out of the group, or the rounded bottom
-                // corners would end in that empty gap and the last row would look cut off.
-                .layout { measurable, constraints ->
-                    val placeable = measurable.measure(constraints)
-                    val height = (placeable.height - rowGap.roundToPx()).coerceAtLeast(0)
-                    layout(placeable.width, height) { placeable.place(0, 0) }
-                }
-        ) {
+        Column(modifier = Modifier.settingsGroup()) {
             content()
         }
     }
+}
+
+/**
+ * Rounds a group of [SettingsBox] rows. Every row keeps a gap below it; the last row's gap is left out of the group, or
+ * the rounded bottom corners would end in that empty gap and the last row would look cut off.
+ */
+@Composable
+fun Modifier.settingsGroup(shape: Shape = RoundedCornerShape(32.dp)): Modifier {
+    val rowGap = dimensionResource(id = R.dimen.card_padding_bottom)
+    return this
+        .clip(shape)
+        .layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            val height = (placeable.height - rowGap.roundToPx()).coerceAtLeast(0)
+            layout(placeable.width, height) { placeable.place(0, 0) }
+        }
 }
 
 sealed class IconType {

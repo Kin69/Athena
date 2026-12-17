@@ -87,9 +87,10 @@ fun SectionBlock(
                 .clip(shape)
                 .fillMaxSize(),
         ) {
-            sections.forEach { settingSection ->
+            // A gap between the rows only: one below the last would cut off the group's rounded bottom
+            sections.forEachIndexed { index, settingSection ->
+                if (index > 0) Spacer(modifier = Modifier.height(2.dp))
                 SettingSection(section = settingSection)
-                Spacer(modifier = Modifier.height(2.dp))
             }
         }
     }

@@ -82,7 +82,7 @@ fun <T> ListDialog(
             LazyColumn(
                 modifier = Modifier
                     .padding(bottom = 12.dp)
-                    .clip(RoundedCornerShape(32.dp))
+                    .settingsGroup()
                     .heightIn(max = 600.dp)
             ) {
                 headerItem?.let { header ->
@@ -139,7 +139,7 @@ fun CustomListDialog(
             LazyColumn(
                 modifier = Modifier
                     .padding(bottom = 12.dp)
-                    .clip(RoundedCornerShape(32.dp))
+                    .settingsGroup()
                     .heightIn(max = 600.dp)
             ) {
             content()

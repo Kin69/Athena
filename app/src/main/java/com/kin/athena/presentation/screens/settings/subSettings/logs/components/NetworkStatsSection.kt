@@ -36,6 +36,7 @@ import com.kin.athena.presentation.screens.settings.components.IconType
 import com.kin.athena.presentation.screens.settings.components.SettingType
 import com.kin.athena.presentation.screens.settings.components.SettingsBox
 import com.kin.athena.presentation.screens.settings.components.settingsContainer
+import com.kin.athena.presentation.screens.settings.components.settingsGroup
 
 /**
  * Extension function for LazyListScope that adds network statistics section.
@@ -86,7 +87,7 @@ fun LazyListScope.networkStatsSection(networkStats: NetworkStatsState) {
 @Composable
 fun NetworkStatsSection(networkStats: NetworkStatsState) {
     Column(
-        modifier = Modifier.clip(RoundedCornerShape(32.dp))
+        modifier = Modifier.settingsGroup()
     ) {
         SettingsBox(
             icon = IconType.VectorIcon(Icons.Rounded.CheckCircle),
