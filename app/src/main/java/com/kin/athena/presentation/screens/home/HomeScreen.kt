@@ -848,15 +848,19 @@ private fun HandleComprehensivePermissions(homeViewModel: HomeViewModel, context
             sheetState = comprehensiveSheetState,
             onPermissionsComplete = { useVpn, useShizuku ->
                 askedByPermissionModal = true
+                // The ad lists come with the first setup in VPN mode, once (DNS blocking needs VPN mode)
+                val offerAdLists = useVpn == true && !settingsViewModel.settings.value.defaultAdListsOffered
                 // Update settings based on selected method
                 settingsViewModel.update(
                     settingsViewModel.settings.value.copy(
                         useRootMode = if (useVpn == true) null else if (useShizuku == true) null else true,
                         // Null when not chosen, like useRootMode: Behavior reads null as "not this mode"
                         useShizukuMode = if (useShizuku == true) true else null,
-                        isFirstTimeRunning = false
+                        isFirstTimeRunning = false,
+                        defaultAdListsOffered = settingsViewModel.settings.value.defaultAdListsOffered || offerAdLists
                     )
                 )
+                if (offerAdLists) homeViewModel.addDefaultAdLists()
                 
                 // Start the firewall with the appropriate mode
                 val mode = when {

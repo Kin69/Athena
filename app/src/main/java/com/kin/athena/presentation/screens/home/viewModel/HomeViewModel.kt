@@ -58,6 +58,10 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import javax.inject.Inject
+import com.kin.athena.core.utils.constants.AppConstants
+import com.kin.athena.presentation.config
+import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.HostState
+import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.RuleDatabaseUpdateWorker
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
@@ -208,6 +212,29 @@ class HomeViewModel @Inject constructor(
     fun clearSearchQuery() {
         _searchQuery.value = ""
         refreshList()
+    }
+
+    /**
+     * Turns on the ad lists (Filtering, Ad Protection) when no list was ever chosen, for the first setup in VPN mode:
+     * without a list the firewall blocks no ads and people take it for broken. Downloaded in the background; the worker
+     * loads them into the running firewall and the Filtering switch shows them on once they are here.
+     */
+    fun addDefaultAdLists() {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                if (config.hosts.items.any { it.data.isNotEmpty() }) {
+                    Logger.debug { "[Blocklist] Setup: lists already chosen, no default ad lists" }
+                    return@launch
+                }
+                val lists = AppConstants.DnsBlockLists.AD_PROTECTION
+                lists.forEach { config.addURL(it, it, HostState.DENY) }
+                config.save()
+                val workId = RuleDatabaseUpdateWorker.enqueueListUpdate(context, lists.toTypedArray())
+                Logger.info("Setup turned on the ad lists, downloading ${lists.size} work=$workId")
+            } catch (e: Exception) {
+                Logger.error("Failed to turn on the default ad lists: ${e.message}", e)
+            }
+        }
     }
 
     fun updateFirewallStatus(value: FirewallStatus, serviceType: FirewallMode) {

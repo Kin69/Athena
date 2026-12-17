@@ -23,6 +23,8 @@ import com.kin.athena.service.vpn.network.util.NetworkConstants
 data class Settings(
     // Hidden
     val isFirstTimeRunning: Boolean = true,
+    // The ad lists were offered once, by the first setup in VPN mode, see HomeViewModel.addDefaultAdLists
+    val defaultAdListsOffered: Boolean = false,
     // Written by the firewall services: whether it should run (an app update and a restart after process death bring
     // it back) and its restarts after process death (elapsedRealtime, comma separated)
     val firewallRunning: Boolean = false,
