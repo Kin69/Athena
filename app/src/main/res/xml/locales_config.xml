@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The languages the app ships (localeFilters in app/build.gradle.kts): Android's and the app's language pickers list these -->
 <locale-config xmlns:android="http://schemas.android.com/apk/res/android">
     <locale android:name="en" />
-    <locale android:name="ca" />
     <locale android:name="de" />
     <locale android:name="es" />
     <locale android:name="fr" />
+    <locale android:name="pt-BR" />
+    <locale android:name="zh-CN" />
 </locale-config>
