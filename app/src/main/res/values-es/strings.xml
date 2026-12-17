@@ -39,7 +39,6 @@
     <string name="language_description">Cambiar idioma</string>
     <string name="logs_search_packets">Filtrar (aplicación, ip, dominios)</string>
     <string name="notification_install_message">Ha sido instalada</string>
-    <string name="notification_allowed_blocked">Permitidas %1$s, Bloqueadas %2$s</string>
     <string name="dns_protection_tile_label">Protección DNS</string>
     <string name="dns_custom">DNS Personalizado</string>
     <string name="dns_set_custom">Establece tu propio servidor DNS</string>

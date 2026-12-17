@@ -52,7 +52,12 @@ import com.kin.athena.service.utils.manager.StartSource
 import com.kin.athena.service.utils.manager.VpnManager
 import com.kin.athena.exitIfRestrictedBackup
 import com.kin.athena.service.utils.notifications.showInstallNotification
-import com.kin.athena.service.utils.notifications.showStartNotification
+import com.kin.athena.service.firewall.stats.BlockCounter
+import com.kin.athena.service.firewall.stats.PauseController
+import com.kin.athena.service.utils.notifications.blockedAppCount
+import com.kin.athena.service.utils.notifications.serviceNotification
+import androidx.core.app.NotificationManagerCompat
+import kotlinx.coroutines.flow.drop
 import com.kin.athena.service.utils.notifications.startForegroundForStart
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -73,6 +78,8 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
     @Inject lateinit var preferencesUseCases: PreferencesUseCases
     @Inject lateinit var connectionStateManager: ConnectionStateManager
     @Inject @ApplicationContext lateinit var appContext: Context
+    @Inject lateinit var blockCounter: BlockCounter
+    @Inject lateinit var pauseController: PauseController
 
 
     // Set on the main thread, read and cleared by closeResources, which can run on onDestroy's cleanup thread
@@ -92,6 +99,12 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
     private var automaticDns = false
     // Debug logs only
     private var isForeground = false
+    // The service notification's settings and blocked app count, read again when the rules change
+    @Volatile
+    private var notifiedSettings: Settings? = null
+    @Volatile
+    private var notifiedBlockedApps = 0
+    private var notificationJob: Job? = null
 
     fun loadApplications() {
         runBlocking {
@@ -159,7 +172,7 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         
         runBlocking {
             loadApplications()
-            showStartNotification(installedApplications!!, preferencesUseCases, appContext)
+            showServiceNotification(foreground = false, recount = true)
         }
         
         if (::ruleManager.isInitialized) {
@@ -393,9 +406,10 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
             }
             runBlocking {
                 loadApplications()
-                showStartNotification(installedApplications!!, preferencesUseCases)
+                showServiceNotification(foreground = true, recount = true)
             }
             isForeground = true
+            startNotificationUpdates()
             Logger.debug { "[Vpn] Server in the foreground" }
 
             // The client moved the VPN to a new tun: the engine of the previous start still runs here on the previous one.
@@ -633,6 +647,9 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
             if (firewallManager.rulesLoaded.value.name() == FirewallStatus.ONLINE.name()) {
                 firewallManager.update(FirewallStatus.OFFLINE)
                 coroutineContext.cancel()
+                // A pause ends with the firewall, the day's count is kept
+                pauseController.resume()
+                blockCounter.save()
                 try {
                     closeResources()
                 } catch (e: IOException) {
@@ -651,7 +668,64 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         }
     }
 
+    /**
+     * The service notification: the foreground notification of a start ([foreground]), else posted over it. With
+     * [recount] the settings and the blocked apps are read again (a start or a rule change); otherwise only the blocked
+     * count and the pause are new.
+     */
+    @SuppressLint("MissingPermission")
+    private suspend fun showServiceNotification(foreground: Boolean, recount: Boolean) {
+        if (recount || notifiedSettings == null) {
+            val settings = preferencesUseCases.loadSettings.execute().fold(
+                ifSuccess = { it },
+                ifFailure = {
+                    Logger.error("Failed to load settings: ${it.message}")
+                    null
+                }
+            ) ?: return
+            notifiedSettings = settings
+            notifiedBlockedApps = blockedAppCount(installedApplications.orEmpty(), settings, packageManager)
+        }
+        val blockedToday = blockCounter.blockedToday()
+        val pausedUntil = pauseController.pausedUntil.value
+        Logger.debug { "[Vpn] Service notification: blocked today=$blockedToday apps=$notifiedBlockedApps paused=${pausedUntil != 0L} foreground=$foreground" }
+        val notification = serviceNotification(notifiedSettings ?: return, notifiedBlockedApps, blockedToday, pausedUntil, pauseButton = true)
+        if (foreground) startForeground(2, notification) else NotificationManagerCompat.from(this).notify(2, notification)
+    }
+
+    /** Keeps the notification's blocked count current, at most once a [NOTIFICATION_REFRESH_MS], and follows Pause. */
+    private fun startNotificationUpdates() {
+        notificationJob?.cancel()
+        notificationJob = launch(Dispatchers.Default) {
+            launch {
+                pauseController.pausedUntil.drop(1).collect { until ->
+                    showServiceNotification(foreground = false, recount = false)
+                    if (until == 0L) onPauseEnded()
+                }
+            }
+            var shown = blockCounter.blockedToday()
+            while (isActive) {
+                delay(NOTIFICATION_REFRESH_MS)
+                val blocked = blockCounter.blockedToday()
+                if (blocked != shown) {
+                    shown = blocked
+                    showServiceNotification(foreground = false, recount = false)
+                }
+            }
+        }
+    }
+
+    // Connections that blocked apps opened during the pause are reset, so their rules apply again when they reconnect
+    private fun onPauseEnded() {
+        if (isShuttingDown || !::tunnelManager.isInitialized) return
+        val uids = ruleManager.blockedUids(connectionStateManager.getCurrentConnectionType())
+        Logger.debug { "[Vpn] Pause ended: resetting the connections of ${uids.size} blocked uids" }
+        if (uids.isNotEmpty()) tunnelManager.resetSessions(uids)
+    }
+
     private companion object {
+        // The service notification's blocked count is updated at most this often
+        const val NOTIFICATION_REFRESH_MS = 60_000L
         // closeTunAfterEngine: the longest wait for the engine's loop to end before the tun is closed anyway
         const val TUN_CLOSE_TIMEOUT_MS = 2_000L
     }

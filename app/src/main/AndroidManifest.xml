@@ -138,5 +138,8 @@
         <receiver
             android:name=".service.utils.receiver.InstallActionReceiver"
             android:exported="false" />
+        <receiver
+            android:name=".service.utils.receiver.PauseActionReceiver"
+            android:exported="false" />
     </application>
 </manifest>

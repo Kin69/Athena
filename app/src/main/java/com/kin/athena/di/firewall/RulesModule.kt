@@ -47,6 +47,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import javax.inject.Qualifier
 import javax.inject.Singleton
+import com.kin.athena.service.firewall.stats.BlockCounter
+import com.kin.athena.service.firewall.stats.PauseController
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -179,8 +181,10 @@ object RulesModule {
         logUseCases: LogUseCases,
         preferencesUseCases: PreferencesUseCases,
         connectionStateManager: ConnectionStateManager,
+        blockCounter: BlockCounter,
+        pauseController: PauseController,
         @ApplicationContext context: Context
     ): RuleHandler {
-        return RuleHandler(listOf(appRule, DNSRule, customDomainRule, filterRule, screenRule, httpRule, logRule), logUseCases, preferencesUseCases, connectionStateManager, context)
+        return RuleHandler(listOf(appRule, DNSRule, customDomainRule, filterRule, screenRule, httpRule, logRule), logUseCases, preferencesUseCases, connectionStateManager, blockCounter, pauseController, context)
     }
 }

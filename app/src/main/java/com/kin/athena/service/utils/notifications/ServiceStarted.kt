@@ -18,14 +18,15 @@
 package com.kin.athena.service.utils.notifications
 
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.graphics.toArgb
+import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.kin.athena.R
@@ -33,66 +34,110 @@ import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.NotificationUtils
 import com.kin.athena.core.utils.extensions.requiresNetworkPermissions
 import com.kin.athena.domain.model.Application
+import com.kin.athena.domain.model.Settings
 import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
 import com.kin.athena.presentation.MainActivity
+import com.kin.athena.service.utils.receiver.PauseActionReceiver
+import com.kin.athena.service.vpn.network.util.NetworkConstants
+import java.text.NumberFormat
+import java.util.Date
 
+/**
+ * How many of [applications] the app list shows (with the list's system and offline app filters of [settings]) are
+ * blocked on Wi-Fi, on mobile data or on both. Each app is counted once.
+ */
+fun blockedAppCount(applications: List<Application>, settings: Settings, packageManager: PackageManager): Int {
+    return applications.count { app ->
+        (!app.internetAccess || !app.cellularAccess) &&
+            (settings.showSystemPackages || !app.systemApp) &&
+            (settings.showOfflinePackages || app.requiresNetworkPermissions(packageManager))
+    }
+}
+
+/**
+ * The firewall's notification: that it protects, or until when it is paused, then the requests it blocked today
+ * ([blockedToday], null where they are not counted) and the apps blocked by their rules. [pauseButton] adds Pause, or
+ * Resume while paused.
+ */
+fun Context.serviceNotification(
+    settings: Settings,
+    blockedApps: Int,
+    blockedToday: Long?,
+    pausedUntil: Long = 0,
+    pauseButton: Boolean = false
+): Notification {
+    val channelID = NotificationUtils.createNotificationChannel(
+        context = this,
+        channelId = "service_running",
+        channelName = R.string.vpn_service_channel_name,
+        channelDescription = R.string.vpn_service_channel_description,
+        importance = if (settings.permanentNotification) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_LOW
+    )
+    val paused = pausedUntil > System.currentTimeMillis()
+    val title = if (paused) {
+        getString(R.string.notification_paused_until, DateFormat.getTimeFormat(this).format(Date(pausedUntil)))
+    } else {
+        getString(R.string.notification_protecting)
+    }
+    val parts = buildList {
+        if (blockedToday != null) add(getString(R.string.notification_blocked_today, NumberFormat.getIntegerInstance().format(blockedToday)))
+        if (blockedApps > 0) add(resources.getQuantityString(R.plurals.notification_apps_blocked, blockedApps, blockedApps))
+    }
+    val text = parts.joinToString(" · ").ifEmpty { getString(R.string.notification_no_apps_blocked) }
+
+    val openApp = PendingIntent.getActivity(
+        this,
+        0,
+        Intent(this, MainActivity::class.java),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+    return NotificationCompat.Builder(this, channelID).apply {
+        setContentTitle(title)
+        setContentText(text)
+        // Updated while it runs: only its first post may make a sound
+        setOnlyAlertOnce(true)
+        if (settings.permanentNotification) {
+            setColorized(true)
+            setOngoing(true)
+            setPriority(NotificationCompat.PRIORITY_HIGH)
+            setColor(Color.argb(100, 255, 100, 0))
+        } else {
+            setSilent(true)
+            setPriority(NotificationCompat.PRIORITY_LOW)
+        }
+        setSmallIcon(R.drawable.logo)
+        setContentIntent(openApp)
+        if (pauseButton) {
+            val action = if (paused) NetworkConstants.ACTION_RESUME_FIREWALL else NetworkConstants.ACTION_PAUSE_FIREWALL
+            val context = this@serviceNotification
+            val intent = PendingIntent.getBroadcast(
+                context,
+                if (paused) 1 else 0,
+                Intent(context, PauseActionReceiver::class.java).setAction(action),
+                PendingIntent.FLAG_IMMUTABLE
+            )
+            addAction(0, getString(if (paused) R.string.notification_resume else R.string.notification_pause), intent)
+        }
+    }.build()
+}
+
+/**
+ * The service notification of the root and Shizuku firewalls, which do not count the requests they block: the apps
+ * blocked. As the foreground notification of this service with a null [context], else posted over it.
+ */
 @SuppressLint("MissingPermission")
 suspend fun Service.showStartNotification(applications: List<Application>, preferencesUseCases: PreferencesUseCases, context: Context? = null) {
     val contextNot = context ?: this
 
     preferencesUseCases.loadSettings.execute().fold(
         ifSuccess = { settings ->
-            var enabled = applications.filter { it.internetAccess || it.cellularAccess }
-            var disabled = applications.filter { !it.internetAccess || !it.cellularAccess }
-
-            if (!settings.showSystemPackages) {
-                enabled = enabled.filter { !it.systemApp }
-                disabled = disabled.filter { !it.systemApp }
-            }
-            if (!settings.showOfflinePackages) {
-                enabled = enabled.filter { it.requiresNetworkPermissions(contextNot.packageManager) }
-                disabled = disabled.filter { it.requiresNetworkPermissions(contextNot.packageManager) }
-            }
-
-            val networkStats = Pair(enabled.count(), disabled.count())
-            Logger.debug { "[Fw] Service notification: allowed=${networkStats.first} blocked=${networkStats.second} foreground=${context == null} permanent=${settings.permanentNotification}" }
-
-            val channelID = NotificationUtils.createNotificationChannel(
-                context = contextNot,
-                channelId = "service_running",
-                channelName = R.string.vpn_service_channel_name,
-                channelDescription = R.string.vpn_service_channel_description,
-                importance = if (settings.permanentNotification) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_LOW
-            )
-
-
-            val notificationPendingIntent = PendingIntent.getActivity(
-                contextNot,
-                0,
-                Intent(contextNot, MainActivity::class.java),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-            val notificationNotColorized =
-                NotificationCompat.Builder(contextNot, channelID).apply {
-                    setContentTitle(contextNot.getString(R.string.vpn_service_running))
-                    setContentText(contextNot.getString(R.string.notification_allowed_blocked, networkStats.first, networkStats.second))
-                    if (settings.permanentNotification) {
-                        setColorized(true)
-                        setOngoing(true)
-                        setPriority(NotificationCompat.PRIORITY_HIGH)
-                        setColor(Color.argb(100, 255,100,0))
-                    } else {
-                        setSilent(true)
-                        setPriority(NotificationCompat.PRIORITY_LOW)
-                    }
-                    setSmallIcon(R.drawable.logo)
-                    setContentIntent(notificationPendingIntent)
-                }.build()
+            val blockedApps = blockedAppCount(applications, settings, contextNot.packageManager)
+            Logger.debug { "[Fw] Service notification: blocked apps=$blockedApps foreground=${context == null} permanent=${settings.permanentNotification}" }
+            val notification = contextNot.serviceNotification(settings, blockedApps, blockedToday = null)
             if (context == null) {
-                startForeground(2, notificationNotColorized)
+                startForeground(2, notification)
             } else {
-                NotificationManagerCompat.from(contextNot).notify(2, notificationNotColorized)
+                NotificationManagerCompat.from(contextNot).notify(2, notification)
             }
         },
         ifFailure = { Logger.error("Failed to load settings: ${it.message}") }

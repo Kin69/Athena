@@ -43,7 +43,6 @@
     <string name="language_description">更改语言</string>
     <string name="logs_search_packets">过滤（应用、IP、域名）</string>
     <string name="notification_install_message">已安装</string>
-    <string name="notification_allowed_blocked">已允许 %1$s，已拦截 %2$s</string>
     <string name="dns_protection_tile_label">DNS 保护</string>
     <string name="dns_blocking_title">DNS 拦截</string>
     <string name="dns_status_disabled">DNS 拦截已禁用</string>

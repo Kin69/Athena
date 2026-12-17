@@ -44,6 +44,8 @@ import com.kin.athena.service.firewall.rule.FirewallRule
 import com.kin.athena.service.firewall.rule.HTTPRule
 import com.kin.athena.service.firewall.rule.LogRule
 import com.kin.athena.service.firewall.rule.ScreenRule
+import com.kin.athena.service.firewall.stats.BlockCounter
+import com.kin.athena.service.firewall.stats.PauseController
 import com.kin.athena.service.firewall.utils.isLocalIp
 import com.kin.athena.service.vpn.network.transport.dns.DNSModel
 import com.kin.athena.service.vpn.service.VpnConnectionServer
@@ -61,6 +63,8 @@ class RuleHandler @Inject constructor(
     private val logUseCases: LogUseCases,
     private val preferencesUseCases: PreferencesUseCases,
     private val connectionStateManager: ConnectionStateManager,
+    private val blockCounter: BlockCounter,
+    private val pauseController: PauseController,
     @ApplicationContext private val context: Context
 ) {
     var allowLocal = false
@@ -191,6 +195,10 @@ class RuleHandler @Inject constructor(
         if (bypassCheck) {
             return Triple(true, packet.uid, FirewallResult.ACCEPT)
         }
+        // Paused from the service notification: nothing is blocked, logged or counted
+        if (pauseController.isPaused) {
+            return Triple(true, packet.uid, FirewallResult.ACCEPT)
+        }
 
         val nat64 = if (packet.isIPv6) nat64IPv4(packet.destination) else null
         packet.nat64IP = nat64?.toIp()
@@ -222,9 +230,18 @@ class RuleHandler @Inject constructor(
             }
         }
 
-        rules.last().check(packet, dnsModel, logUseCases, result)
+        finish(packet, dnsModel, result)
         if (Logger.isDebug) logDecision(packet, dnsModel, result, decidedBy?.javaClass?.simpleName ?: if (allowlisted) "CustomDomainRule(allow)" else "none")
         return Triple(result == FirewallResult.ACCEPT, packet.uid, result)
+    }
+
+    /** Logs the verdict (the log rule is the last) and counts a block for the service notification. */
+    private fun finish(packet: FireWallModel, dnsModel: DNSModel?, result: FirewallResult) {
+        rules.last().check(packet, dnsModel, logUseCases, result)
+        if (result != FirewallResult.ACCEPT) {
+            val target = dnsModel?.domainName?.lowercase()?.trimEnd('.') ?: "${packet.destinationIP}:${packet.destinationPort}"
+            blockCounter.record(packet.uid, target)
+        }
     }
 
     /**
@@ -235,6 +252,7 @@ class RuleHandler @Inject constructor(
      * blocked. Returns the index of the first blocked target, or -1. Called on the tunnel thread.
      */
     fun blockedAnswerTarget(query: String, targets: List<String>): Int {
+        if (pauseController.isPaused) return -1
         if (customDomainRule?.isAllowlisted(query) == true || isPrivateDnsServer(query)) return -1
         val lists = dnsRule?.takeIf { it.isDnsBlockingEnabled() && !captiveSignIn }
         if (lists?.isAllowed(query) == true) return -1
@@ -253,7 +271,7 @@ class RuleHandler @Inject constructor(
         Logger.info("Blocked $query, an alias of $target")
         val packet = FireWallModel(destinationIP = server, destinationPort = 53, sourcePort = sourcePort, protocol = protocol.toByte(), uid = uid)
         val dnsModel = DNSModel(id, 0, 1, 0, 0, 0, query, 0, 1)
-        rules.last().check(packet, dnsModel, logUseCases, FirewallResult.DNS_BLOCKED)
+        finish(packet, dnsModel, FirewallResult.DNS_BLOCKED)
         if (Logger.isDebug) logDecision(packet, dnsModel, FirewallResult.DNS_BLOCKED, "answer($target)")
         if (BuildConfig.DEBUG) {
             synchronized(answerBlocks) {
@@ -278,8 +296,8 @@ class RuleHandler @Inject constructor(
      * skip the VPN's DNS.
      */
     fun isHostNameBlocked(host: String, uid: Int, destination: ByteArray, destinationPort: Int, sourcePort: Int, http: Boolean): Boolean {
-        // Athena's own downloads were never subject to the rules
-        if (uid == Process.myUid()) return false
+        // Athena's own downloads were never subject to the rules, and nothing is blocked while paused
+        if (uid == Process.myUid() || pauseController.isPaused) return false
         val name = host.lowercase().trimEnd('.')
         if (http && name in CAPTIVE_CHECK_HOSTS) return false
         val dnsModel = DNSModel(0, 0, 1, 0, 0, 0, name, 1, 1)
@@ -293,7 +311,7 @@ class RuleHandler @Inject constructor(
         )
         val (result, decidedBy) = checkName(packet, dnsModel)
         // Allowed names are not logged: the connection itself was
-        if (result != FirewallResult.ACCEPT) rules.last().check(packet, dnsModel, logUseCases, result)
+        if (result != FirewallResult.ACCEPT) finish(packet, dnsModel, result)
         if (Logger.isDebug) {
             Logger.debug {
                 "[Pkt] ${if (http) "HTTP" else "TLS"} uid=$uid :$sourcePort -> ${packet.destinationIP}:$destinationPort " +

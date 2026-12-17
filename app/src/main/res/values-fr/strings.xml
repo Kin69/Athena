@@ -48,7 +48,6 @@
     <string name="language_description">Changer de langage</string>
     <string name="logs_search_packets">Filtrage (app, IP, domaines)</string>
     <string name="notification_install_message">A été installé</string>
-    <string name="notification_allowed_blocked">Autorisé(s) %1$s, Bloqué{s} %2$s</string>
     <string name="dns_protection_tile_label">Protection DNS</string>
     <string name="dns_blocking_title">Blocage DNS</string>
     <string name="dns_status_disabled">Blocage DNS désactivé</string>
