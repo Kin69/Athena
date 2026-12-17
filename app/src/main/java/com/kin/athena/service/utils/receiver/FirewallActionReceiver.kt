@@ -21,11 +21,16 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.kin.athena.core.logging.Logger
+import com.kin.athena.domain.model.showsNotificationButtons
+import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
 import com.kin.athena.service.firewall.stats.PauseController
 import com.kin.athena.service.utils.manager.FirewallManager
 import com.kin.athena.service.vpn.network.util.NetworkConstants
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * The buttons of the VPN firewall's notification: Pause filtering and Resume (the running service follows
@@ -41,15 +46,36 @@ class FirewallActionReceiver : BroadcastReceiver() {
     @Inject
     lateinit var firewallManager: FirewallManager
 
+    @Inject
+    lateinit var preferencesUseCases: PreferencesUseCases
+
     override fun onReceive(context: Context, intent: Intent) {
-        when (intent.action) {
-            NetworkConstants.ACTION_PAUSE_FIREWALL -> pauseController.pause()
-            NetworkConstants.ACTION_RESUME_FIREWALL -> pauseController.resume()
-            NetworkConstants.ACTION_STOP_FIREWALL -> {
-                Logger.info("Firewall stopped from its notification")
-                firewallManager.stopFirewall()
+        // Keeps the process alive until the settings are read and the action is done
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.Main).launch {
+            try {
+                // A button of a notification posted before the app lock was turned on does nothing
+                val allowed = preferencesUseCases.loadSettings.execute().fold(
+                    ifSuccess = { it.showsNotificationButtons() },
+                    ifFailure = { false }
+                )
+                if (!allowed) {
+                    Logger.warn("Ignoring firewall notification action ${intent.action}: the app lock is on")
+                    firewallManager.updateNotification()
+                    return@launch
+                }
+                when (intent.action) {
+                    NetworkConstants.ACTION_PAUSE_FIREWALL -> pauseController.pause()
+                    NetworkConstants.ACTION_RESUME_FIREWALL -> pauseController.resume()
+                    NetworkConstants.ACTION_STOP_FIREWALL -> {
+                        Logger.info("Firewall stopped from its notification")
+                        firewallManager.stopFirewall()
+                    }
+                    else -> Logger.warn("Ignoring firewall notification action ${intent.action}")
+                }
+            } finally {
+                pending.finish()
             }
-            else -> Logger.warn("Ignoring firewall notification action ${intent.action}")
         }
     }
 }

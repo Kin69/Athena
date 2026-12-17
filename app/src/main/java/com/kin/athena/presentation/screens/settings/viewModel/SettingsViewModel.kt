@@ -45,6 +45,7 @@ import java.io.IOException
 import java.security.MessageDigest
 import javax.inject.Inject
 import java.security.NoSuchAlgorithmException
+import com.kin.athena.domain.model.showsNotificationButtons
 
 data class FeatureChoice(
     val featureName: String,
@@ -269,6 +270,11 @@ class SettingsViewModel @Inject constructor(
                         }
 
                         if (ipv6Changed) firewallManager.updateIpv6()
+                        // The notification's buttons follow the app lock
+                        if (oldSettings.showsNotificationButtons() != newSettings.showsNotificationButtons()) {
+                            Logger.debug { "[Settings] Notification buttons ${if (newSettings.showsNotificationButtons()) "shown" else "hidden"}" }
+                            firewallManager.updateNotification()
+                        }
 
                         onSuccess?.invoke()
                     },

@@ -425,6 +425,8 @@
     <string name="privacy_app_lock_desc">Require authentication to open</string>
     <string name="privacy_lock_on_resume">Lock on Resume</string>
     <string name="privacy_lock_on_resume_desc">Re-lock when app returns</string>
+    <string name="privacy_notification_buttons">Notification buttons</string>
+    <string name="privacy_notification_buttons_desc">Show Pause filtering and Stop firewall in the notification. They work without the app lock.</string>
     <string name="privacy_block_port_80">Block Port 80</string>
     <string name="privacy_block_port_80_desc">Block unencrypted HTTP traffic</string>
     <string name="privacy_arp_spoofing">ARP Spoofing Protection</string>

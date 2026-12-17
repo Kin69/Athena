@@ -67,6 +67,7 @@ import java.net.InetAddress
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import kotlin.coroutines.coroutineContext
+import com.kin.athena.domain.model.showsNotificationButtons
 
 @AndroidEntryPoint
 class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeCallback, FirewallService,
@@ -137,6 +138,11 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
 
     override suspend fun updateDomains(progressCallback: (suspend (Int) -> Unit)?) {
         ruleManager.updateBlocklist(progressCallback)
+    }
+
+    override fun updateNotification() {
+        if (!isForeground) return
+        launch(Dispatchers.Default) { showServiceNotification(foreground = false, recount = true) }
     }
 
     override fun updateHttpSettings() {
@@ -689,7 +695,8 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         val blockedToday = blockCounter.blockedToday()
         val pausedUntil = pauseController.pausedUntil.value
         Logger.debug { "[Vpn] Service notification: blocked today=$blockedToday apps=$notifiedBlockedApps paused=${pausedUntil != 0L} foreground=$foreground" }
-        val notification = serviceNotification(notifiedSettings ?: return, notifiedBlockedApps, blockedToday, pausedUntil, buttons = true)
+        val settings = notifiedSettings ?: return
+        val notification = serviceNotification(settings, notifiedBlockedApps, blockedToday, pausedUntil, buttons = settings.showsNotificationButtons())
         if (foreground) startForeground(2, notification) else NotificationManagerCompat.from(this).notify(2, notification)
     }
 

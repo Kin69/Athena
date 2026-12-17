@@ -81,6 +81,8 @@ interface FirewallService {
     fun updateCaptivePortalDns()
     fun setDnsBlocking(enabled: Boolean)
     fun isDnsBlockingEnabled(): Boolean
+    /** Builds the service notification again from the saved settings (the app lock or its buttons changed). */
+    fun updateNotification() {}
 }
 
 @Singleton
@@ -184,6 +186,12 @@ class FirewallManager @Inject constructor(
     suspend fun updateDomains(progressCallback: (suspend (Int) -> Unit)? = null) {
         Logger.debug { "[Fw] updateDomains service=${currentService.value?.javaClass?.simpleName}" }
         currentService.value?.updateDomains(progressCallback)
+    }
+
+    // Only the VPN server shows these buttons, and only the running one can post its notification again
+    fun updateNotification() {
+        Logger.debug { "[Fw] updateNotification mode=${firewallStateManager.mode} vpnServer=${vpnServer != null}" }
+        if (firewallStateManager.mode == FirewallMode.VPN) vpnServer?.updateNotification()
     }
 
     fun updateHttpSettings() {

@@ -47,6 +47,8 @@ data class Settings(
     var fingerprint: Boolean = false,
     var pattern: String? = null,
     val lockImmediately: Boolean = true,
+    // With an app lock on: the firewall notification still shows Pause filtering and Stop firewall
+    val notificationButtonsWhenLocked: Boolean = false,
 
     //Behaviour
     val logs: Boolean = false,
@@ -112,3 +114,12 @@ data class Settings(
 
     val dontShowHelp: Boolean = false
 )
+
+/** A passcode, pattern or fingerprint locks the app. */
+fun Settings.hasAppLock(): Boolean = passcode != null || pattern != null || fingerprint
+
+/**
+ * Whether the firewall notification shows its buttons (Pause filtering, Stop firewall). With an app lock on they would
+ * turn the firewall off without it, so they are hidden unless the user allows them.
+ */
+fun Settings.showsNotificationButtons(): Boolean = !hasAppLock() || notificationButtonsWhenLocked

@@ -72,6 +72,8 @@ import androidx.compose.runtime.setValue
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.kin.athena.domain.model.hasAppLock
+import androidx.compose.material.icons.rounded.NotificationsActive
 
 @Composable
 fun PrivacyScreen(
@@ -188,13 +190,24 @@ fun PrivacyScreen(
                 },
             )
             SettingsBox(
-                isEnabled = settings.settings.value.passcode != null || settings.settings.value.pattern != null || settings.settings.value.fingerprint,
+                isEnabled = settings.settings.value.hasAppLock(),
                 title = stringResource(id = R.string.privacy_lock_on_resume),
                 description = stringResource(id = R.string.privacy_lock_on_resume_desc),
                 icon = IconType.VectorIcon(Icons.Rounded.LockReset),
                 actionType = SettingType.SWITCH,
                 variable = settings.settings.value.lockImmediately,
                 onSwitchEnabled = { settings.update(settings.settings.value.copy(lockImmediately = it)) },
+            )
+        }
+        // Only with an app lock: without one the notification always shows its buttons
+        if (settings.settings.value.hasAppLock()) settingsContainer {
+            SettingsBox(
+                title = stringResource(id = R.string.privacy_notification_buttons),
+                description = stringResource(id = R.string.privacy_notification_buttons_desc),
+                icon = IconType.VectorIcon(Icons.Rounded.NotificationsActive),
+                actionType = SettingType.SWITCH,
+                variable = settings.settings.value.notificationButtonsWhenLocked,
+                onSwitchEnabled = { settings.update(settings.settings.value.copy(notificationButtonsWhenLocked = it)) },
             )
         }
         settingsContainer {
