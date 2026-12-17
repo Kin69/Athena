@@ -53,6 +53,7 @@ import com.kin.athena.presentation.screens.settings.subSettings.dns.viewModel.Di
 import com.kin.athena.presentation.components.material.Chip
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
+import java.text.NumberFormat
 
 @Composable
 fun AdvancedCustomBlocklistDialog(
@@ -683,7 +684,7 @@ private fun PresetBlocklistCard(
                             onClick = { },
                             label = { 
                                 Text(
-                                    text = stringResource(R.string.blocklist_entries, count),
+                                    text = stringResource(R.string.blocklist_entries, NumberFormat.getIntegerInstance().format(count)),
                                     fontSize = 10.sp
                                 ) 
                             },

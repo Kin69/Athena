@@ -178,7 +178,7 @@
     <string name="blocklist_parsing">Analizando URLs…</string>
     <string name="blocklist_found_urls">Se encontraron %d URLs válidas</string>
     <string name="blocklist_import_presets">Importar ajustes preestablecidos seleccionados</string>
-    <string name="blocklist_entries">%d entradas</string>
+    <string name="blocklist_entries">%1$s entradas</string>
     <string name="blocklist_imported_category">Importada</string>
     <string name="download_processing">Procesando reglas…</string>
     <string name="download_please_wait">Porfavor, espere…</string>

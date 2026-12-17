@@ -75,6 +75,7 @@ import java.util.Locale
 import com.kin.athena.domain.model.hasAppLock
 import androidx.compose.material.icons.rounded.NotificationsActive
 import android.content.ActivityNotFoundException
+import androidx.compose.runtime.saveable.rememberSaveable
 
 @Composable
 fun PrivacyScreen(
@@ -88,13 +89,12 @@ fun PrivacyScreen(
     ).backupManager()
     val scope = rememberCoroutineScope()
 
-    // Dialogs state
-    var showExportDialog by remember { mutableStateOf(false) }
-    var showImportDialog by remember { mutableStateOf(false) }
-
-    // Store backup options
-    var exportOptions by remember { mutableStateOf(BackupOptions()) }
-    var importOptions by remember { mutableStateOf(BackupOptions()) }
+    // Saved across a rotation and while the file picker is open, which can recreate this activity: the import or export
+    // then still uses what the user chose
+    var showExportDialog by rememberSaveable { mutableStateOf(false) }
+    var showImportDialog by rememberSaveable { mutableStateOf(false) }
+    var exportOptions by rememberSaveable { mutableStateOf(BackupOptions()) }
+    var importOptions by rememberSaveable { mutableStateOf(BackupOptions()) }
 
     // Export backup launcher
     val exportBackupLauncher = rememberLauncherForActivityResult(

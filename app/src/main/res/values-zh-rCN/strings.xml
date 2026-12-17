@@ -238,7 +238,7 @@
     <string name="blocklist_parsing">正在解析 URL…</string>
     <string name="blocklist_found_urls">找到 %d 个有效 URL</string>
     <string name="blocklist_import_presets">导入所选预设</string>
-    <string name="blocklist_entries">%d 个条目</string>
+    <string name="blocklist_entries">%1$s 个条目</string>
     <string name="blocklist_imported_category">已导入</string>
     <string name="download_processing">正在处理规则…</string>
     <string name="download_please_wait">请稍候…</string>

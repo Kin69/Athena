@@ -354,7 +354,8 @@
     <string name="blocklist_parsing">Parsing URLs…</string>
     <string name="blocklist_found_urls">Found %d valid URLs</string>
     <string name="blocklist_import_presets">Import Selected Presets</string>
-    <string name="blocklist_entries">%d entries</string>
+    <string name="blocklist_entries">%1$s entries</string>
+    <string name="blocklist_entries_unknown">Unknown number of entries</string>
     <string name="blocklist_imported_category">Imported</string>
     <string name="download_processing">Processing rules…</string>
     <string name="download_please_wait">Please wait…</string>

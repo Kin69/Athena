@@ -226,7 +226,7 @@
     <string name="blocklist_parsing">URLs analysieren…</string>
     <string name="blocklist_found_urls">%d gültige URLs gefunden</string>
     <string name="blocklist_import_presets">Ausgewählte Voreinstellungen importieren</string>
-    <string name="blocklist_entries">%d Einträge</string>
+    <string name="blocklist_entries">%1$s Einträge</string>
     <string name="blocklist_imported_category">Importiert</string>
     <string name="download_processing">Regeln verarbeiten…</string>
     <string name="download_please_wait">Bitte warten…</string>

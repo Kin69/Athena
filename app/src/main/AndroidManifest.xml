@@ -135,6 +135,15 @@
         </receiver>
 
         <!-- The Wi-Fi and mobile buttons of the "new app installed" notification -->
+        <!-- Android 7-12 have no per-app language setting: AppCompat keeps the language chosen in Athena in its own storage -->
+        <service
+            android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
+            android:enabled="false"
+            android:exported="false">
+            <meta-data
+                android:name="autoStoreLocales"
+                android:value="true" />
+        </service>
         <receiver
             android:name=".service.utils.receiver.InstallActionReceiver"
             android:exported="false" />

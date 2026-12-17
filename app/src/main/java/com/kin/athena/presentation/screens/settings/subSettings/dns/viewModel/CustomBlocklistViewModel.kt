@@ -42,6 +42,7 @@ import java.net.MalformedURLException
 import java.net.URL
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
+import java.text.NumberFormat
 
 data class BlocklistValidationState(
     val isValidating: Boolean = false,
@@ -450,14 +451,15 @@ class CustomBlocklistViewModel @Inject constructor(
         }
     }
 
+    // An estimate from a sample of the list: rounded to thousands or millions, as "13K" or "1.2M" would be
     fun getFormattedEntryCount(count: Int?): String {
-        if (count == null) return "Unknown entries"
-        
-        return when {
-            count < 1000 -> "$count entries"
-            count < 1000000 -> "${count / 1000}K entries"
-            else -> "${count / 1000000}M entries"
+        if (count == null) return context.getString(R.string.blocklist_entries_unknown)
+        val rounded = when {
+            count < 1000 -> count
+            count < 1_000_000 -> count / 1000 * 1000
+            else -> count / 100_000 * 100_000
         }
+        return context.getString(R.string.blocklist_entries, NumberFormat.getIntegerInstance().format(rounded))
     }
 
     fun exportBlocklistUrls(blocklists: List<String>): String {

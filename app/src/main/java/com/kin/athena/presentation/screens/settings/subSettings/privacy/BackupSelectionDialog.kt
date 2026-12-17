@@ -29,13 +29,18 @@ import androidx.compose.ui.unit.dp
 import com.kin.athena.R
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
+import android.os.Parcelable
+import kotlinx.parcelize.Parcelize
+import androidx.compose.runtime.saveable.rememberSaveable
 
+// Parcelable, so a choice outlives a rotation and the file picker (rememberSaveable)
+@Parcelize
 data class BackupOptions(
     val includeSettings: Boolean = true,
     val includeDomains: Boolean = true,
     val includeBlocklists: Boolean = true,
     val includeApplications: Boolean = true
-)
+) : Parcelable
 
 @Composable
 fun BackupSelectionDialog(
@@ -43,10 +48,10 @@ fun BackupSelectionDialog(
     onDismiss: () -> Unit,
     onConfirm: (BackupOptions) -> Unit
 ) {
-    var includeSettings by remember { mutableStateOf(true) }
-    var includeDomains by remember { mutableStateOf(true) }
-    var includeBlocklists by remember { mutableStateOf(true) }
-    var includeApplications by remember { mutableStateOf(true) }
+    var includeSettings by rememberSaveable { mutableStateOf(true) }
+    var includeDomains by rememberSaveable { mutableStateOf(true) }
+    var includeBlocklists by rememberSaveable { mutableStateOf(true) }
+    var includeApplications by rememberSaveable { mutableStateOf(true) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
