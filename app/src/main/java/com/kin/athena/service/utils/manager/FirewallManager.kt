@@ -228,6 +228,8 @@ class FirewallManager @Inject constructor(
         } else {
             // The running server reloads the rules and then resets the changed app's connections
             vpnServer?.updateRules(application) ?: Logger.warn("Rules not updated: the VPN does not run, it loads them when it starts.")
+            // Exclude is part of the tun: a changed list needs a new one
+            VpnConnectionClient.onAppRulesChanged()
         }
     }
 

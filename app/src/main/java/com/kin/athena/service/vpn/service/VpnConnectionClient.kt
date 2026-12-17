@@ -82,6 +82,8 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
     private var fd: Int = -1
     @Volatile
     private var ipv6 = Ipv6.UNROUTED
+    // The apps the current tun leaves out (Exclude), see updateTun
+    private var tunExcludedApps: Set<String> = emptySet()
     private val ipv6Mutex = Mutex()
     @Volatile
     private var leakCheck: Job? = null
@@ -244,6 +246,7 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
         return tun?.let {
             vpnInterface = it
             ipv6 = mode
+            tunExcludedApps = bypassApps.toSet()
             if (mode == Ipv6.FORWARDED) firewallManager.onIpv6Start()
             // At once, and again after the changes: those during a check wait for its end
             leakCheck?.cancel()
@@ -271,17 +274,25 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
         }
     }
 
-    /** A new tun for the running VPN when its IPv6 mode changed. The server moves its engine to it. */
-    private fun updateIpv6() {
+    /**
+     * A new tun for the running VPN when its IPv6 mode or its excluded apps changed: Android applies both only when a
+     * tun is established. The server moves its engine to it. [why] is for the log.
+     */
+    private fun updateTun(why: String) {
         launch {
-            // One at a time: the last one sees the last settings
+            // One at a time: the last one sees the last settings and apps
             ipv6Mutex.withLock {
                 val (loaded, bypassApps) = withContext(Dispatchers.IO) {
                     preferencesUseCases.loadSettings.execute().fold(ifSuccess = { it }, ifFailure = { null }) to loadBypassApps()
                 }
                 // Stopped meanwhile
                 if (loaded == null || vpnInterface == null || protector !== this@VpnConnectionClient) return@withLock
-                if (ipv6Mode(loaded) == ipv6) return@withLock
+                val excludedChanged = bypassApps.toSet() != tunExcludedApps
+                if (ipv6Mode(loaded) == ipv6 && !excludedChanged) return@withLock
+                Logger.debug {
+                    "[Vpn] New tun after $why: ipv6 ${ipv6}->${ipv6Mode(loaded)}, excluded apps " +
+                        "${tunExcludedApps.size}->${bypassApps.size}${if (excludedChanged) " (changed)" else ""}"
+                }
                 // The new engine does not know the open connections: without an RST an idle one (push) looks alive
                 resetConnections()
                 delay(RESET_MS)
@@ -290,7 +301,7 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
                 try {
                     configureAndStartVpn(bypassApps)
                 } catch (e: Exception) {
-                    Logger.error("VPN kept without the IPv6 change: ${e.message}", e)
+                    Logger.error("VPN kept without the change ($why): ${e.message}", e)
                 }
             }
         }
@@ -329,7 +340,7 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
         leakHandled = true
         launch {
             preferencesUseCases.updateSettings.execute { it.copy(ipv6LeakBuild = Build.FINGERPRINT) }.fold(
-                ifSuccess = { updateIpv6() },
+                ifSuccess = { updateTun("IPv6 leak") },
                 ifFailure = { Logger.error("Failed to save the IPv6 leak: ${it.message}") }
             )
         }
@@ -536,7 +547,12 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
 
         /** The IPv6 switch changed: the running VPN, if any, follows it. */
         fun onIpv6SettingChanged() {
-            protector?.updateIpv6()
+            protector?.updateTun("IPv6 setting")
+        }
+
+        /** An app's rules changed: the running VPN gets a new tun if the apps it leaves out (Exclude) changed. */
+        fun onAppRulesChanged() {
+            protector?.updateTun("app rules")
         }
 
         // The tun fds of server starts the server has not taken yet, true once the client gave the start up. Main
