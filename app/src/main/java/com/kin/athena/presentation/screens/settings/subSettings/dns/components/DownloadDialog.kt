@@ -118,7 +118,7 @@ fun DownloadDialog(
                     ) {
                         Icon(
                             Icons.Rounded.CloudDownload,
-                            contentDescription = "",
+                            contentDescription = null, // the dialog's title says it
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
                                 .size(40.dp)
@@ -183,7 +183,7 @@ fun DownloadDialog(
                     ) {
                         Icon(
                             Icons.Rounded.CheckCircle,
-                            contentDescription = "",
+                            contentDescription = null, // the dialog's title says it
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(40.dp)
                         )
@@ -215,7 +215,7 @@ fun DownloadDialog(
                     ) {
                         Icon(
                             Icons.Rounded.Close,
-                            contentDescription = "",
+                            contentDescription = null, // the dialog's title says it
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(40.dp)
                         )
@@ -247,7 +247,7 @@ fun DownloadDialog(
                     ) {
                         Icon(
                             Icons.Rounded.Close,
-                            contentDescription = "",
+                            contentDescription = null, // the dialog's title says it
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(40.dp)
                         )

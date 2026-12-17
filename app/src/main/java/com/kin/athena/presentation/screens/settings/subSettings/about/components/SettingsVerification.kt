@@ -55,7 +55,7 @@ fun SettingsVerification(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Verified,
-                    contentDescription = "",
+                    contentDescription = null, // decorative, next to its text
                     modifier = Modifier
                         .scale(1.8f)
                         .padding(28.dp, 22.dp, 24.dp, 24.dp),

@@ -260,7 +260,7 @@ fun HomeScreen(
                     if (settingsViewModel.settings.value.logs) {
                         MaterialButton(
                             imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "",
+                            contentDescription = stringResource(R.string.common_more_options),
                         ) {
                             if (homeViewModel.menuStatus.value) {
                                 onMenuClosed()
@@ -271,7 +271,7 @@ fun HomeScreen(
                     } else {
                         MaterialButton(
                             imageVector = Icons.Rounded.Settings,
-                            contentDescription = "",
+                            contentDescription = stringResource(R.string.common_settings),
                         ) {
                             onSettingsClicked()
                         }
@@ -288,6 +288,13 @@ fun HomeScreen(
                     }
                 },
                 firewallColor = firewallColor,
+                firewallState = stringResource(
+                    when (isFirewallManager.value) {
+                        FirewallStatus.ONLINE -> R.string.home_firewall_state_on
+                        is FirewallStatus.LOADING -> R.string.home_firewall_state_starting
+                        else -> R.string.home_firewall_state_off
+                    }
+                ),
                 onFirewallIconPositioned = { position ->
                     securityIconPosition = position
                 }
@@ -707,7 +714,7 @@ private fun AccessControlButtons(
         // Show only VPN bypass icon for bypassed apps
         Icon(
             imageVector = Icons.Rounded.VpnLock,
-            contentDescription = "VPN Bypassed",
+            contentDescription = stringResource(R.string.home_bypassed),
             tint = MaterialTheme.colorScheme.tertiary,
             modifier = Modifier
                 .padding(horizontal = 12.dp)
@@ -1039,6 +1046,8 @@ private fun CustomSettingsBox(
                 if (onLongClick != null) {
                     Modifier.combinedClickable(
                         onClick = { customAction() },
+                        // Spoken with the long press, so a screen reader can pin and unpin from the list too
+                        onLongClickLabel = stringResource(if (isPinned) R.string.home_unpin else R.string.details_pin),
                         onLongClick = onLongClick
                     )
                 } else {
@@ -1113,7 +1122,7 @@ private fun CustomSettingsBox(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.PushPin,
-                                contentDescription = "Pinned",
+                                contentDescription = stringResource(R.string.home_pinned),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(12.dp)
                             )

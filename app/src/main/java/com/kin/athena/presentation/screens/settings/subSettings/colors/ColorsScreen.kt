@@ -71,6 +71,10 @@ import com.kin.athena.presentation.theme.PALETTE_COLORS
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 
 @Composable
 fun ColorsScreen(
@@ -316,6 +320,7 @@ private fun ColorSelectionDialog(
                     ) {
                         rowColors.forEach { color ->
                             val isSelected = settings.settings.value.customColor == color.toArgb()
+                            val swatchName = stringResource(R.string.colors_swatch, PALETTE_COLORS.indexOf(color) + 1, PALETTE_COLORS.size)
                             Box(
                                 modifier = Modifier
                                     .size(56.dp)
@@ -338,16 +343,18 @@ private fun ColorSelectionDialog(
                                             .fillMaxSize()
                                             .clip(CircleShape)
                                             .background(color)
-                                            .clickable {
+                                            // A choice among the colours: its number, "selected" and the radio role
+                                            .selectable(selected = isSelected, role = Role.RadioButton) {
                                                 settings.update(settings.settings.value.copy(customColor = color.toArgb()))
                                                 onDismissRequest()
                                             }
+                                            .semantics { contentDescription = swatchName }
                                     )
                                 }
                                 if (isSelected) {
                                     androidx.compose.material3.Icon(
                                         imageVector = androidx.compose.material.icons.Icons.Rounded.CheckCircle,
-                                        contentDescription = "Selected",
+                                        contentDescription = null, // the swatch says it is selected
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier
                                             .size(20.dp)

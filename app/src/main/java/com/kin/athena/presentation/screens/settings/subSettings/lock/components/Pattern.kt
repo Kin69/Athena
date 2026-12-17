@@ -50,6 +50,9 @@ import com.kin.athena.core.utils.extensions.popUpToTop
 import com.kin.athena.presentation.navigation.routes.HomeRoutes
 import com.kin.athena.presentation.navigation.routes.SettingRoutes
 import kotlinx.coroutines.delay
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 
 /** What the pattern screen shows above the grid. */
 private enum class PatternStatus { NONE, SET, CORRECT, WRONG, TOO_SHORT, MISMATCH }
@@ -119,7 +122,10 @@ fun PatternLock(
 
         Text(
             text = text,
-            modifier = Modifier.padding(16.dp),
+            // Set, correct, wrong or too short is announced by screen readers when it changes
+            modifier = Modifier
+                .padding(16.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
             textAlign = TextAlign.Center,
             fontWeight = FontWeight.Bold,
             color = when (patternStatus) {

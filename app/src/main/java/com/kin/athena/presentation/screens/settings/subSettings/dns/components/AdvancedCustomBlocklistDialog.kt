@@ -51,6 +51,8 @@ import com.kin.athena.presentation.screens.settings.subSettings.dns.viewModel.Bl
 import com.kin.athena.presentation.screens.settings.subSettings.dns.viewModel.CustomBlocklistViewModel
 import com.kin.athena.presentation.screens.settings.subSettings.dns.viewModel.DialogState
 import com.kin.athena.presentation.components.material.Chip
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 
 @Composable
 fun AdvancedCustomBlocklistDialog(
@@ -177,7 +179,7 @@ private fun AddEditBlocklistContent(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Validate URL"
+                            contentDescription = stringResource(R.string.blocklist_validate_url)
                         )
                     }
                 }
@@ -237,7 +239,7 @@ private fun AddEditBlocklistContent(
                             Text(selectedCategory)
                             Icon(
                                 imageVector = Icons.Rounded.ArrowDropDown,
-                                contentDescription = "Select Category"
+                                contentDescription = stringResource(R.string.blocklist_select_category)
                             )
                         }
                     }
@@ -338,7 +340,7 @@ private fun ValidationStatusCard(
                 validationState.isValid == true -> {
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = "Valid",
+                        contentDescription = null, // the result text next to it says it
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp)
                     )
@@ -371,7 +373,7 @@ private fun ValidationStatusCard(
                 validationState.isValid == false -> {
                     Icon(
                         imageVector = Icons.Rounded.Error,
-                        contentDescription = "Invalid",
+                        contentDescription = null, // the result text next to it says it
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(16.dp)
                     )
@@ -394,7 +396,7 @@ private fun ValidationStatusCard(
                 else -> {
                     Icon(
                         imageVector = Icons.Rounded.Info,
-                        contentDescription = "Info",
+                        contentDescription = null, // the text next to it says it
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
                     )
@@ -466,7 +468,7 @@ private fun ImportBlocklistContent(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ContentPaste,
-                                contentDescription = "Paste from clipboard"
+                                contentDescription = stringResource(R.string.blocklist_paste)
                             )
                         }
                     }
@@ -512,12 +514,9 @@ private fun ImportBlocklistContent(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable {
-                            selectedUrls = if (selectedUrls.contains(url)) {
-                                selectedUrls - url
-                            } else {
-                                selectedUrls + url
-                            }
+                        // One checkbox control for screen readers: the address, "checkbox" and whether it is checked
+                        .toggleable(value = selectedUrls.contains(url), role = Role.Checkbox) { checked ->
+                            selectedUrls = if (checked) selectedUrls + url else selectedUrls - url
                         },
                     colors = CardDefaults.cardColors(
                         containerColor = if (selectedUrls.contains(url)) {
@@ -535,13 +534,7 @@ private fun ImportBlocklistContent(
                     ) {
                         Checkbox(
                             checked = selectedUrls.contains(url),
-                            onCheckedChange = { checked ->
-                                selectedUrls = if (checked) {
-                                    selectedUrls + url
-                                } else {
-                                    selectedUrls - url
-                                }
-                            }
+                            onCheckedChange = null
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         SelectionContainer {
@@ -631,7 +624,8 @@ private fun PresetBlocklistCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onSelectionChanged(!isSelected) },
+            // One checkbox control for screen readers: the card's text, "checkbox" and whether it is checked
+            .toggleable(value = isSelected, role = Role.Checkbox) { onSelectionChanged(it) },
         colors = CardDefaults.cardColors(
             containerColor = if (isSelected) {
                 MaterialTheme.colorScheme.primaryContainer
@@ -648,7 +642,7 @@ private fun PresetBlocklistCard(
         ) {
             Checkbox(
                 checked = isSelected,
-                onCheckedChange = onSelectionChanged
+                onCheckedChange = null
             )
             
             Spacer(modifier = Modifier.width(12.dp))

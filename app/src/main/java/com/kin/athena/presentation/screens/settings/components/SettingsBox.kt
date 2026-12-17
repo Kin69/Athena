@@ -74,6 +74,9 @@ import androidx.compose.ui.unit.sp
 import com.kin.athena.R
 import com.kin.athena.presentation.components.CircleWrapper
 import com.kin.athena.presentation.components.material.MaterialText
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 
 enum class SettingType {
     RADIOBUTTON,
@@ -216,21 +219,33 @@ fun SettingsBox(
                     if (isUsable) MaterialTheme.colorScheme.surfaceContainer 
                     else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f)
                 )
-                .clickable {
-                    if (isUsable) {
-                        handleAction(
-                            context,
-                            actionType,
-                            variable,
-                            onSwitchEnabled,
-                            { showCustomAction = !showCustomAction },
-                            onLinkClicked,
-                            clipboardText
-                        )
-                    } else {
-                        onNotUsableClicked()
+                .then(
+                    // A switch or radio row is one control for screen readers: title, description and state in one
+                    // stop, with the right role; the Switch/RadioButton inside only draws the state
+                    when {
+                        isUsable && actionType == SettingType.SWITCH ->
+                            Modifier.toggleable(value = variable == true, role = Role.Switch) { onSwitchEnabled(it) }
+                        isUsable && actionType == SettingType.RADIOBUTTON ->
+                            Modifier.selectable(selected = variable == true, role = Role.RadioButton) {
+                                onSwitchEnabled(variable == false)
+                            }
+                        else -> Modifier.clickable {
+                            if (isUsable) {
+                                handleAction(
+                                    context,
+                                    actionType,
+                                    variable,
+                                    onSwitchEnabled,
+                                    { showCustomAction = !showCustomAction },
+                                    onLinkClicked,
+                                    clipboardText
+                                )
+                            } else {
+                                onNotUsableClicked()
+                            }
+                        }
                     }
-                }
+                )
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -360,17 +375,19 @@ private fun RenderActionComponent(
 
 @Composable
 private fun RenderRadioButton(variable: Boolean?, onSwitchEnabled: (Boolean) -> Unit) {
+    // The row is the control (selectable); a clickable button here would be a second, unnamed stop
     RadioButton(
         selected = variable == true,
-        onClick = { onSwitchEnabled(true) }
+        onClick = null
     )
 }
 
 @Composable
 private fun RenderSwitch(variable: Boolean?, onSwitchEnabled: (Boolean) -> Unit) {
+    // The row is the control (toggleable); a clickable switch here would be a second, unnamed stop
     Switch(
         checked = variable == true,
-        onCheckedChange = { onSwitchEnabled(it) },
+        onCheckedChange = null,
         modifier = Modifier
             .scale(0.9f)
             .padding(0.dp)
@@ -382,9 +399,8 @@ private fun RenderLinkIcon(onLinkClicked: () -> Unit) {
     Icon(
         imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
         contentDescription = null,
-        modifier = Modifier
-            .padding(dimensionResource(id = R.dimen.icon_padding))
-            .clickable { onLinkClicked() },
+        // The whole row opens the link
+        modifier = Modifier.padding(dimensionResource(id = R.dimen.icon_padding)),
         tint = MaterialTheme.colorScheme.primary
     )
 }

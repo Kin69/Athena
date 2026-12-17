@@ -247,7 +247,9 @@ private fun PackageDetails(
                                 viewModel.updatePackage(updated)
                                 homeViewModel.updatePackage(updated, updateUI = true)
                             },
-                            color = if (packageEntity.bypassVpn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                            color = if (packageEntity.bypassVpn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                            // Whether bypass is on, said in words like the Wi-Fi and mobile data states
+                            state = stringResource(if (packageEntity.bypassVpn) R.string.home_firewall_state_on else R.string.home_firewall_state_off)
                         )
                     }
 

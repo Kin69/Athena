@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.Role
 
 @Composable
 fun NetworkOption(
@@ -63,7 +64,7 @@ fun NetworkOption(
             .clip(cornerShape)
             .background(backgroundColor)
             .height(84.dp)
-            .clickable(enabled = enabled) { onClick() }
+            .clickable(enabled = enabled, role = Role.Button) { onClick() }
             .semantics { state?.let { stateDescription = it } }
             .width(100.dp),
         verticalArrangement = Arrangement.Center,

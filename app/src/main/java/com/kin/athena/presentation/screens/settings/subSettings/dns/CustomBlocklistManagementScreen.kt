@@ -212,7 +212,7 @@ fun CustomBlocklistManagementScreen(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
-                    contentDescription = ""
+                    contentDescription = stringResource(R.string.blocklist_add)
                 )
             }
         }
@@ -451,7 +451,7 @@ private fun ImprovedBlocklistTile(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "",
+                            contentDescription = stringResource(R.string.common_delete),
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -486,7 +486,7 @@ private fun ImprovedBlocklistTile(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Delete,
-                        contentDescription = "",
+                        contentDescription = null, // the swipe-to-delete background
                         tint = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.padding(8.dp)
                     )

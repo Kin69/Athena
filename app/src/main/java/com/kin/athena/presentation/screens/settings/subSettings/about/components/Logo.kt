@@ -75,7 +75,7 @@ fun LogoWithBlob(onTripleClick: () -> Unit) {
         ) {
             Image(
                 painter = blobDrawable,
-                contentDescription = "Blob Shape",
+                contentDescription = null, // decorative
                 modifier = Modifier
                     .matchParentSize()
                     .pointerInput(Unit) {
@@ -85,7 +85,7 @@ fun LogoWithBlob(onTripleClick: () -> Unit) {
             )
             Image(
                 painter = logoPainter,
-                contentDescription = "Logo Image",
+                contentDescription = null, // decorative, the app name is next to it
                 modifier = Modifier
                     .pointerInput(Unit) {
                         detectTapGestures(onTap = { handleClick() })

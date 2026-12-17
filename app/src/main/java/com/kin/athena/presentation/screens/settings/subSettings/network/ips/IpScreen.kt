@@ -79,7 +79,7 @@ fun IpScreen(
                onBackClicked = { navController.navigateUp() },
                button = {
                    IconButton(onClick = { showAddIpDialog = true }) {
-                       Icon(Icons.Rounded.Add, contentDescription = null)
+                       Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.dialog_add_ip))
                    }
                }
            )
@@ -182,7 +182,7 @@ private fun IpCard(
             ) {
                 Icon(
                     Icons.Rounded.Delete,
-                    contentDescription = "",
+                    contentDescription = stringResource(R.string.common_delete),
                     tint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(18.dp)
                 )

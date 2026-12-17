@@ -62,7 +62,7 @@ fun MaterialBar(
             onBackNavClicked?.let {
                 MaterialButton(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBackIos,
-                    contentDescription = "",
+                    contentDescription = stringResource(R.string.common_back),
                     scale = 0.8f
                 ) {
                     onBackNavClicked()

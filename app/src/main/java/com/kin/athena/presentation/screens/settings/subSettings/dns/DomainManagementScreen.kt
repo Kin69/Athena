@@ -62,6 +62,8 @@ import com.kin.athena.presentation.screens.home.components.SearchBar
 import com.kin.athena.presentation.screens.settings.components.*
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
 import com.kin.athena.presentation.screens.settings.subSettings.dns.viewModel.DomainManagementViewModel
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -160,7 +162,7 @@ fun DomainManagementTopBar(
             onClearClick = onClearSearch,
             button = {
                 IconButton(onClick = onAddDomain) {
-                    Icon(Icons.Rounded.Add, contentDescription = "")
+                    Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.dns_add_domain))
                 }
             },
             onBackClicked = onBackClicked
@@ -216,7 +218,8 @@ fun RowScope.DomainSectionButton(
                 else
                     MaterialTheme.colorScheme.surfaceContainerLow
             )
-            .clickable {
+            // A tab for screen readers: its name, "tab" and whether it is selected
+            .selectable(selected = isSelected, role = Role.Tab) {
                 coroutineScope.launch {
                     pagerState.animateScrollToPage(pageIndex)
                 }
@@ -358,7 +361,7 @@ private fun DomainCard(
             ) {
                 Icon(
                     Icons.Rounded.Delete,
-                    contentDescription = "",
+                    contentDescription = stringResource(R.string.common_delete),
                     tint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(18.dp)
                 )

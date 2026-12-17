@@ -27,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.kin.athena.R
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 
 data class BackupOptions(
     val includeSettings: Boolean = true,
@@ -125,8 +127,11 @@ private fun BackupOptionItem(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    // One checkbox control for screen readers: the option's name, "checkbox" and whether it is checked
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Checkbox, onValueChange = onCheckedChange),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -146,7 +151,7 @@ private fun BackupOptionItem(
         }
         Checkbox(
             checked = checked,
-            onCheckedChange = onCheckedChange
+            onCheckedChange = null
         )
     }
 }

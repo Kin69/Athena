@@ -50,6 +50,7 @@ import com.kin.athena.presentation.screens.settings.components.SettingsBox
 import com.kin.athena.presentation.screens.settings.components.settingsContainer
 import com.kin.athena.service.firewall.utils.Port
 import java.util.Locale
+import com.kin.athena.presentation.screens.settings.subSettings.logs.labelRes
 
 @Composable
 fun PacketScreen(
@@ -86,7 +87,7 @@ private fun PacketDetails(log: Log, packetViewModel: PacketViewModel) {
             SettingsBox(
                 icon = IconType.VectorIcon(Icons.Rounded.Check),
                 title = stringResource(id = R.string.packet_firewall_status),
-                description = log.packetStatus.toString(),
+                description = stringResource(log.packetStatus.labelRes()),
                 actionType = SettingType.TEXT
             )
             SettingsBox(

@@ -48,7 +48,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -70,6 +69,8 @@ import com.kin.athena.core.utils.extensions.popUpToTop
 import com.kin.athena.presentation.navigation.routes.HomeRoutes
 import com.kin.athena.presentation.screens.settings.subSettings.lock.viewModel.LockScreenViewModel
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 
 private const val PIN_LENGTH = 6
 
@@ -112,15 +113,17 @@ fun PasscodeLock(
             animateError = passcodeLockViewModel.animateError.value
         )
         // A wrong PIN is said in words too, not only by the boxes' red border
+        // Announced by screen readers when it appears; empty text keeps its place when there is nothing to say
         Text(
-            text = stringResource(
+            text = if (passcodeLockViewModel.wrongAttempt.value) stringResource(
                 if (settingsViewModel.settings.value.passcode.isNullOrBlank()) R.string.lock_pin_mismatch else R.string.lock_pin_wrong
-            ),
+            ) else "",
             color = MaterialTheme.colorScheme.error,
             style = MaterialTheme.typography.bodyMedium,
+            minLines = 1,
             modifier = Modifier
                 .padding(top = 12.dp)
-                .alpha(if (passcodeLockViewModel.wrongAttempt.value) 1f else 0f)
+                .semantics { liveRegion = LiveRegionMode.Polite }
         )
     }
 

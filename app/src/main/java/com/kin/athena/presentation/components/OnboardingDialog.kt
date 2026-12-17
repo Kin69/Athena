@@ -41,6 +41,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.kin.athena.R
 import kotlin.math.roundToInt
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 
 @Composable
 fun OnboardingOverlay(
@@ -52,6 +56,7 @@ fun OnboardingOverlay(
     val density = LocalDensity.current
     var showTutorialDialog by remember { mutableStateOf(true) }
     
+    val firewallLabel = stringResource(R.string.home_firewall)
     val cutoutRadius = 24.dp
     val cutoutRadiusPx = with(density) { cutoutRadius.toPx() }
     
@@ -78,6 +83,8 @@ fun OnboardingOverlay(
                 ) {
                     // Absorb clicks - do nothing
                 }
+                // Only blocks touches: not a control for screen readers
+                .clearAndSetSemantics { }
                 .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
         ) {
             // Draw dark overlay
@@ -117,11 +124,14 @@ fun OnboardingOverlay(
                 .size(cutoutRadius * 2)
                 .clickable(
                     indication = null,
-                    interactionSource = remember { MutableInteractionSource() }
+                    interactionSource = remember { MutableInteractionSource() },
+                    role = Role.Button
                 ) {
                     onFirewallClick()
                     onDismiss()
                 }
+                // Read as the shield it covers, with the hint card's text as its description
+                .semantics { contentDescription = firewallLabel }
         )
         
         // Tutorial dialog positioned relative to the cutout

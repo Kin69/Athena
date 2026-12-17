@@ -79,6 +79,10 @@ import com.kin.athena.service.firewall.model.FirewallResult
 import java.net.URL
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -149,7 +153,7 @@ fun LogsTopBar(
             onClearClick = onClearClick,
             button = {
                 IconButton(onClick = onDeleteClick) {
-                    Icon(Icons.Rounded.Delete, contentDescription = null)
+                    Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.logs_delete_all))
                 }
             },
             onBackClicked = onBackClicked
@@ -213,7 +217,8 @@ fun RowScope.SectionButton(
                 else
                     MaterialTheme.colorScheme.surfaceContainerLow
             )
-            .clickable {
+            // A tab for screen readers: its name, "tab" and whether it is selected
+            .selectable(selected = isSelected, role = Role.Tab) {
                 coroutineScope.launch {
                     pagerState.animateScrollToPage(pageIndex)
                 }
@@ -475,6 +480,8 @@ fun LogDetails(logs: List<Log>, navController: NavController) {
                 FirewallResult.DROP -> MaterialTheme.colorScheme.error
                 FirewallResult.DNS_BLOCKED -> MaterialTheme.colorScheme.error
             }
+            // The verdict in words, not only by the red text
+            val verdict = stringResource(log.packetStatus.labelRes())
 
             Row(
                 modifier = Modifier
@@ -483,6 +490,7 @@ fun LogDetails(logs: List<Log>, navController: NavController) {
                     .clickable {
                         navController.safeNavigate(LogRoutes.Packet.createRoute(log.id))
                     }
+                    .semantics { stateDescription = verdict }
             ) {
                 Row(
                     modifier = Modifier
@@ -511,7 +519,7 @@ fun LogDetails(logs: List<Log>, navController: NavController) {
                     Icon(
                         tint = if (color != MaterialTheme.colorScheme.error) LocalContentColor.current else color,
                         imageVector = Icons.Rounded.ArrowForwardIos,
-                        contentDescription = "",
+                        contentDescription = null,
                         modifier = Modifier
                             .padding(vertical = 6.dp)
                             .scale(0.6f)
@@ -536,4 +544,11 @@ fun extractBaseDomain(fullDomain: String): String {
     } catch (e: Exception) {
         fullDomain
     }
+}
+
+/** How a packet's verdict is said in the UI. */
+fun FirewallResult.labelRes(): Int = when (this) {
+    FirewallResult.ACCEPT -> R.string.log_status_allowed
+    FirewallResult.DROP -> R.string.log_status_blocked
+    FirewallResult.DNS_BLOCKED -> R.string.log_status_dns_blocked
 }

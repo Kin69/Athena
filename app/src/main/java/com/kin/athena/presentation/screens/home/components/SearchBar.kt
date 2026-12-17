@@ -55,6 +55,8 @@ import androidx.compose.ui.unit.dp
 import com.kin.athena.R
 import com.kin.athena.presentation.components.material.MaterialButton
 import com.kin.athena.presentation.components.onIconPositioned
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,6 +69,8 @@ fun SearchBar(
     button: @Composable () -> Unit,
     onFirewallClicked: (() -> Unit)? = null,
     firewallColor: Color? = null,
+    // Read out with the shield: on, off or starting
+    firewallState: String? = null,
     onBackClicked: (() -> Unit)? = null,
     onFirewallIconPositioned: ((Offset) -> Unit)? = null
 ) {
@@ -94,18 +98,18 @@ fun SearchBar(
                     horizontalArrangement = Arrangement.Center
                 ) {
                     IconButton(
-                        modifier = onFirewallIconPositioned?.let { 
-                            Modifier.onIconPositioned(it) 
-                        } ?: Modifier,
+                        modifier = (onFirewallIconPositioned?.let {
+                            Modifier.onIconPositioned(it)
+                        } ?: Modifier).semantics { firewallState?.let { stateDescription = it } },
                         onClick = { onFirewallClicked() }
                     ) {
-                        Icon(Icons.Rounded.Security, tint = firewallColor, contentDescription = "")
+                        Icon(Icons.Rounded.Security, tint = firewallColor, contentDescription = stringResource(R.string.home_firewall))
                     }
                 }
             } else {
                 if (onBackClicked != null) {
                     IconButton(onClick = {onBackClicked() }) {
-                        Icon(Icons.Rounded.ArrowBackIosNew, contentDescription = "", modifier = Modifier.scale(0.8f))
+                        Icon(Icons.Rounded.ArrowBackIosNew, contentDescription = stringResource(R.string.common_back), modifier = Modifier.scale(0.8f))
                     }
                 }
             }
@@ -143,7 +147,7 @@ fun SearchBar(
                 ) {
                     MaterialButton(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = ""
+                        contentDescription = stringResource(R.string.common_clear_search)
                     ) {
                         onClearClick()
                     }
