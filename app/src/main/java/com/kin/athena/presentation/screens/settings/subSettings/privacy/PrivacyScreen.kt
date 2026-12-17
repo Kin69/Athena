@@ -74,6 +74,7 @@ import java.util.Date
 import java.util.Locale
 import com.kin.athena.domain.model.hasAppLock
 import androidx.compose.material.icons.rounded.NotificationsActive
+import android.content.ActivityNotFoundException
 
 @Composable
 fun PrivacyScreen(
@@ -265,7 +266,12 @@ fun PrivacyScreen(
                 exportOptions = options
                 val dateFormat = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.getDefault())
                 val fileName = "athena_backup_${dateFormat.format(Date())}.json"
-                exportBackupLauncher.launch(fileName)
+                // No file picker on this phone (DocumentsUI removed or turned off)
+                try {
+                    exportBackupLauncher.launch(fileName)
+                } catch (e: ActivityNotFoundException) {
+                    Toast.makeText(context, context.getString(R.string.error_no_file_picker), Toast.LENGTH_LONG).show()
+                }
             }
         )
     }
@@ -277,7 +283,11 @@ fun PrivacyScreen(
             onDismiss = { showImportDialog = false },
             onConfirm = { options ->
                 importOptions = options
-                importBackupLauncher.launch(arrayOf("application/json"))
+                try {
+                    importBackupLauncher.launch(arrayOf("application/json"))
+                } catch (e: ActivityNotFoundException) {
+                    Toast.makeText(context, context.getString(R.string.error_no_file_picker), Toast.LENGTH_LONG).show()
+                }
             }
         )
     }

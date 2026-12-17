@@ -96,6 +96,7 @@ import com.kin.athena.presentation.screens.settings.components.SettingType
 import com.kin.athena.presentation.screens.settings.components.SettingsBox
 import com.kin.athena.presentation.screens.settings.components.settingsContainer
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
+import com.kin.athena.core.utils.extensions.installerOf
 
 @Composable
 fun DetailsScreen(
@@ -365,7 +366,7 @@ private fun PackageDetails(
                     }
                 )
                 val installedBy =
-                    context.packageManager.getInstallerPackageName(packageEntity.packageID)
+                    context.packageManager.installerOf(packageEntity.packageID)
                         ?.let { context.getAppNameFromPackage(it) }
 
                 SettingsBox(

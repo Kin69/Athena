@@ -175,6 +175,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.kin.athena.core.utils.extensions.startActivityOrToast
 
 @SuppressLint("CoroutineCreationDuringComposition")
 @OptIn(ExperimentalMaterial3Api::class)
@@ -378,7 +379,7 @@ fun HomeScreen(
                 Column(modifier = Modifier.fillMaxSize()) {
                     RootStatusLine(rootMessage.value ?: rootAccess.value.message(), rootNotBlockable.value) {
                         if (rootMessage.value == R.string.home_root_always_on) {
-                            context.startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            context.startActivityOrToast(Intent(android.provider.Settings.ACTION_VPN_SETTINGS))
                         } else {
                             homeViewModel.retryRoot()
                         }

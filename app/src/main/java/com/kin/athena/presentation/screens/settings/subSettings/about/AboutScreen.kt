@@ -75,7 +75,6 @@ import com.kin.athena.presentation.screens.settings.components.settingsContainer
 import com.kin.athena.presentation.screens.settings.subSettings.about.components.LogoWithBlob
 import com.kin.athena.presentation.screens.settings.subSettings.about.components.SettingsVerification
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.material.icons.rounded.Numbers
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Gavel
@@ -84,13 +83,13 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.platform.LocalContext
+import com.kin.athena.core.utils.extensions.openLink
 
 @Composable
 fun AboutScreen(
     navController: NavController,
     settings: SettingsViewModel,
 ) {
-    val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
     
     // Function to handle rate app - tries Play Store first, falls back to web
@@ -106,7 +105,7 @@ fun AboutScreen(
                 context.startActivity(webIntent)
             } catch (e: ActivityNotFoundException) {
                 // Last fallback - open project page
-                uriHandler.openUri(ProjectConstants.PROJECT_DOWNLOADS)
+                context.openLink(ProjectConstants.PROJECT_DOWNLOADS)
             }
         }
     }
@@ -153,20 +152,20 @@ fun AboutScreen(
                 title = stringResource(id = R.string.about_latest_release),
                 icon = IconType.VectorIcon(Icons.Rounded.Verified),
                 actionType = SettingType.LINK,
-                onLinkClicked = { uriHandler.openUri(ProjectConstants.PROJECT_DOWNLOADS) },
+                onLinkClicked = { context.openLink(ProjectConstants.PROJECT_DOWNLOADS) },
             )
             SettingsBox(
                 title = stringResource(id = R.string.about_source_code),
                 icon = IconType.VectorIcon(Icons.Rounded.Download),
                 actionType = SettingType.LINK,
-                onLinkClicked = { uriHandler.openUri(ProjectConstants.PROJECT_SOURCE_CODE) }
+                onLinkClicked = { context.openLink(ProjectConstants.PROJECT_SOURCE_CODE) }
             )
             SettingsBox(
                 title = stringResource(id = R.string.settings_license),
                 description = stringResource(id = R.string.license_description),
                 icon = IconType.VectorIcon(Icons.Rounded.Gavel),
                 actionType = SettingType.LINK,
-                onLinkClicked = { uriHandler.openUri(ProjectConstants.LICENSE_URL) }
+                onLinkClicked = { context.openLink(ProjectConstants.LICENSE_URL) }
             )
         }
         settingsContainer {
@@ -180,18 +179,18 @@ fun AboutScreen(
                 title = stringResource(id = R.string.about_discord),
                 icon = IconType.VectorIcon(Icons.AutoMirrored.Rounded.ContactSupport),
                 actionType = SettingType.LINK,
-                onLinkClicked = { uriHandler.openUri(ProjectConstants.SUPPORT_DISCORD) },
+                onLinkClicked = { context.openLink(ProjectConstants.SUPPORT_DISCORD) },
             )
             SettingsBox(
                 title = stringResource(id = R.string.about_instagram),
                 icon = IconType.VectorIcon(Icons.Rounded.Camera),
                 actionType = SettingType.LINK,
-                onLinkClicked = { uriHandler.openUri(ProjectConstants.SUPPORT_INSTAGRAM) },
+                onLinkClicked = { context.openLink(ProjectConstants.SUPPORT_INSTAGRAM) },
             )
             SettingsBox(
                 title = stringResource(id = R.string.about_feature),
                 icon = IconType.VectorIcon(Icons.Rounded.BugReport),
-                onLinkClicked = { uriHandler.openUri(ProjectConstants.GITHUB_FEATURE_REQUEST) },
+                onLinkClicked = { context.openLink(ProjectConstants.GITHUB_FEATURE_REQUEST) },
                 actionType = SettingType.LINK,
             )
         }
@@ -208,7 +207,7 @@ fun AboutScreen(
                 description = stringResource(id = R.string.about_translate_desc),
                 icon = IconType.VectorIcon(Icons.Rounded.Translate),
                 actionType = SettingType.LINK,
-                onLinkClicked = { uriHandler.openUri(AppConstants.Links.TRANSLATE) }
+                onLinkClicked = { context.openLink(AppConstants.Links.TRANSLATE) }
             )
         }
         settingsContainer {

@@ -58,6 +58,7 @@ import com.kin.athena.core.utils.ShizukuUtils
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import kotlinx.coroutines.runBlocking
+import com.kin.athena.core.utils.extensions.startActivityOrToast
 
 @Composable
 fun NetworkScreen(
@@ -212,9 +213,13 @@ fun NetworkScreen(
                 icon = IconType.VectorIcon(Icons.Filled.StopCircle),
                 actionType = SettingType.CUSTOM,
                 isEnabled = settings.settings.value.useRootMode != true,
-                customAction = {
-                    val intent = Intent(Settings.ACTION_VPN_SETTINGS)
-                    LocalContext.current.startActivity(intent)
+                customAction = { onExit ->
+                    val context = LocalContext.current
+                    // Once per tap, not on every recomposition
+                    LaunchedEffect(Unit) {
+                        context.startActivityOrToast(Intent(Settings.ACTION_VPN_SETTINGS))
+                        onExit()
+                    }
                 }
             )
             }

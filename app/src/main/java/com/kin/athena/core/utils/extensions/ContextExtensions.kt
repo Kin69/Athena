@@ -31,6 +31,11 @@ import androidx.core.content.ContextCompat
 import android.net.Uri
 import android.provider.Settings
 import com.kin.athena.core.logging.Logger
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.widget.Toast
+import androidx.annotation.StringRes
+import com.kin.athena.R
 
 
 val Context.notificationManagerCompat get() = NotificationManagerCompat.from(this)
@@ -66,7 +71,8 @@ fun Context.requestDisableBatteryOptimization() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
         if (!powerManager.isIgnoringBatteryOptimizations(packageName)) {
             val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).setData(Uri.parse("package:$packageName"))
-            startActivity(intent)
+            // Some makers removed this screen
+            startActivityOrToast(intent)
         } else {
             Logger.info("Battery optimization is already disabled for this app.")
         }
@@ -74,3 +80,27 @@ fun Context.requestDisableBatteryOptimization() {
         Logger.error("Battery optimization is not supported on this device.")
     }
 }
+
+/**
+ * Starts [intent]. When no app on this phone handles it (no browser, a screen the maker removed), or it may not be
+ * started, shows [missing] in a toast instead of crashing. Returns whether it started.
+ */
+fun Context.startActivityOrToast(intent: Intent, @StringRes missing: Int = R.string.error_no_app_for_action): Boolean {
+    if (this !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return try {
+        startActivity(intent)
+        true
+    } catch (e: ActivityNotFoundException) {
+        Logger.warn("No app handles ${intent.action} ${intent.data ?: ""}")
+        Toast.makeText(this, missing, Toast.LENGTH_SHORT).show()
+        false
+    } catch (e: SecurityException) {
+        Logger.warn("Not allowed to start ${intent.action}: ${e.message}")
+        Toast.makeText(this, missing, Toast.LENGTH_SHORT).show()
+        false
+    }
+}
+
+/** Opens [url] in the browser, or says in a toast that this phone has none. */
+fun Context.openLink(url: String): Boolean =
+    startActivityOrToast(Intent(Intent.ACTION_VIEW, Uri.parse(url)), R.string.error_no_browser)

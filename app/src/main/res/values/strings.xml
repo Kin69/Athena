@@ -79,6 +79,9 @@
     </plurals>
     <string name="notification_pause">Pause filtering</string>
     <string name="notification_resume">Resume</string>
+    <string name="error_no_browser">No app on this phone can open links</string>
+    <string name="error_no_app_for_action">No app on this phone can open this</string>
+    <string name="error_no_file_picker">This phone has no file picker for backups</string>
     <string name="notification_stop">Stop firewall</string>
     <string name="dns_protection_tile_label">DNS Protection</string>
     <string name="dns_blocking_title">DNS Blocking</string>

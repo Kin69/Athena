@@ -349,3 +349,20 @@ suspend fun PackageManager.refreshUpdatedApplication(packageName: String, applic
 /** A system app the list hides by default: everything with FLAG_SYSTEM except the apps people use like their own. */
 fun ApplicationInfo.isListedAsSystem(): Boolean =
     flags and ApplicationInfo.FLAG_SYSTEM != 0 && packageName !in VisibleSystemApps.PACKAGES
+
+/**
+ * The package that installed [packageName], or null when it is not known or the app is gone: Android throws for an app
+ * uninstalled a moment ago, as one whose details are open.
+ */
+fun PackageManager.installerOf(packageName: String): String? = try {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        getInstallSourceInfo(packageName).installingPackageName
+    } else {
+        @Suppress("DEPRECATION")
+        getInstallerPackageName(packageName)
+    }
+} catch (e: NameNotFoundException) {
+    null
+} catch (e: IllegalArgumentException) {
+    null
+}
