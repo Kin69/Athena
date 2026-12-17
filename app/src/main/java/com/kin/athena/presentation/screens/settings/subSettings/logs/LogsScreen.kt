@@ -29,7 +29,6 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowForwardIos
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.FileCopy
 import androidx.compose.material.icons.rounded.Analytics
@@ -83,6 +82,10 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.layout.heightIn
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -208,7 +211,7 @@ fun RowScope.SectionButton(
 
     Box(
         modifier = Modifier
-            .height(48.dp)
+            .heightIn(min = 48.dp)
             .weight(1f)
             .clip(shape)
             .background(
@@ -230,20 +233,24 @@ fun RowScope.SectionButton(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = if (isSelected)
-                    MaterialTheme.colorScheme.onSurface
-                else
-                    MaterialTheme.colorScheme.outline
-            )
-            Spacer(modifier = Modifier.width(4.dp))
+            // With a large font the label gets the room: the icon is left out
+            if (LocalDensity.current.fontScale < 1.5f) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = if (isSelected)
+                        MaterialTheme.colorScheme.onSurface
+                    else
+                        MaterialTheme.colorScheme.outline
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+            }
             Text(
                 text = label,
-                fontSize = 12.sp,
                 maxLines = 1,
+                // Shrinks rather than cutting the word off
+                autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 12.sp),
                 color = if (isSelected)
                     MaterialTheme.colorScheme.onSurface
                 else
@@ -518,7 +525,7 @@ fun LogDetails(logs: List<Log>, navController: NavController) {
                     )
                     Icon(
                         tint = if (color != MaterialTheme.colorScheme.error) LocalContentColor.current else color,
-                        imageVector = Icons.Rounded.ArrowForwardIos,
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
                         contentDescription = null,
                         modifier = Modifier
                             .padding(vertical = 6.dp)

@@ -193,12 +193,12 @@ private fun IpCard(
     // Delete confirmation dialog
     if (showDeleteConfirm) {
         SettingDialog(
-            text = "Delete IP Address",
+            text = stringResource(R.string.ip_delete_title),
             onExit = { showDeleteConfirm = false }
         ) {
             Column {
                 Text(
-                    text = "Are you sure you want to delete this IP address?",
+                    text = stringResource(R.string.ip_delete_message),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -236,7 +236,7 @@ private fun IpCard(
                             contentColor = MaterialTheme.colorScheme.onError
                         )
                     ) {
-                        Text("Delete")
+                        Text(stringResource(R.string.common_delete))
                     }
                 }
                 

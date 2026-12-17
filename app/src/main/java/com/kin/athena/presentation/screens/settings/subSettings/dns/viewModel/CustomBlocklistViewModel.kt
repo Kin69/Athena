@@ -158,7 +158,7 @@ class CustomBlocklistViewModel @Inject constructor(
         if (!isValidUrl(url)) {
             _validationState.value = BlocklistValidationState(
                 isValid = false,
-                errorMessage = "Invalid URL format"
+                errorMessage = context.getString(R.string.blocklist_error_invalid_url)
             )
             return
         }
@@ -178,7 +178,7 @@ class CustomBlocklistViewModel @Inject constructor(
                 Logger.debug(e) { "[Blocklist] Validation of $url failed" }
                 _validationState.value = BlocklistValidationState(
                     isValid = false,
-                    errorMessage = "Validation failed: ${e.message}"
+                    errorMessage = context.getString(R.string.blocklist_error_validation_failed, e.message ?: "")
                 )
             }
         }
@@ -208,7 +208,7 @@ class CustomBlocklistViewModel @Inject constructor(
                 if (contentLength != null && contentLength > 100_000_000) {
                     return BlocklistValidationState(
                         isValid = false,
-                        errorMessage = "Blocklist is too large (>100MB)"
+                        errorMessage = context.getString(R.string.blocklist_error_too_large)
                     )
                 }
 
@@ -265,13 +265,13 @@ class CustomBlocklistViewModel @Inject constructor(
             Logger.debug(e) { "[Blocklist] Validation network error url=$url" }
             BlocklistValidationState(
                 isValid = false,
-                errorMessage = "Network error: ${e.message}"
+                errorMessage = context.getString(R.string.blocklist_error_network, e.message ?: "")
             )
         } catch (e: Exception) {
             Logger.debug(e) { "[Blocklist] Validation error url=$url" }
             BlocklistValidationState(
                 isValid = false,
-                errorMessage = "Validation error: ${e.message}"
+                errorMessage = context.getString(R.string.blocklist_error_validation, e.message ?: "")
             )
         }
     }
@@ -374,35 +374,35 @@ class CustomBlocklistViewModel @Inject constructor(
             BlocklistEntry(
                 url = "https://someonewhocares.org/hosts/zero/hosts",
                 name = "Dan Pollock's Hosts",
-                description = "Comprehensive ad and malware blocking list",
+                description = context.getString(R.string.blocklist_preset_dan_desc),
                 category = "Popular",
                 entryCount = 13000
             ),
             BlocklistEntry(
                 url = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
                 name = "StevenBlack's Hosts",
-                description = "Unified hosts file with base adware + malware",
+                description = context.getString(R.string.blocklist_preset_stevenblack_desc),
                 category = "Popular",
                 entryCount = 80000
             ),
             BlocklistEntry(
                 url = "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext",
                 name = "Peter Lowe's List",
-                description = "Ad server blocking list",
+                description = context.getString(R.string.blocklist_preset_peterlowe_desc),
                 category = "Popular",
                 entryCount = 3500
             ),
             BlocklistEntry(
                 url = "https://raw.githubusercontent.com/AdguardTeam/AdguardFilters/master/BaseFilter/sections/adservers.txt",
                 name = "AdGuard Base Filter",
-                description = "AdGuard base filtering rules",
+                description = context.getString(R.string.blocklist_preset_adguard_base_desc),
                 category = "AdGuard",
                 entryCount = 1200
             ),
             BlocklistEntry(
                 url = "https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt",
                 name = "AdGuard DNS filter",
-                description = "AdGuard's ad and tracker filters, made for DNS blocking",
+                description = context.getString(R.string.blocklist_preset_adguard_dns_desc),
                 category = "AdGuard",
                 entryCount = 200000
             )
@@ -499,7 +499,7 @@ class CustomBlocklistViewModel @Inject constructor(
                 callback(
                     BlocklistValidationState(
                         isValid = false,
-                        errorMessage = "Preview failed: ${e.message}"
+                        errorMessage = context.getString(R.string.blocklist_error_preview, e.message ?: "")
                     )
                 )
             }

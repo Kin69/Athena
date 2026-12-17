@@ -77,7 +77,7 @@ class DomainManagementViewModel @Inject constructor(
             customDomainRepository.getAllowlistDomains()
                 .catch { e ->
                     Logger.error("Failed to load allowlist domains: ${e.message}", e)
-                    _errorMessage.value = "Failed to load allowlist domains"
+                    _errorMessage.value = context.getString(R.string.domains_error_load_allowlist)
                 }
                 .collect { domains ->
                     _allowlistDomains.value = domains
@@ -90,7 +90,7 @@ class DomainManagementViewModel @Inject constructor(
             customDomainRepository.getBlocklistDomains()
                 .catch { e ->
                     Logger.error("Failed to load blocklist domains: ${e.message}", e)
-                    _errorMessage.value = "Failed to load blocklist domains"
+                    _errorMessage.value = context.getString(R.string.domains_error_load_blocklist)
                 }
                 .collect { domains ->
                     _blocklistDomains.value = domains
@@ -160,8 +160,8 @@ class DomainManagementViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Logger.error("Failed to add domain: ${e.message}", e)
-                _errorMessage.value = "Failed to add domain: ${e.message}"
+                Logger.error(context.getString(R.string.domains_error_add, e.message ?: ""), e)
+                _errorMessage.value = context.getString(R.string.domains_error_add, e.message ?: "")
             }
         }
     }
@@ -175,8 +175,8 @@ class DomainManagementViewModel @Inject constructor(
                 Logger.info("Removed domain: ${domain.domain} from ${if (domain.isAllowlist) "allowlist" else "blocklist"}")
                 
             } catch (e: Exception) {
-                Logger.error("Failed to remove domain: ${e.message}", e)
-                _errorMessage.value = "Failed to remove domain: ${e.message}"
+                Logger.error(context.getString(R.string.domains_error_remove, e.message ?: ""), e)
+                _errorMessage.value = context.getString(R.string.domains_error_remove, e.message ?: "")
             }
         }
     }
@@ -191,7 +191,7 @@ class DomainManagementViewModel @Inject constructor(
                 
             } catch (e: Exception) {
                 Logger.error("Failed to toggle domain enabled state: ${e.message}", e)
-                _errorMessage.value = "Failed to update domain: ${e.message}"
+                _errorMessage.value = context.getString(R.string.domains_error_update, e.message ?: "")
             }
         }
     }
@@ -273,7 +273,7 @@ class DomainManagementViewModel @Inject constructor(
                 
             } catch (e: Exception) {
                 Logger.error("Failed to delete all domains: ${e.message}", e)
-                _errorMessage.value = "Failed to delete domains: ${e.message}"
+                _errorMessage.value = context.getString(R.string.domains_error_delete, e.message ?: "")
             }
         }
     }

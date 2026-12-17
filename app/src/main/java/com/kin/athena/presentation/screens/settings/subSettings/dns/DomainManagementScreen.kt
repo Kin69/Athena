@@ -156,7 +156,7 @@ fun DomainManagementTopBar(
 ) {
     Column {
         SearchBar(
-            text = "Search domains...",
+            text = stringResource(R.string.domains_search_hint),
             query = searchQuery,
             onQueryChange = onSearchQueryChange,
             onClearClick = onClearSearch,
@@ -297,7 +297,7 @@ fun DomainSection(
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
                         text = if (searchQuery.isNotBlank()) {
-                            "No domains found matching \"$searchQuery\""
+                            stringResource(R.string.domains_none_matching, searchQuery)
                         } else if (isAllowlist) {
                             stringResource(R.string.dns_no_domains_allowlist)
                         } else {
@@ -372,12 +372,12 @@ private fun DomainCard(
     // Delete confirmation dialog
     if (showDeleteConfirm) {
         SettingDialog(
-            text = "Delete Domain",
+            text = stringResource(R.string.domains_delete_title),
             onExit = { showDeleteConfirm = false }
         ) {
             Column {
                 Text(
-                    text = "Are you sure you want to delete this domain?",
+                    text = stringResource(R.string.domains_delete_message),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -415,7 +415,7 @@ private fun DomainCard(
                             contentColor = MaterialTheme.colorScheme.onError
                         )
                     ) {
-                        Text("Delete")
+                        Text(stringResource(R.string.common_delete))
                     }
                 }
                 
@@ -512,7 +512,7 @@ private fun AddDomainDialog(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Regex pattern detected",
+                        text = stringResource(R.string.domains_regex_detected),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
@@ -559,7 +559,7 @@ private fun AddDomainDialog(
             
             // Description input
             Text(
-                text = "Description (Optional)",
+                text = stringResource(R.string.domains_description_optional),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
             )
@@ -576,7 +576,7 @@ private fun AddDomainDialog(
                     modifier = Modifier.fillMaxWidth(),
                     value = description,
                     onValueChange = { description = it },
-                    placeholder = "Add a note about this domain...",
+                    placeholder = stringResource(R.string.domains_note_hint),
                     singleLine = true
                 )
             }

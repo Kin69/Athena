@@ -32,7 +32,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -57,6 +56,7 @@ import com.kin.athena.presentation.components.material.MaterialButton
 import com.kin.athena.presentation.components.onIconPositioned
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -109,7 +109,7 @@ fun SearchBar(
             } else {
                 if (onBackClicked != null) {
                     IconButton(onClick = {onBackClicked() }) {
-                        Icon(Icons.Rounded.ArrowBackIosNew, contentDescription = stringResource(R.string.common_back), modifier = Modifier.scale(0.8f))
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = stringResource(R.string.common_back), modifier = Modifier.scale(0.8f))
                     }
                 }
             }

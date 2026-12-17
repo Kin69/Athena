@@ -255,7 +255,7 @@ fun PremiumCodeDialog(
         Column {
             // Premium code input
             Text(
-                text = "Premium Code",
+                text = stringResource(R.string.about_premium_code),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
             )
@@ -273,7 +273,7 @@ fun PremiumCodeDialog(
                     modifier = Modifier.fillMaxWidth(),
                     value = code,
                     onValueChange = { code = it },
-                    placeholder = "Enter your premium code",
+                    placeholder = stringResource(R.string.about_premium_code_hint),
                     singleLine = true
                 )
             }

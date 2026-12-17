@@ -72,6 +72,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
 import androidx.work.WorkManager
 import androidx.lifecycle.Observer
+import androidx.compose.foundation.layout.absoluteOffset
 
 @Composable
 fun CustomBlocklistManagementScreen(
@@ -371,7 +372,8 @@ private fun ImprovedBlocklistTile(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .offset { IntOffset(offsetX.toInt(), 0) }
+            // The drag is physical (left is negative), so the card moves by it the same way in right-to-left languages
+            .absoluteOffset { IntOffset(offsetX.toInt(), 0) }
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(
                     onDragEnd = {

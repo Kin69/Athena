@@ -27,7 +27,6 @@ import androidx.compose.material.icons.rounded.AdsClick
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Games
-import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.Man
 import androidx.compose.material.icons.rounded.Numbers
 import androidx.compose.material.icons.rounded.RemoveRedEye
@@ -79,6 +78,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.material.icons.automirrored.rounded.List
 
 @SuppressLint("StateFlowValueCalledInComposition")
 @Composable
@@ -535,7 +536,7 @@ fun DnsScreen(
             SettingsBox(
                 title = stringResource(R.string.dns_domain_management_title),
                 description = stringResource(R.string.dns_domain_management_desc),
-                icon = IconType.VectorIcon(Icons.Rounded.List),
+                icon = IconType.VectorIcon(Icons.AutoMirrored.Rounded.List),
                 actionType = SettingType.CUSTOM,
                 customAction = { onExit ->
                     navController.navigate(SettingRoutes.DomainManagement.route)
@@ -553,11 +554,11 @@ fun DnsScreen(
                         isRootMode && status is HostsStatus.Failed -> stringResource(R.string.dns_root_hosts_failed, status.reason)
                         currentCount > 0 -> {
                             val formatter = java.text.DecimalFormat("#,###")
-                            "${formatter.format(currentCount)} domains blocked"
+                            pluralStringResource(R.plurals.dns_domains_blocked, currentCount, formatter.format(currentCount))
                         }
-                        isDomainUpdateInProgress -> "Updating domains..."
-                        isDomainsLoading && !isDomainsInitialized -> "Loading domains..."
-                        else -> "No domains loaded"
+                        isDomainUpdateInProgress -> stringResource(R.string.dns_domains_updating)
+                        isDomainsLoading && !isDomainsInitialized -> stringResource(R.string.dns_domains_loading)
+                        else -> stringResource(R.string.dns_domains_none_loaded)
                     }
                 },
                 icon = IconType.VectorIcon(Icons.Rounded.Numbers),
@@ -567,7 +568,18 @@ fun DnsScreen(
     }
     // Download Dialog
     DownloadDialog(
-        title = currentDownloadingRule ?: "Downloading Rules",
+        // The rule name is also the key the retry below reads, so it is only translated here
+        title = when (currentDownloadingRule) {
+            "Malware Protection" -> stringResource(R.string.dns_malware_protection)
+            "Ad Protection" -> stringResource(R.string.dns_ad_protection)
+            "Ads Extreme" -> stringResource(R.string.dns_ads_extreme)
+            "Privacy Protection" -> stringResource(R.string.dns_block_trackers)
+            "Social Media" -> stringResource(R.string.dns_social_media)
+            "Adult Content" -> stringResource(R.string.dns_adult_content)
+            "Gambling" -> stringResource(R.string.dns_gambling)
+            null -> stringResource(R.string.dns_downloading_rules)
+            else -> stringResource(R.string.dns_custom_rules)
+        },
         isVisible = showDownloadDialog,
         downloadState = downloadState ?: DownloadState.Downloading,
         progress = downloadProgress,
@@ -596,7 +608,7 @@ fun DnsScreen(
     val activity = LocalActivity.current
     if (showPremiumDialog) {
         PremiumFeatureChoiceDialog(
-            featureName = "Custom Blocklist",
+            featureName = stringResource(R.string.blocklist_custom),
             featureDescription = stringResource(R.string.blocklist_custom_desc),
             singleFeaturePrice = settings.getProductPrice("custom_blocklist"),
             fullPremiumPrice = settings.getProductPrice("all_features"),

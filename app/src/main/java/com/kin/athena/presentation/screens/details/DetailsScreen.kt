@@ -36,7 +36,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material.icons.rounded.ArrowForwardIos
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Numbers
@@ -97,6 +96,7 @@ import com.kin.athena.presentation.screens.settings.components.SettingsBox
 import com.kin.athena.presentation.screens.settings.components.settingsContainer
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
 import com.kin.athena.core.utils.extensions.installerOf
+import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 
 @Composable
 fun DetailsScreen(
@@ -416,7 +416,7 @@ private fun PackageDetails(
                                     Text(text = pair.second.toString())
                                     Spacer(modifier = Modifier.width(20.dp))
                                     Icon(
-                                        imageVector = Icons.Rounded.ArrowForwardIos,
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
                                         contentDescription = null,
                                         modifier = Modifier.scale(0.6f)
                                     )

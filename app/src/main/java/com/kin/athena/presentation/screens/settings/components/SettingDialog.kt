@@ -125,8 +125,8 @@ fun IpDialog(
             // IP type indicator
             Text(
                 text = when {
-                    allowOnlyIPv4 -> "IPv4 Address"
-                    else -> "IP Address"
+                    allowOnlyIPv4 -> stringResource(R.string.ip_ipv4_address)
+                    else -> stringResource(R.string.ip_address)
                 },
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
@@ -146,7 +146,7 @@ fun IpDialog(
                     onValueChange = onValueChange,
                     placeholder = when {
                         allowOnlyIPv4 -> "192.168.1.1"
-                        else -> "Enter IP address"
+                        else -> stringResource(R.string.ip_enter_hint)
                     },
                     singleLine = true,
                     keyboardType = if (allowOnlyIPv4) KeyboardType.Number else KeyboardType.Text

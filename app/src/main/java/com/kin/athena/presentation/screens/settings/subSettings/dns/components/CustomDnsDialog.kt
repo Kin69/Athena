@@ -82,7 +82,7 @@ fun CustomDnsDialog(
         Column {
             // IPv4 Primary DNS
             Text(
-                text = "IPv4 Primary DNS",
+                text = stringResource(R.string.dns_ipv4_primary),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
             )
@@ -109,7 +109,7 @@ fun CustomDnsDialog(
 
             // IPv4 Secondary DNS
             Text(
-                text = "IPv4 Secondary DNS",
+                text = stringResource(R.string.dns_ipv4_secondary),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
             )
@@ -136,7 +136,7 @@ fun CustomDnsDialog(
 
             // IPv6 Primary DNS
             Text(
-                text = "IPv6 Primary DNS",
+                text = stringResource(R.string.dns_ipv6_primary),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
             )
@@ -163,7 +163,7 @@ fun CustomDnsDialog(
 
             // IPv6 Secondary DNS
             Text(
-                text = "IPv6 Secondary DNS",
+                text = stringResource(R.string.dns_ipv6_secondary),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
             )
