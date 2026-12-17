@@ -55,17 +55,28 @@ import androidx.compose.ui.window.DialogProperties
 import com.kin.athena.R
 import com.kin.athena.core.utils.extensions.toIpBytes
 import com.kin.athena.presentation.components.material.MaterialTextField
+import android.view.WindowManager
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
 
 @Composable
 fun SettingDialog(
     text: String,
     onExit: () -> Unit,
+    // False for content that scrolls by itself (a LazyColumn cannot sit in a scrolling column)
+    scrollable: Boolean = true,
     content: @Composable () -> Unit
 ) {
     Dialog(
         onDismissRequest = { onExit() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        // The keyboard shrinks the dialog's window, so a focused field can scroll above it instead of being covered
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect { window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE) }
         Column(
             modifier = Modifier
                 .background(
@@ -74,6 +85,8 @@ fun SettingDialog(
                 )
                 .padding(12.dp, 10.dp, 12.dp, 0.dp)
                 .fillMaxWidth(0.85f)
+                // Scrolls when it does not fit: a large font or display size, landscape, the keyboard
+                .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
         ) {
             Text(
                 text = text,

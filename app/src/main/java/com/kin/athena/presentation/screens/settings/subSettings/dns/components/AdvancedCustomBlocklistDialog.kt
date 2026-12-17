@@ -86,7 +86,9 @@ fun AdvancedCustomBlocklistDialog(
             onExit = {
                 viewModel.hideDialog()
                 onExit()
-            }
+            },
+            // Its lists scroll by themselves
+            scrollable = false,
         ) {
             when (dialogState) {
                 is DialogState.AddingNew, is DialogState.Editing -> {
