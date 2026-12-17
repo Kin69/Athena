@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -52,9 +53,11 @@ fun ComprehensivePermissionModal(
     onPermissionsComplete: (useVpn: Boolean?, useShizuku: Boolean?) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var currentStep by remember { mutableStateOf(PermissionStep.VPN_METHOD) }
-    var selectedMethod by remember { mutableStateOf<String?>(null) } // "vpn", "root", "shizuku"
-    var rootMessage by remember { mutableStateOf<Int?>(null) }
+    // Saved across a rotation: Android's VPN and notification dialogs answer the re-created screen, which must still
+    // know the step and the chosen method to finish the setup
+    var currentStep by rememberSaveable { mutableStateOf(PermissionStep.VPN_METHOD) }
+    var selectedMethod by rememberSaveable { mutableStateOf<String?>(null) } // "vpn", "root", "shizuku"
+    var rootMessage by rememberSaveable { mutableStateOf<Int?>(null) }
     
     val notificationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -310,7 +313,11 @@ private fun VpnPermissionRequest(
     vpnLauncher: androidx.activity.result.ActivityResultLauncher<android.content.Intent>,
     onAlreadyGranted: () -> Unit
 ) {
+    // Once per setup: after a rotation the dialog Android already shows answers the re-created screen
+    var asked by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
+        if (asked) return@LaunchedEffect
+        asked = true
         val intent = android.net.VpnService.prepare(context)
         if (intent != null) {
             vpnLauncher.launch(intent)
