@@ -24,17 +24,20 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.kin.athena.R
 import kotlin.math.roundToInt
@@ -100,10 +103,12 @@ fun OnboardingOverlay(
             )
         }
         
-        // Clickable area for the security icon
+        // Clickable area for the security icon. cutoutCenter is in window coordinates, so it is placed from the
+        // absolute top-left: TopStart and offset would both mirror it in right-to-left layouts
         Box(
             modifier = Modifier
-                .offset {
+                .align(AbsoluteAlignment.TopLeft)
+                .absoluteOffset {
                     IntOffset(
                         x = (cutoutCenter.x - cutoutRadiusPx).roundToInt(),
                         y = (cutoutCenter.y - cutoutRadiusPx).roundToInt()
@@ -137,56 +142,47 @@ private fun TutorialDialog(
     onDismiss: () -> Unit
 ) {
     val density = LocalDensity.current
-    
-    // Calculate exact positioning
     val spacingFromIconPx = with(density) { 12.dp.toPx() }
-    
-    // Position dialog to the right of the icon, perfectly centered vertically
-    val dialogX = cutoutCenter.x + cutoutRadius + spacingFromIconPx
-    val estimatedDialogHeight = with(density) { 55.dp.toPx() } // Approximate height
-    val dialogY = cutoutCenter.y - (estimatedDialogHeight / 2f)
-    
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .wrapContentSize(Alignment.TopStart)
-    ) {
-        Box(
-            modifier = Modifier
-                .offset {
-                    IntOffset(
-                        x = dialogX.roundToInt(),
-                        y = dialogY.roundToInt()
+
+    // Beside the icon at window coordinates, on the reading side: right of it in left-to-right layouts, left of it in
+    // right-to-left ones (where the icon sits at the right edge), centred on it vertically and kept on screen
+    Layout(
+        modifier = Modifier.fillMaxSize(),
+        content = {
+            Card(
+                modifier = Modifier.widthIn(max = 250.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier.padding(16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stringResource(R.string.onboarding_tap_security),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Start
                     )
                 }
-                .wrapContentSize()
-        ) {
-            // Center the card content around the target Y position
-            Box(
-                modifier = Modifier.wrapContentSize(),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Card(
-                    modifier = Modifier.widthIn(max = 250.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier.padding(16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = stringResource(R.string.onboarding_tap_security),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Start
-                        )
-                    }
-                }
             }
+        }
+    ) { measurables, constraints ->
+        val card = measurables.first().measure(constraints.copy(minWidth = 0, minHeight = 0))
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            val x = if (layoutDirection == LayoutDirection.Rtl) {
+                cutoutCenter.x - cutoutRadius - spacingFromIconPx - card.width
+            } else {
+                cutoutCenter.x + cutoutRadius + spacingFromIconPx
+            }
+            val y = cutoutCenter.y - card.height / 2f
+            card.place(
+                x = x.roundToInt().coerceIn(0, maxOf(0, constraints.maxWidth - card.width)),
+                y = y.roundToInt().coerceIn(0, maxOf(0, constraints.maxHeight - card.height))
+            )
         }
     }
 }
