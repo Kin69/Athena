@@ -83,9 +83,8 @@ fun ComprehensivePermissionModal(
         ActivityResultContracts.RequestPermission()
     ) { requestNotificationsAfterVpn() }
 
-    val vpnLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
+    // The steps after the VPN permission, from the system dialog or when it was already granted
+    fun continueAfterVpnPermission() {
         // VPN mode forwards every app's traffic through this app's own sockets, so on
         // Android 17 LAN connections fail for all of them until this is granted.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
@@ -94,6 +93,10 @@ fun ComprehensivePermissionModal(
             requestNotificationsAfterVpn()
         }
     }
+
+    val vpnLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { continueAfterVpnPermission() }
     
     // Shizuku permission listener
     val shizukuPermissionListener = object : Shizuku.OnRequestPermissionResultListener {
@@ -161,7 +164,8 @@ fun ComprehensivePermissionModal(
                     PermissionStep.VPN_PERMISSION -> {
                         VpnPermissionRequest(
                             context = context,
-                            vpnLauncher = vpnLauncher
+                            vpnLauncher = vpnLauncher,
+                            onAlreadyGranted = { continueAfterVpnPermission() }
                         )
                     }
                     PermissionStep.ROOT_PERMISSION -> {
@@ -303,14 +307,16 @@ private fun VpnMethodSelection(
 @Composable
 private fun VpnPermissionRequest(
     context: Context,
-    vpnLauncher: androidx.activity.result.ActivityResultLauncher<android.content.Intent>
+    vpnLauncher: androidx.activity.result.ActivityResultLauncher<android.content.Intent>,
+    onAlreadyGranted: () -> Unit
 ) {
     LaunchedEffect(Unit) {
         val intent = android.net.VpnService.prepare(context)
         if (intent != null) {
             vpnLauncher.launch(intent)
         } else {
-            // VPN already permitted, proceed to next step - will be handled by launcher callback
+            // Already granted: Android has no dialog to show, so its result callback never comes
+            onAlreadyGranted()
         }
     }
     
