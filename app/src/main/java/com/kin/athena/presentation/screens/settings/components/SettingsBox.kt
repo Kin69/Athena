@@ -77,6 +77,10 @@ import com.kin.athena.presentation.components.material.MaterialText
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.state.ToggleableState
 
 enum class SettingType {
     RADIOBUTTON,
@@ -243,7 +247,14 @@ fun SettingsBox(
                             } else {
                                 onNotUsableClicked()
                             }
-                        }
+                        }.then(
+                            // A dimmed switch or radio still says whether it is on
+                            when (actionType) {
+                                SettingType.SWITCH -> Modifier.semantics { toggleableState = ToggleableState(variable == true) }
+                                SettingType.RADIOBUTTON -> Modifier.semantics { selected = variable == true }
+                                else -> Modifier
+                            }
+                        )
                     }
                 )
         ) {

@@ -852,7 +852,8 @@ private fun HandleComprehensivePermissions(homeViewModel: HomeViewModel, context
                 settingsViewModel.update(
                     settingsViewModel.settings.value.copy(
                         useRootMode = if (useVpn == true) null else if (useShizuku == true) null else true,
-                        useShizukuMode = useShizuku,
+                        // Null when not chosen, like useRootMode: Behavior reads null as "not this mode"
+                        useShizukuMode = if (useShizuku == true) true else null,
                         isFirstTimeRunning = false
                     )
                 )

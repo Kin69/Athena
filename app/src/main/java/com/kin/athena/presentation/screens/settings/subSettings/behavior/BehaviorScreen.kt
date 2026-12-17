@@ -190,7 +190,8 @@ fun BehaviorScreen(
                 onNotUsableClicked = {
                     behaviorViewModel.showFirewallDisableMessage()
                 },
-                variable = settings.settings.value.useRootMode == null && settings.settings.value.useShizukuMode == null,
+                // VPN is the mode when neither root nor Shizuku is chosen; older installs and setups stored false there
+                variable = settings.settings.value.useRootMode != true && settings.settings.value.useShizukuMode != true,
                 onSwitchEnabled = {
                     if (isFirewallOnline) {
                         behaviorViewModel.showFirewallDisableMessage()
