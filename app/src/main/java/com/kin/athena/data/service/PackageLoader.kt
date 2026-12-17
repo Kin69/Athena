@@ -39,6 +39,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
+import com.kin.athena.core.utils.extensions.isListedAsSystem
 
 class PackageLoader(
     private val packageManager: PackageManager,
@@ -94,7 +95,7 @@ class PackageLoader(
 
     /**
      * Saves the label of rows that have none, looked up only for apps with a label of their own (the others are shown
-     * by package name for good), and the Google Play services flag where it is wrong.
+     * by package name for good), and the Google Play services and system app flags where they are wrong.
      */
     private suspend fun saveCorrections(rows: List<Application>, installed: Map<String, ApplicationInfo>) {
         val corrected = rows.mapNotNull { row ->
@@ -108,8 +109,10 @@ class PackageLoader(
                 }
             } else null
             val usesGooglePlayServices = row.usesGooglePlayServices()
-            if (label == null && usesGooglePlayServices == row.usesGooglePlayServices) return@mapNotNull null
-            row.copy(displayName = label ?: row.displayName, usesGooglePlayServices = usesGooglePlayServices)
+            // Rows saved before an app joined VisibleSystemApps still say "system"
+            val systemApp = info?.isListedAsSystem() ?: row.systemApp
+            if (label == null && usesGooglePlayServices == row.usesGooglePlayServices && systemApp == row.systemApp) return@mapNotNull null
+            row.copy(displayName = label ?: row.displayName, usesGooglePlayServices = usesGooglePlayServices, systemApp = systemApp)
         }
         if (corrected.isEmpty()) return
         applicationUseCases.updateScannedInfo.execute(corrected).fold(
@@ -206,7 +209,7 @@ class PackageLoader(
         val application = Application(
             packageID = packageName,
             uid = uid,
-            systemApp = flags and ApplicationInfo.FLAG_SYSTEM != 0,
+            systemApp = isListedAsSystem(),
             usesGooglePlayServices = false,
             internetAccess = settings.wiFiDefault,
             cellularAccess = settings.cellularDefault,
@@ -240,7 +243,7 @@ class PackageLoader(
 // Athena itself is never listed; system and disabled apps only when the filters show them
 private fun ApplicationInfo.isShownBy(settings: Settings): Boolean =
     packageName != "com.kin.athena" &&
-        (settings.showSystemPackages || flags and ApplicationInfo.FLAG_SYSTEM == 0) &&
+        (settings.showSystemPackages || !isListedAsSystem()) &&
         (settings.showOfflinePackages || enabled)
 
 // getApplicationLabel falls back to the package name when an app has neither

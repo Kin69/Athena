@@ -46,6 +46,7 @@ import com.kin.athena.domain.usecase.application.ApplicationUseCases
 import com.kin.athena.domain.usecase.application.UidChange
 import java.util.Locale
 import kotlin.math.roundToInt
+import com.kin.athena.core.utils.constants.VisibleSystemApps
 
 fun Application.toApplicationInfo(packageManager: PackageManager): ApplicationInfo? {
     return try {
@@ -254,7 +255,7 @@ fun PackageManager.currentApplication(packageName: String, wifiDefault: Boolean,
         val application = Application(
             packageID = packageName,
             uid = info.uid,
-            systemApp = info.flags and ApplicationInfo.FLAG_SYSTEM != 0,
+            systemApp = info.isListedAsSystem(),
             internetAccess = wifiDefault,
             cellularAccess = cellularDefault,
             displayName = getApplicationLabel(info).toString(),
@@ -344,3 +345,7 @@ suspend fun PackageManager.refreshUpdatedApplication(packageName: String, applic
         }
     )
 }
+
+/** A system app the list hides by default: everything with FLAG_SYSTEM except the apps people use like their own. */
+fun ApplicationInfo.isListedAsSystem(): Boolean =
+    flags and ApplicationInfo.FLAG_SYSTEM != 0 && packageName !in VisibleSystemApps.PACKAGES

@@ -121,13 +121,13 @@ interface ApplicationDao {
     @Query("UPDATE applications SET display_name = :displayName, requires_network = :requiresNetwork WHERE package_id = :packageId")
     suspend fun updatePackageInfo(packageId: String, displayName: String, requiresNetwork: Boolean)
 
-    @Query("UPDATE applications SET display_name = :displayName, requires_network = :requiresNetwork, uses_google_play_services = :usesGooglePlayServices WHERE package_id = :packageId")
-    suspend fun updateScannedInfo(packageId: String, displayName: String, requiresNetwork: Boolean, usesGooglePlayServices: Boolean)
+    @Query("UPDATE applications SET display_name = :displayName, requires_network = :requiresNetwork, uses_google_play_services = :usesGooglePlayServices, system_app = :systemApp WHERE package_id = :packageId")
+    suspend fun updateScannedInfo(packageId: String, displayName: String, requiresNetwork: Boolean, usesGooglePlayServices: Boolean, systemApp: Boolean)
 
     /** Writes what the package scan corrected, in one transaction. Never the access, pin or VPN bypass the user set. */
     @Transaction
     suspend fun updateScannedInfo(applications: List<Application>) {
-        applications.forEach { updateScannedInfo(it.packageID, it.displayName, it.requiresNetwork, it.usesGooglePlayServices) }
+        applications.forEach { updateScannedInfo(it.packageID, it.displayName, it.requiresNetwork, it.usesGooglePlayServices, it.systemApp) }
     }
 
     @Query("DELETE FROM applications WHERE package_id = :packageId")
