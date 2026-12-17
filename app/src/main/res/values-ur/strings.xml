@@ -51,7 +51,6 @@
     <string name="language_description">زبان تبدیل کریں</string>
     <string name="logs_search_packets">‫‫فلٹر (ایپ، آئی پی، ڈومینز)</string>
     <string name="notification_install_message">نصب ہو چکا ہے</string>
-    <string name="notification_allowed_blocked">‫اجازت شدہ: %1$s، رد کردہ: %2$s</string>
     <string name="dns_protection_tile_label">ڈی این ایس ‫(DNS) تحفظ</string>
     <string name="dns_blocking_title">ڈی این ایس ‫(DNS) بلاکنگ</string>
     <string name="dns_status_disabled">ڈی این ایس بلاکنگ غیر فعل</string>

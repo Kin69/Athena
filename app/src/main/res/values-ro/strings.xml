@@ -53,7 +53,6 @@
     <string name="language_description">Schimbă limba</string>
     <string name="logs_search_packets">Filtrează (aplicație, ip, domeniu)</string>
     <string name="notification_install_message">A fost instalat</string>
-    <string name="notification_allowed_blocked">Permis %1$s, Refuzat %2$s</string>
     <string name="dns_protection_tile_label">Protecție DNS</string>
     <string name="dns_blocking_title">Blocare DNS</string>
     <string name="dns_status_disabled">Blocarea DNS Dezactivată</string>
