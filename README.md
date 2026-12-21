@@ -89,7 +89,7 @@ Feel free to reach out through any of the following channels:
 
 - 📧 **Email**: [info@zailio.com](mailto:info@zailio.com)
 - 📸 **Instagram**: [@zailiohq](https://www.instagram.com/zailiohq/)
-- 💬 **Discord**: [Easy Apps](https://discord.gg/ZrP4G8z23H)
+- 💬 **Discord**: [Zailio](https://discord.gg/ZrP4G8z23H)
 
 
 ---
