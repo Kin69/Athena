@@ -1,7 +1,7 @@
 <div align="center">
 
   <!-- Logo + Text as clickable link -->
-  <a href="https://easyapps.me" target="_blank">
+  <a href="https://zailio.com" target="_blank">
     <picture>
       <source media="(max-width: 600px)" srcset="https://i.ibb.co/pvQtRqPP/athena-logo.png" width="120">
       <img src="https://i.ibb.co/pvQtRqPP/athena-logo.png" width="160" alt="Athena logo">
@@ -62,7 +62,7 @@
         <img src="https://i.ibb.co/zzhgVVQ/translations.png" width="160" alt="Translations">
       </picture>
     </a>
-    <a href="https://easyapps.me" target="_blank">
+    <a href="https://zailio.com" target="_blank">
       <picture>
         <source media="(max-width: 600px)" srcset="https://i.ibb.co/RGWZTW1z/easyapps.png" width="30%">
         <img src="https://i.ibb.co/RGWZTW1z/easyapps.png" width="160" alt="EasyApps">
@@ -87,8 +87,8 @@
 
 Feel free to reach out through any of the following channels:
 
-- 📧 **Email**: [contact@easyapps.me](mailto:contact@easyapps.me)
-- 📸 **Instagram**: [@easyapps.me](https://www.instagram.com/easyapps.me/)
+- 📧 **Email**: [info@zailio.com](mailto:info@zailio.com)
+- 📸 **Instagram**: [@zailiohq](https://www.instagram.com/zailiohq/)
 - 💬 **Discord**: [Easy Apps](https://discord.gg/ZrP4G8z23H)
 
 
