@@ -54,7 +54,6 @@ import com.kin.athena.service.utils.manager.NetworkSpeedManager
 import com.kin.athena.exitIfRestrictedBackup
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 
@@ -128,6 +127,8 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         settings?.let {
+            // Purchases completed or not acknowledged while Athena was away; the first start checks from the UI
+            checkPlayPurchases(it)
             it.loadDefaultRoute()
             // The route is null until the settings are read, and the UI may not be composed yet on the first resume
             val route = it.defaultRoute ?: return
@@ -171,21 +172,8 @@ class MainActivity : AppCompatActivity() {
             settings = hiltViewModel<SettingsViewModel>().apply {
                 val homeViewModel = hiltViewModel<HomeViewModel>()
 
-                // Check for existing purchases on startup with timeout
                 LaunchedEffect(Unit) {
-                    try {
-                        kotlinx.coroutines.withTimeoutOrNull(3000) {
-                            billingProvider.getBillingInterface().checkExistingPurchases {
-                                // User already owns premium, update settings
-                                if (!settings.value.premiumUnlocked) {
-                                    Logger.info("Restoring premium purchase from Play Store")
-                                    update(settings.value.copy(premiumUnlocked = true))
-                                }
-                            }
-                        } ?: Logger.warn("Billing check timed out after 3 seconds")
-                    } catch (e: Exception) {
-                        Logger.error("Failed to check existing purchases: ${e.message}", e)
-                    }
+                    checkPlayPurchases(this@apply)
                 }
 
                 EasyWallTheme(this) {
@@ -221,6 +209,16 @@ class MainActivity : AppCompatActivity() {
                         )
                     }
                 }
+            }
+        }
+    }
+
+    /** Grants and acknowledges the Play purchases; an all_features purchase unlocks premium. Never locks it again. */
+    private fun checkPlayPurchases(viewModel: SettingsViewModel) {
+        billingProvider.getBillingInterface().checkExistingPurchases {
+            if (!viewModel.settings.value.premiumUnlocked) {
+                Logger.info("Restoring premium purchase from Play Store")
+                viewModel.update(viewModel.settings.value.copy(premiumUnlocked = true))
             }
         }
     }
