@@ -19,7 +19,9 @@ package com.kin.athena.service.shizuku
 
 import android.content.Context
 import com.kin.athena.core.logging.Logger
+import com.kin.athena.core.utils.extensions.blockedWithoutRow
 import com.kin.athena.core.utils.extensions.keptPackageUids
+import com.kin.athena.core.utils.extensions.packageUids
 import com.kin.athena.domain.model.AccessRow
 import com.kin.athena.domain.model.Settings
 import com.kin.athena.domain.usecase.application.ApplicationUseCases
@@ -33,13 +35,39 @@ class AppShizukuRuleStore(
     private val preferencesUseCases: PreferencesUseCases
 ) : ShizukuRuleStore {
 
-    override suspend fun accessRows(): List<AccessRow>? = applicationUseCases.getAccessRows.execute().fold(
-        ifSuccess = { it },
-        ifFailure = {
-            Logger.error("Failed to read the app list for the Shizuku firewall: ${it.message}")
+    override suspend fun accessRows(): List<AccessRow>? {
+        val rows = applicationUseCases.getAccessRows.execute().fold(
+            ifSuccess = { it },
+            ifFailure = {
+                Logger.error("Failed to read the app list for the Shizuku firewall: ${it.message}")
+                return null
+            }
+        )
+        val settings = preferencesUseCases.loadSettings.execute().fold(
+            ifSuccess = { it },
+            ifFailure = {
+                Logger.error("Failed to load settings for the Shizuku firewall: ${it.message}")
+                return null
+            }
+        )
+        if (settings.wiFiDefault && settings.cellularDefault) return rows
+        // An app without a row yet (installed while Athena was not listening) gets the defaults as they are now, as in
+        // root mode. Never without them: an incomplete list would release apps the defaults block.
+        val packages = try {
+            context.packageManager.getInstalledApplications(0).takeIf { it.packageUids() != null }
+        } catch (e: Exception) {
+            Logger.error("Failed to read the installed packages for the Shizuku firewall: ${e.message}", e)
             null
+        } ?: return null
+        val withoutRow = packages.blockedWithoutRow(rows.mapTo(HashSet()) { it.packageID }, settings)
+        if (withoutRow.isNotEmpty()) {
+            Logger.debug {
+                "[Shizuku] ${withoutRow.size} apps without a row get the defaults (wifi=${settings.wiFiDefault} cell=${settings.cellularDefault}): " +
+                    withoutRow.take(5).joinToString { it.packageID }
+            }
         }
-    )
+        return rows + withoutRow
+    }
 
     override fun observeAccessRows(): Flow<List<AccessRow>> = applicationUseCases.observeAccessRows.execute()
 

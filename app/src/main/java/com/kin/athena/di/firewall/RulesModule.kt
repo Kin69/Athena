@@ -124,11 +124,12 @@ object RulesModule {
     @Singleton
     fun provideAppRule(
         applicationUseCases: ApplicationUseCases,
+        preferencesUseCases: PreferencesUseCases,
         connectionStateManager: ConnectionStateManager,
         connectivityUtils: ConnectivityUtils,
         @ApplicationContext context: Context
     ): AppRule {
-        return AppRule(applicationUseCases, connectionStateManager, connectivityUtils, context.packageManager)
+        return AppRule(applicationUseCases, preferencesUseCases, connectionStateManager, connectivityUtils, context.packageManager)
     }
 
     @Provides

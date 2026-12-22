@@ -40,8 +40,10 @@ import androidx.core.graphics.drawable.DrawableCompat
 import androidx.core.graphics.drawable.IconCompat
 import com.kin.athena.BuildConfig
 import com.kin.athena.core.logging.Logger
+import com.kin.athena.domain.model.AccessRow
 import com.kin.athena.domain.model.Application
 import com.kin.athena.domain.model.PackageChange
+import com.kin.athena.domain.model.Settings
 import com.kin.athena.domain.usecase.application.ApplicationUseCases
 import com.kin.athena.domain.usecase.application.UidChange
 import java.util.Locale
@@ -287,6 +289,31 @@ private fun PackageManager.packageUids(flags: Int): Map<String, Int>? {
     } catch (e: Exception) {
         Logger.error("Failed to read the installed packages: ${e.message}", e)
         null
+    }
+}
+
+/**
+ * Wi-Fi to cellular access (true = allowed) of this app while it has no row: a row is saved when Athena first sees an
+ * app, until then a new app follows "Block Wi-Fi by default" and "Block Cellular by default" as they are now. System
+ * apps, apps not installed for this user and Athena itself are allowed.
+ */
+fun ApplicationInfo.accessWithoutRow(settings: Settings): Pair<Boolean, Boolean> = when {
+    flags and ApplicationInfo.FLAG_SYSTEM != 0 -> true to true
+    flags and ApplicationInfo.FLAG_INSTALLED == 0 -> true to true
+    packageName == BuildConfig.APPLICATION_ID -> true to true
+    else -> settings.wiFiDefault to settings.cellularDefault
+}
+
+/**
+ * The apps of [this] list that have no row in [stored] and that the defaults block on Wi-Fi or cellular, see
+ * [accessWithoutRow], with the access they get. Empty when both defaults allow.
+ */
+fun List<ApplicationInfo>.blockedWithoutRow(stored: Set<String>, settings: Settings): List<AccessRow> {
+    if (settings.wiFiDefault && settings.cellularDefault) return emptyList()
+    return mapNotNull { info ->
+        if (info.packageName in stored) return@mapNotNull null
+        val (wifi, cellular) = info.accessWithoutRow(settings)
+        if (wifi && cellular) null else AccessRow(info.packageName, info.uid, wifi, cellular)
     }
 }
 
