@@ -1,6 +1,5 @@
 [versions]
 agp = "9.5.2"
-atomicfu = "0.33.0"
 billing = "9.1.0"
 biometric = "1.4.0-rc01"
 datastorePreferences = "1.3.0"
@@ -49,7 +48,6 @@ androidx-navigation-compose = { module = "androidx.navigation:navigation-compose
 
 
 #Hilt
-atomicfu = { module = "org.jetbrains.kotlinx:atomicfu", version.ref = "atomicfu" }
 billing = { module = "com.android.billingclient:billing", version.ref = "billing" }
 hilt-android = { module = "com.google.dagger:hilt-android", version.ref = "hiltAndroidCompiler" }
 hilt-compile = { module = "androidx.hilt:hilt-compiler", version.ref = "hiltCompiler"}

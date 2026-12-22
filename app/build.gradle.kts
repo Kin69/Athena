@@ -159,7 +159,6 @@ dependencies {
     implementation(libs.androidx.biometric)
 
     // DNS Blocking
-    implementation(libs.atomicfu)
     implementation(libs.kotlinx.serialization.json)
 
     //Billing (Play Store only)
