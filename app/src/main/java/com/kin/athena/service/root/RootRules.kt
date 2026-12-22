@@ -175,8 +175,12 @@ object RootRules {
     // Android's own OUTPUT jump that an older version's table flush removed (only a reboot brings it back)
     fun netdHookMissing(filter: Table) = "bw_OUTPUT" in filter.chains && filter.output.none { it == "-A OUTPUT -j bw_OUTPUT" }
 
-    // The device's own DNS queries go to the DNS filter's queue; with no program on it the kernel lets them through
-    fun dnsRules(queue: Int) = listOf("-A $DNS -p udp -m udp --dport 53 -j NFQUEUE --queue-num $queue --queue-bypass")
+    // The device's own DNS queries go to the DNS filter's queue; with no program on it the kernel lets them through.
+    // Tethering's DNS (dns_tether, 1052) asks for the hotspot's clients, which stay unfiltered
+    fun dnsRules(queue: Int) = listOf(
+        "-A $DNS -m owner --uid-owner 1052 -j RETURN",
+        "-A $DNS -p udp -m udp --dport 53 -j NFQUEUE --queue-num $queue --queue-bypass"
+    )
 
     fun dnsApply(rules: List<String>, raw: Table): String {
         val lines = arrayListOf("*raw", ":$DNS - [0:0]")
@@ -212,7 +216,8 @@ object RootRules {
     private fun dnsKey(line: String): String {
         val tokens = line.split(Regex("\\s+"))
         fun after(option: String) = tokens.indexOf(option).takeIf { it >= 0 }?.let { tokens.getOrNull(it + 1) }
-        return listOf(after("-p"), after("--dport"), after("-j"), after("--queue-num"), "--queue-bypass" in tokens).joinToString("|")
+        return listOf(after("--uid-owner"), after("-p"), after("--dport"), after("-j"), after("--queue-num"), "--queue-bypass" in tokens)
+            .joinToString("|")
     }
 
     // The parts of a rule that matter, so iptables versions that order or spell options differently still compare equal
