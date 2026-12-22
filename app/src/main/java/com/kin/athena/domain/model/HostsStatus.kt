@@ -19,6 +19,7 @@ package com.kin.athena.domain.model
 
 sealed class HostsStatus {
     object Off : HostsStatus()
-    data class Applied(val names: Int) : HostsStatus()
+    // subdomains: root mode's DNS filter runs, so the listed names' subdomains are blocked too
+    data class Applied(val names: Int, val subdomains: Boolean = false) : HostsStatus()
     data class Failed(val reason: String) : HostsStatus()
 }

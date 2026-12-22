@@ -29,6 +29,7 @@ import com.kin.athena.service.firewall.handler.RuleHandler
 import com.kin.athena.service.root.nflog.NflogManager
 import com.kin.athena.service.root.RootFirewall
 import com.kin.athena.service.root.RootWatch
+import com.kin.athena.service.root.dns.RootDnsFilter
 import com.kin.athena.service.shizuku.AndroidShizukuPlatform
 import com.kin.athena.service.shizuku.AppShizukuRuleStore
 import com.kin.athena.service.shizuku.ShizukuClient
@@ -67,10 +68,11 @@ object FirewallModule {
         networkLogger: NflogManager,
         ruleHandler: RuleHandler,
         hostsManager: HostsManager,
+        dnsFilter: RootDnsFilter,
         rootWatch: RootWatch,
         @RulesModule.ApplicationScope scope: CoroutineScope
     ): RootFirewall {
-        return RootFirewall(context, applicationUseCases, preferencesUseCases, networkFilterUseCases, networkLogger, ruleHandler, hostsManager, rootWatch, scope)
+        return RootFirewall(context, applicationUseCases, preferencesUseCases, networkFilterUseCases, networkLogger, ruleHandler, hostsManager, dnsFilter, rootWatch, scope)
     }
 
     @Provides

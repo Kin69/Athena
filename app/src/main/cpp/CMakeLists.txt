@@ -43,3 +43,8 @@ target_link_options(${CMAKE_PROJECT_NAME} PRIVATE
 add_executable(nflog nflog/nflog.c)
 set_target_properties(nflog PROPERTIES OUTPUT_NAME "libnflog" SUFFIX ".so")
 target_link_options(nflog PRIVATE -Wl,-z,max-page-size=16384)
+
+# Root mode's DNS filter (dnsfilter/dnsfilter.c), packaged and run with su the same way by RootDnsFilter.
+add_executable(dnsfilter dnsfilter/dnsfilter.c)
+set_target_properties(dnsfilter PROPERTIES OUTPUT_NAME "libdnsfilter" SUFFIX ".so")
+target_link_options(dnsfilter PRIVATE -Wl,-z,max-page-size=16384)

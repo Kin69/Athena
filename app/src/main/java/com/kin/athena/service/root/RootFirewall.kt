@@ -41,6 +41,7 @@ import com.kin.athena.presentation.screens.home.components.message
 import com.kin.athena.presentation.screens.settings.subSettings.dns.root.HostsManager
 import com.kin.athena.service.firewall.handler.RuleHandler
 import com.kin.athena.service.firewall.utils.FirewallStatus
+import com.kin.athena.service.root.dns.RootDnsFilter
 import com.kin.athena.service.root.nflog.NflogManager
 import com.kin.athena.service.root.service.RootConnectionService
 import com.kin.athena.service.utils.manager.FirewallService
@@ -71,6 +72,7 @@ class RootFirewall(
     private val networkLogger: NflogManager,
     private val ruleHandler: RuleHandler,
     private val hostsManager: HostsManager,
+    private val dnsFilter: RootDnsFilter,
     private val rootWatch: RootWatch,
     private val scope: CoroutineScope
 ) : FirewallService {
@@ -143,8 +145,13 @@ class RootFirewall(
     override fun updateScreen(value: Boolean) {}
 
     override suspend fun updateDomains(progressCallback: (suspend (Int) -> Unit)?) {
-        // Off: the hosts file is written at the next start
-        mutex.withLock { if (running) withContext(NonCancellable) { hostsManager.apply() } }
+        // Off: the hosts file and the DNS filter's rules are written at the next start
+        mutex.withLock {
+            if (running) withContext(NonCancellable) {
+                hostsManager.apply()
+                dnsFilter.apply()
+            }
+        }
     }
 
     override fun updateHttpSettings() = request("settings", 0)
@@ -252,8 +259,12 @@ class RootFirewall(
         }
         publish(if (on) FirewallStatus.ONLINE else FirewallStatus.OFFLINE, message)
         if (on) {
-            // Once per process: the mount outlives a process death, the file is rewritten from the lists
-            if (!running) hostsManager.apply()
+            // Once per process: the mount outlives a process death, the file is rewritten from the lists. The DNS filter
+            // reads the rules written with it; one of an earlier process is replaced
+            if (!running) {
+                hostsManager.apply()
+                dnsFilter.apply()
+            }
             running = true
             syncLogs(settings)
         }
@@ -412,13 +423,20 @@ class RootFirewall(
             Logger.error("Failed to stop nflog: ${e.message}", e)
         }
         if (RootShell.access.value != RootAccess.GRANTED) return
+        // Also the rule an earlier process left
+        val filterRemoved = try {
+            dnsFilter.stop()
+        } catch (e: Exception) {
+            Logger.error("Failed to stop the DNS filter: ${e.message}", e)
+            false
+        }
         val removed = try {
             hostsManager.remove()
         } catch (e: Exception) {
             Logger.error("Failed to remove the hosts file: ${e.message}", e)
             false
         }
-        if (!removed) context.postRootNotification(context.getString(R.string.root_cleanup_failed))
+        if (!removed || !filterRemoved) context.postRootNotification(context.getString(R.string.root_cleanup_failed))
     }
 
     private suspend fun saveInstalled(installed: Boolean, boot: String) {
