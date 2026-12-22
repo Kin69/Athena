@@ -130,17 +130,6 @@ class RuleHandler @Inject constructor(
         return rules.filterIsInstance<DNSRule>().firstOrNull()?.isDnsBlockingEnabled() ?: false
     }
 
-    fun setCustomDomainRules(enabled: Boolean) {
-        Logger.debug { "[Rules] Custom domain rules enabled=$enabled" }
-        rules.filterIsInstance<CustomDomainRule>().forEach { customDomainRule ->
-            if (enabled) {
-                customDomainRule.enableCustomDomainRules()
-            } else {
-                customDomainRule.disableCustomDomainRules()
-            }
-        }
-    }
-    
     /**
      * While the underlying network is a captive portal that answers DNS itself ([active]), the DNS blocklists and
      * "Block port 80" are skipped: the sign-in page may need a listed domain, and portals redirect plain HTTP to it.
@@ -150,10 +139,6 @@ class RuleHandler @Inject constructor(
         if (captiveSignIn == active) return
         captiveSignIn = active
         Logger.debug { "[Rules] Wi-Fi sign-in: DNS blocklists and port 80 blocking ${if (active) "skipped" else "apply again"}" }
-    }
-
-    fun isCustomDomainRulesEnabled(): Boolean {
-        return rules.filterIsInstance<CustomDomainRule>().firstOrNull()?.isCustomDomainRulesEnabled() ?: false
     }
 
     fun updateScreenSetting() {

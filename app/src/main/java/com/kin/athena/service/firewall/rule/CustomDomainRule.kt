@@ -43,7 +43,6 @@ class CustomDomainRule @Inject constructor(
     private var allowlist = DomainSet(emptyList())
     @Volatile
     private var blocklist = DomainSet(emptyList())
-    private var isCustomDomainRulesEnabled = true
     private var ruleHandler: RuleHandler? = null
 
     init {
@@ -68,20 +67,6 @@ class CustomDomainRule @Inject constructor(
         }
     }
 
-    fun enableCustomDomainRules() {
-        isCustomDomainRulesEnabled = true
-        Logger.info("Custom domain rules enabled")
-    }
-    
-    fun disableCustomDomainRules() {
-        isCustomDomainRulesEnabled = false
-        Logger.info("Custom domain rules disabled")
-    }
-    
-    fun isCustomDomainRulesEnabled(): Boolean {
-        return isCustomDomainRulesEnabled
-    }
-    
     fun setRuleHandler(handler: RuleHandler) {
         ruleHandler = handler
     }
@@ -92,11 +77,6 @@ class CustomDomainRule @Inject constructor(
         logUseCases: LogUseCases,
         result: FirewallResult
     ): FirewallResult {
-        // If custom domain rules are disabled, don't affect the result
-        if (!isCustomDomainRulesEnabled) {
-            return result
-        }
-        
         dnsModel?.let { dns ->
             val domainName = dns.domainName.lowercase()
             
@@ -120,12 +100,11 @@ class CustomDomainRule @Inject constructor(
      * query, so the allowlist overrides them too. Called on the tunnel thread.
      */
     fun isAllowlisted(domainName: String): Boolean {
-        return isCustomDomainRulesEnabled && allowlist.matches(domainName.lowercase())
+        return allowlist.matches(domainName.lowercase())
     }
     
     /** True when an enabled blocklist entry covers [domainName] and no allowlist entry does, as [check] decides. */
     fun isBlocklisted(domainName: String): Boolean {
-        if (!isCustomDomainRulesEnabled) return false
         val name = domainName.lowercase()
         return !allowlist.matches(name) && blocklist.matches(name)
     }
