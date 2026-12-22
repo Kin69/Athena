@@ -55,37 +55,12 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(
     val environment: EnvironmentMap = emptyMap()
 ) {
 
-
-    /**
-     * Construct a new [Shell] with optional environment variable arguments as a [Pair].
-     *
-     * @param shell       The path to the shell to start.
-     * @param environment varargs of all environment variables as a [Pair] which are included
-     *                    with the system environment.
-     */
-    constructor(shell: String, vararg environment: Pair<Variable, Value>) :
-            this(shell, environment.toEnvironmentMap())
-
-    /**
-     * Construct a new [Shell] with optional environment variable arguments as an array.
-     *
-     * @param shell       The path to the shell to start.
-     * @param environment varargs of all environment variables as a [Pair] which are included
-     *                    with the system environment.
-     */
-    constructor(shell: String, environment: Array<String>) :
-            this(shell, environment.toEnvironmentMap())
-
     /**
      * Get the current state of the shell
      */
     var state: State = State.Idle
         private set
 
-    private val onResultListeners = mutableSetOf<OnCommandResultListener>()
-    private val onStdOutListeners = mutableSetOf<OnLineListener>()
-
-    private val onStdErrListeners = mutableSetOf<OnLineListener>()
     private val stdin: StandardInputStream
     private val stdoutReader: StreamReader
     private val stderrReader: StreamReader
@@ -105,73 +80,12 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(
     }
 
     /**
-     * Add a listener that will be invoked each time a command finishes.
-     *
-     * @param listener The listener to receive callbacks when commands finish executing.
-     * @return This shell instance for chaining calls.
-     */
-    fun addOnCommandResultListener(listener: OnCommandResultListener) = apply {
-        onResultListeners.add(listener)
-    }
-
-    /**
-     * Remove a listener previously added to stop receiving callbacks when commands finish.
-     *
-     * @param listener The listener registered via [addOnCommandResultListener].
-     * @return This shell instance for chaining calls.
-     */
-    fun removeOnCommandResultListener(listener: OnCommandResultListener) = apply {
-        onResultListeners.remove(listener)
-    }
-
-    /**
-     * Add a listener that will be invoked each time the STDOUT stream reads a new line.
-     *
-     * @param listener The listener to receive callbacks when the STDOUT stream reads a line.
-     * @return This shell instance for chaining calls.
-     */
-    fun addOnStdoutLineListener(listener: OnLineListener) = apply {
-        onStdOutListeners.add(listener)
-    }
-
-    /**
-     * Remove a listener previously added to stop receiving callbacks for STDOUT read lines.
-     *
-     * @param listener The listener registered via [addOnStdoutLineListener].
-     * @return This shell instance for chaining calls.
-     */
-    fun removeOnStdoutLineListener(listener: OnLineListener) = apply {
-        onStdOutListeners.remove(listener)
-    }
-
-    /**
-     * Add a listener that will be invoked each time the STDERR stream reads a new line.
-     *
-     * @param listener The listener to receive callbacks when the STDERR stream reads a line.
-     * @return This shell instance for chaining calls.
-     */
-    fun addOnStderrLineListener(listener: OnLineListener) = apply {
-        onStdErrListeners.add(listener)
-    }
-
-    /**
-     * Remove a listener previously added to stop receiving callbacks for STDERR read lines.
-     *
-     * @param listener The listener registered via [addOnStderrLineListener].
-     * @return This shell instance for chaining calls.
-     */
-    fun removeOnStderrLineListener(listener: OnLineListener) = apply {
-        onStdErrListeners.remove(listener)
-    }
-
-    /**
      * Run a command in the current shell and return its [result][Command.Result].
      *
      * @param command The command to execute.
      * @param config The [options][Command.Config] to set when running the command.
      * @return The [result][Command.Result] containing stdout, stderr, status of running the command.
      * @throws ClosedException if the shell was closed prior to running the command.
-     * @see shutdown
      * @see run
      */
     @Throws(ClosedException::class)
@@ -188,15 +102,13 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(
      * @param config The [options][Command.Config] to set when running the command.
      * @return The [result][Command.Result] containing stdout, stderr, status of running the command.
      * @throws ClosedException if the shell was closed prior to running the command.
-     * @see shutdown
      * @see run
      */
     @Throws(ClosedException::class)
     @Synchronized
-    @JvmOverloads
     fun run(
         command: String,
-        config: Command.Config = Command.Config.default(),
+        config: Command.Config,
     ): Command.Result {
         // If the shell is shutdown, throw a ShellClosedException.
         if (state == State.Shutdown) throw ClosedException(EXCEPTION_SHELL_SHUTDOWN)
@@ -227,14 +139,10 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(
         // Function to process stderr and stdout streams.
         fun onLine(
             buffer: MutableList<String>,
-            listeners: Set<OnLineListener>,
             onLine: (line: String) -> Unit,
         ) = { line: String ->
             try {
                 lock.lock()
-                if (config.notify) {
-                    listeners.forEach { listener -> listener.onLine(line) }
-                }
                 buffer.add(line)
                 output.add(line)
                 onLine(line)
@@ -248,10 +156,10 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(
         // The shell exited (su denied or killed): no marker will come
         stdoutReader.onEnd = { watchdog.abort() }
         stderrReader.onEnd = { watchdog.abort() }
-        stdoutReader.onReadLine = onLine(stdout, onStdOutListeners, config.onStdOut)
+        stdoutReader.onReadLine = onLine(stdout, config.onStdOut)
         stderrReader.onReadLine = when (config.redirectStdErr) {
-            true -> onLine(stdout, onStdOutListeners, config.onStdOut)
-            else -> onLine(stderr, onStdErrListeners, config.onStdErr)
+            true -> onLine(stdout, config.onStdOut)
+            else -> onLine(stderr, config.onStdErr)
         }
 
         val startTime = System.currentTimeMillis()
@@ -279,7 +187,7 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(
         }
 
         // Create the result from running the command.
-        val result = Command.Result.create(
+        return Command.Result.create(
             uuid,
             command,
             stdout,
@@ -288,14 +196,6 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(
             exitCode,
             startTime
         )
-
-        if (config.notify) {
-            onResultListeners.forEach { listener ->
-                listener.onResult(result)
-            }
-        }
-
-        return result
     }
 
     fun isAlive() = try {
@@ -304,24 +204,7 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(
         true
     }
 
-    @Synchronized
-    fun shutdown() {
-        try {
-            write("exit")
-            process.waitFor()
-            stdin.closeQuietly()
-            onStdOutListeners.clear()
-            onStdErrListeners.clear()
-            stdoutReader.join()
-            stderrReader.join()
-            process.destroy()
-        } catch (ignored: IOException) {
-        } finally {
-            state = State.Shutdown
-        }
-    }
-
-    // For a stuck or dead shell: shutdown() would wait for the running command
+    // Also for a stuck or dead shell: it does not wait for the running command
     fun kill() {
         state = State.Shutdown
         stdin.closeQuietly()
@@ -370,13 +253,6 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(
              * True when the exit code is equal to 0.
              */
             val isSuccess: Boolean get() = exitCode == Status.SUCCESS
-
-            /**
-             * Get [stdout] and [stderr] as a string, separated by new lines.
-             *
-             * @return The output of running the command in a shell.
-             */
-            fun output(): String = output.joinToString("\n")
 
             /**
              * Get [stdout] as a string, separated by new lines.
@@ -443,7 +319,6 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(
          * @property onCancelled Callback that is invoked when the command is interrupted.
          * @property onTimeout Callback that is invoked when the command timed-out.
          * @property timeout The time to wait before killing the command.
-         * @property notify True to notify any [OnLineListener] and [OnCommandResultListener] of the command.
          */
         class Config private constructor(
             val uuid: UUID = UUID.randomUUID(),
@@ -453,7 +328,6 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(
             val onCancelled: () -> Unit = {},
             val onTimeout: () -> Unit = {},
             val timeout: Timeout? = null,
-            val notify: Boolean = true
         ) {
 
             /**
@@ -466,7 +340,6 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(
              * @property onCancelled Callback that is invoked when the command is interrupted.
              * @property onTimeout Callback that is invoked when the command timed-out.
              * @property timeout The time to wait before killing the command.
-             * @property notify True to notify any [OnLineListener] and [OnCommandResultListener] of the command.
              */
             class Builder {
                 var uuid: UUID = UUID.randomUUID()
@@ -476,7 +349,6 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(
                 var onCancelled: () -> Unit = {}
                 var onTimeout: () -> Unit = {}
                 var timeout: Timeout? = Timeout(30, TimeUnit.SECONDS)
-                var notify = true
 
                 /**
                  * Create the [Config] from this builder.
@@ -492,23 +364,7 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(
                         onCancelled,
                         onTimeout,
                         timeout,
-                        notify
                     )
-            }
-
-            companion object {
-
-                /**
-                 * The default configuration for running a command in a shell.
-                 *
-                 * @return The default config.
-                 */
-                fun default(): Config = Builder().create()
-
-                /**
-                 * Config that doesn't invoke callbacks for line and command complete listeners.
-                 */
-                fun silent(): Config = Builder().apply { notify = false }.create()
             }
         }
 
@@ -541,32 +397,6 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(
             const val TERMINATED = 128 + 30
             internal const val INVALID = 0x100
         }
-    }
-
-    /**
-     * Interface to receive a callback when reading a line from standard output/error streams.
-     */
-    interface OnLineListener {
-
-        /**
-         * Called when a line was read from standard output/error streams
-         *
-         * @param line The string that was read.
-         */
-        fun onLine(line: String)
-    }
-
-    /**
-     * Interface to receive a callback when a command completes.
-     */
-    interface OnCommandResultListener {
-
-        /**
-         * Called when a command finishes running.
-         *
-         * @param result The result of running the command in a shell.
-         */
-        fun onResult(result: Command.Result)
     }
 
     /**
@@ -749,20 +579,6 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(
         private const val EXCEPTION_SHELL_CANNOT_OPEN = "Error opening shell: '%s'"
         private const val EXCEPTION_SHELL_SHUTDOWN = "The shell is shutdown"
 
-        val instances by lazy { mutableMapOf<String, Shell>() }
-
-        /**
-         * Returns a [Shell] instance using the [path] as the path to the shell/executable.\
-         */
-        operator fun get(path: String): Shell = instances[path]?.takeIf { shell ->
-            shell.isAlive()
-        } ?: Shell(path).also { shell ->
-            instances[path] = shell
-        }
-
-        /** The Bourne shell (sh) */
-        val SH: Shell get() = this["sh"]
-
         /**
          * Execute a command with the provided environment.
          *
@@ -777,34 +593,6 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(
         @Throws(IOException::class)
         private fun runWithEnv(command: String, environment: EnvironmentMap): Process =
             Runtime.getRuntime().exec(command, (System.getenv() + environment).toArray())
-
-        /**
-         * Convert an array to an [EnvironmentMap] with each variable/value separated by '='.
-         *
-         * @return The array converted to an [EnvironmentMap].
-         */
-        private fun Array<out String>.toEnvironmentMap(): EnvironmentMap =
-            mutableMapOf<Variable, Value>().also { map ->
-                forEach { str ->
-                    str.split("=").takeIf { arr ->
-                        arr.size == 2
-                    }?.let { (variable, value) ->
-                        map[variable] = value
-                    }
-                }
-            }.toMap()
-
-        /**
-         * Convert an array of [Pair] to an [EnvironmentMap].
-         *
-         * @return The array of variable/value pairs as a new [EnvironmentMap].
-         */
-        private fun Array<out Pair<Variable, Value>>.toEnvironmentMap(): EnvironmentMap =
-            mutableMapOf<Variable, Value>().also { map ->
-                forEach { (variable, value) ->
-                    map[variable] = value
-                }
-            }
 
         /**
          * Converts an [EnvironmentMap] to an array of strings with the variable/value
