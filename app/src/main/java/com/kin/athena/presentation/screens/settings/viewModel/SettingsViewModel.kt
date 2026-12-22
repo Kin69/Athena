@@ -237,7 +237,6 @@ class SettingsViewModel @Inject constructor(
             privateDnsApplied = stored.privateDnsApplied,
             privateDnsPreviousMode = stored.privateDnsPreviousMode,
             privateDnsPreviousHost = stored.privateDnsPreviousHost,
-            privateDnsFallback = stored.privateDnsFallback,
             privateDnsOverridden = stored.privateDnsOverridden
         )
     }

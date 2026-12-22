@@ -45,14 +45,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import java.io.IOException
-import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicBoolean
-import javax.net.ssl.HttpsURLConnection
-import javax.net.ssl.SSLSocket
-import javax.net.ssl.SSLSocketFactory
+import java.util.concurrent.atomic.AtomicLong
 
 /** What Private DNS filtering in Shizuku mode is doing, for the Filtering screen. */
 sealed class PrivateDnsState {
@@ -60,27 +57,38 @@ sealed class PrivateDnsState {
     data object Off : PrivateDnsState()
     /** Athena may not change Private DNS yet: Shizuku has to run once to allow it */
     data object NeedsShizuku : PrivateDnsState()
+    /** Shizuku ran, but Android refused Athena the permission to change Private DNS */
+    data object NoPermission : PrivateDnsState()
     /** A device policy (work or school) manages Private DNS */
     data object Managed : PrivateDnsState()
     /** The user's own Private DNS [host] is kept; null: Private DNS was changed in Android's settings */
     data class OwnInUse(val host: String?, val athenaHost: String) : PrivateDnsState()
-    /** Set, Android has not confirmed it on this network yet */
+    /** Set, not confirmed on this network yet */
     data class Checking(val host: String) : PrivateDnsState()
     data class Active(val host: String) : PrivateDnsState()
-    /** The server could not be reached on this network: Private DNS is on Automatic until it can */
+    /** On Automatic: the server could not be reached on this network */
     data class Paused(val host: String) : PrivateDnsState()
+    /** On Automatic while a VPN is connected: strict Private DNS and a VPN break every lookup */
+    data class PausedForVpn(val host: String) : PrivateDnsState()
+    /** On Automatic until Shizuku runs: nothing could take strict mode back if the server stopped answering */
+    data class PausedForShizuku(val host: String) : PrivateDnsState()
 }
 
 /**
  * Filtering in Shizuku mode: Android's Private DNS (DNS over TLS, one hostname for the whole device) set to the
  * hostname the user entered or the preset of the Filtering switches, while the Shizuku firewall is on.
  *
- * Athena lets itself write the setting once, through Shizuku (pm grant WRITE_SECURE_SETTINGS), so it can restore and
- * repair it without Shizuku. The user's earlier mode and hostname are saved before the first write and put back when
- * filtering ends (firewall off, another mode), unless someone changed Private DNS since. A hostname the user set
- * themselves is not replaced without their tap. A server that does not validate on the current network would leave
- * the phone without DNS (strict mode has no fallback), so the setting goes to Automatic until a TLS check to the
- * server succeeds again, on the next network or after a delay. Every trigger asks for one run of a single worker.
+ * Strict Private DNS has no fallback: a server that does not answer, or any VPN, takes all DNS away. Athena's process
+ * can be frozen or killed at any time in Shizuku mode, so it never writes strict mode itself. It writes the hostname
+ * with mode Automatic (opportunistic) and hands it to [PrivateDnsWatchdog] in the Shizuku user service, which runs as
+ * shell outside Athena's process and alone decides between strict and Automatic. Whenever that watchdog cannot run
+ * (Shizuku stopped, after a reboot), Athena puts the hostname back on Automatic.
+ *
+ * Athena lets itself write the setting once, through Shizuku (pm grant WRITE_SECURE_SETTINGS); without that grant
+ * nothing is applied, so a stop or a fallback never depends on Shizuku. The user's earlier mode and hostname are saved
+ * before the first write and put back when filtering ends (firewall off, another mode), unless someone changed
+ * Private DNS since. A hostname the user set themselves is not replaced without their tap. Every trigger asks for one
+ * run of a single worker.
  */
 class PrivateDnsController(
     private val context: Context,
@@ -97,18 +105,16 @@ class PrivateDnsController(
     private val signal = Channel<String>(Channel.UNLIMITED)
     private val replace = AtomicBoolean(false)
     private val filterChanged = AtomicBoolean(false)
+    private val requested = AtomicLong(0)
+    private val done = MutableStateFlow(0L)
     private var attached = false
+    private var attachedAt = 0L
 
     // Worker only
     private var watching = false
-    private var notValidatedSince = 0L
-    private var retryDelayMs = RETRY_FIRST_MS
-    private var retryAt = 0L
-    private var probedNetwork: Network? = null
     private var timer: Job? = null
-    // What the user service was last told to put back after an uninstall, and which binding of it
-    private var armed: List<String?>? = null
-    private var armedOn: FirewallBackend? = null
+    // Since when the user service is awaited (Shizuku up, the firewall binding it)
+    private var awaitingSince = 0L
 
     // Main thread: the last state the network callback reported, so only changes wake the worker
     private var lastNetworkKey: String? = null
@@ -128,20 +134,29 @@ class PrivateDnsController(
     fun attach() {
         if (attached) return
         attached = true
+        attachedAt = SystemClock.elapsedRealtime()
         scope.launch(io) { worker() }
         scope.launch(io) {
             shizuku.awaitLoaded()
-            // On and off, and the user service coming and going: the permission is granted through it
             shizuku.wanted.collect { request("shizuku") }
         }
+        // The user service coming and going: the permission is granted through it, and it watches strict mode
         scope.launch(io) {
-            shizuku.state.map { it is ShizukuState.Enforced || it is ShizukuState.Partial }.distinctUntilChanged().collect { request("shizuku-state") }
+            shizuku.state.map { it::class }.distinctUntilChanged().collect { request("shizuku-state") }
         }
     }
 
     /** Any thread. [reason] is for the debug log. */
     fun request(reason: String) {
+        requested.incrementAndGet()
         signal.trySend(reason)
+    }
+
+    /** Runs once now and waits for it: the periodic check and the boot, where the process may freeze right after. */
+    suspend fun runNow(reason: String) {
+        val ticket = requested.incrementAndGet()
+        signal.trySend(reason)
+        done.first { it >= ticket }
     }
 
     /** The user changed the hostname or the switches: a Private DNS changed in Android's settings is replaced again. */
@@ -163,14 +178,15 @@ class PrivateDnsController(
             // A burst (network callbacks, both settings) becomes one run
             delay(DEBOUNCE_MS)
             while (true) reasons += signal.tryReceive().getOrNull() ?: break
+            val upTo = requested.get()
             try {
                 runOnce(reasons.joinToString(","))
-                armUninstallRestore()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Logger.error("[PrivateDns] run why=$reasons failed: ${e.message}", e)
             }
+            done.value = maxOf(done.value, upTo)
         }
     }
 
@@ -178,23 +194,33 @@ class PrivateDnsController(
         val settings = load() ?: return
         val filtering = settings.useShizukuMode == true && shizuku.wanted.value
         val desired = if (filtering) desiredHost(settings) else null
-        val current = read()
+        var current = read()
         var applied = settings.privateDnsApplied
         var overridden = settings.privateDnsOverridden
         val force = replace.getAndSet(false)
         if (filterChanged.getAndSet(false) || force) overridden = false
-        Logger.debug { "[PrivateDns] run why=$why filtering=$filtering desired=$desired applied=$applied fallback=${settings.privateDnsFallback} current=$current" }
+        val backend = shizuku.userService()
+        Logger.debug { "[PrivateDns] run why=$why filtering=$filtering desired=$desired applied=$applied current=$current service=${backend != null}" }
 
         // Changed by the user or another app: theirs now, not restored and not fought over
-        if (applied != null && !isAthenas(current, applied, settings.privateDnsFallback)) {
-            Logger.warn("[PrivateDns] Private DNS was changed outside Athena: $current")
-            save { it.copy(privateDnsApplied = null, privateDnsPreviousMode = null, privateDnsPreviousHost = null, privateDnsFallback = false, privateDnsOverridden = true) }
-            applied = null
-            overridden = !force
+        if (applied != null) {
+            val athenas = current.host == applied && (current.mode == MODE_HOSTNAME || current.mode == MODE_OPPORTUNISTIC)
+            val status = if (athenas && backend != null) watch(backend, applied, settings, current.mode) else null
+            if (!athenas || status == PrivateDnsWatchdog.STATUS_CHANGED) {
+                Logger.warn("[PrivateDns] Private DNS was changed outside Athena: $current")
+                backend?.let { watch(it, null, settings, null) }
+                save { it.copy(privateDnsApplied = null, privateDnsPreviousMode = null, privateDnsPreviousHost = null, privateDnsOverridden = true) }
+                applied = null
+                overridden = !force
+            }
         }
 
         if (desired == null) {
-            if (applied != null) restore(settings)
+            if (applied != null) {
+                // The watchdog first, so it does not take the restore for a change
+                backend?.let { watch(it, null, settings, null) }
+                restore(settings)
+            }
             // The next start applies the filter again
             if (settings.privateDnsOverridden || overridden) save { it.copy(privateDnsOverridden = false) }
             setWatching(false)
@@ -214,119 +240,86 @@ class PrivateDnsController(
                 publish(PrivateDnsState.OwnInUse(ownHost, desired))
                 return
             }
-            if (!ensurePermission()) {
-                publish(PrivateDnsState.NeedsShizuku)
+            // Without the grant a stop or a fallback would need Shizuku, which may be gone by then
+            if (!ensurePermission(backend)) {
+                publish(if (backend == null) PrivateDnsState.NeedsShizuku else PrivateDnsState.NoPermission)
                 return
             }
-            val network = connectivityManager.activeNetwork
-            // A hostname that does not answer on this network would take DNS away at once
-            val reachable = network == null || probe(desired, network)
-            probedNetwork = network
             // Saved before writing, so a process death in between still restores the user's setting
             val saved = save {
                 if (applied == null) {
                     it.copy(privateDnsApplied = desired, privateDnsPreviousMode = current.mode, privateDnsPreviousHost = current.host,
-                        privateDnsFallback = !reachable, privateDnsOverridden = false)
+                        privateDnsOverridden = false)
                 } else {
-                    it.copy(privateDnsApplied = desired, privateDnsFallback = !reachable, privateDnsOverridden = false)
+                    it.copy(privateDnsApplied = desired, privateDnsOverridden = false)
                 }
             }
             if (!saved) return
-            if (!write(if (reachable) MODE_HOSTNAME else MODE_OPPORTUNISTIC, desired)) {
+            // Never strict from here: only the watchdog turns strict on
+            if (!write(MODE_OPPORTUNISTIC, desired)) {
                 Logger.warn("[PrivateDns] $desired not written")
-                publish(PrivateDnsState.NeedsShizuku)
+                publish(PrivateDnsState.NoPermission)
                 return
             }
-            Logger.debug { "[PrivateDns] set $desired reachable=$reachable (was $current)" }
-            notValidatedSince = 0L
-            retryDelayMs = RETRY_FIRST_MS
-            if (reachable) {
-                publish(PrivateDnsState.Checking(desired))
-                schedule(GRACE_MS)
-            } else {
-                publish(PrivateDnsState.Paused(desired))
-                scheduleRetry()
-            }
-            return
+            Logger.debug { "[PrivateDns] set $desired on Automatic (was $current), the watchdog decides on strict" }
+            current = Current(MODE_OPPORTUNISTIC, desired)
+            if (backend != null) watch(backend, null, settings, null)
         }
-        watch(desired, settings.privateDnsFallback, why)
-    }
 
-    /** Athena's hostname is set: falls back to Automatic when it stops working, and back to it when it works again. */
-    private suspend fun watch(host: String, fallback: Boolean, why: String) {
-        val network = connectivityManager.activeNetwork
-        if (!fallback) {
-            val capabilities = network?.let { connectivityManager.getNetworkCapabilities(it) }
-            if (network == null || capabilities == null) {
-                notValidatedSince = 0L
-                publish(PrivateDnsState.Checking(host))
-                return
-            }
-            if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
-                notValidatedSince = 0L
-                retryDelayMs = RETRY_FIRST_MS
-                publish(PrivateDnsState.Active(host))
-                return
-            }
-            // Android signs in to a portal without Private DNS; until then no DNS works anyway
-            if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)) {
-                notValidatedSince = 0L
-                publish(PrivateDnsState.Checking(host))
-                return
-            }
-            val now = SystemClock.elapsedRealtime()
-            if (notValidatedSince == 0L) notValidatedSince = now
-            val waited = now - notValidatedSince
-            if (waited < GRACE_MS) {
-                publish(PrivateDnsState.Checking(host))
-                schedule(GRACE_MS - waited)
-                return
-            }
-            val properties = connectivityManager.getLinkProperties(network)
-            Logger.warn("[PrivateDns] $host not validated for ${waited / 1000} s (active=${properties?.isPrivateDnsActive} server=${properties?.privateDnsServerName}), Automatic until it answers")
-            if (!save { it.copy(privateDnsFallback = true) }) return
-            write(MODE_OPPORTUNISTIC, host)
-            notValidatedSince = 0L
-            probedNetwork = network
-            publish(PrivateDnsState.Paused(host))
-            scheduleRetry()
+        // The previous mode and host as saved now, for the uninstall restore
+        val status = backend?.let { watch(it, desired, load() ?: settings, current.mode) }
+        if (status != null && status != ShizukuFirewallUserService.NO_WATCHDOG && status != STATUS_ERROR) {
+            awaitingSince = 0L
+            publish(
+                when {
+                    status == PrivateDnsWatchdog.STATUS_STRICT -> PrivateDnsState.Active(desired)
+                    status == "auto:vpn" -> PrivateDnsState.PausedForVpn(desired)
+                    status.startsWith("auto:") -> PrivateDnsState.Paused(desired)
+                    else -> PrivateDnsState.Checking(desired)
+                }
+            )
+            // The watchdog writes on its own: the setting observer brings the next state
+            if (status == PrivateDnsWatchdog.STATUS_CHECKING || status == PrivateDnsWatchdog.STATUS_OFF) schedule(STATUS_REFRESH_MS)
             return
         }
-        publish(PrivateDnsState.Paused(host))
-        if (network == null) return
-        val now = SystemClock.elapsedRealtime()
-        val due = network != probedNetwork || now >= retryAt || why.contains(REASON_PERIODIC) || why.contains("filter")
-        if (!due) return
-        probedNetwork = network
-        if (probe(host, network)) {
-            Logger.debug { "[PrivateDns] $host answers again, leaving Automatic" }
-            if (!save { it.copy(privateDnsFallback = false) }) return
-            write(MODE_HOSTNAME, host)
-            notValidatedSince = 0L
-            publish(PrivateDnsState.Checking(host))
-            schedule(GRACE_MS)
-        } else {
-            scheduleRetry()
+
+        // No watchdog: strict mode must not stay set
+        if (status == null && serviceComing(why)) {
+            publish(PrivateDnsState.Checking(desired))
+            schedule(SERVICE_WAIT_MS)
+            return
         }
+        awaitingSince = 0L
+        if (current.mode == MODE_HOSTNAME) {
+            Logger.warn("[PrivateDns] no watchdog (${status ?: "no user service"}): $desired on Automatic")
+            if (!write(MODE_OPPORTUNISTIC, desired)) Logger.error("[PrivateDns] $desired could not be put on Automatic")
+        }
+        publish(PrivateDnsState.PausedForShizuku(desired))
     }
 
     /**
-     * Android tells no app that it is being uninstalled, but Shizuku destroys Athena's user service when its APK is gone:
-     * the user service then puts back the user's Private DNS, while it runs (until a reboot or Shizuku stops).
+     * Whether the user service is about to connect: shortly after the process started (Shizuku's binder arrives a
+     * moment later), or while the Shizuku firewall is binding it. Never for the periodic check or the boot, which
+     * decide at once because the process may freeze right after.
      */
-    private suspend fun armUninstallRestore() {
-        val backend = shizuku.userService() ?: return
-        val settings = load() ?: return
-        val values = listOf(settings.privateDnsApplied, settings.privateDnsPreviousMode, settings.privateDnsPreviousHost)
-        if (backend === armedOn && values == armed) return
-        try {
-            backend.setPrivateDnsRestore(context.packageName, values[0], values[1], values[2])
-            armed = values
-            armedOn = backend
-            Logger.debug { "[PrivateDns] uninstall restore armed host=${values[0]} previous=${values[1]}/${values[2]}" }
-        } catch (e: ShizukuBackendException) {
-            Logger.warn("[PrivateDns] uninstall restore not armed: ${e.message}")
+    private fun serviceComing(why: String): Boolean {
+        if (why.contains(REASON_PERIODIC) || why.contains(REASON_BOOT)) return false
+        val now = SystemClock.elapsedRealtime()
+        if (now - attachedAt < SERVICE_WAIT_MS) return true
+        val binding = shizuku.hasShizuku() && shizuku.state.value.let {
+            it is ShizukuState.Applying || it is ShizukuState.Enforced || it is ShizukuState.Partial
         }
+        if (!binding) return false
+        if (awaitingSince == 0L) awaitingSince = now
+        return now - awaitingSince < SERVICE_WAIT_MAX_MS
+    }
+
+    private fun watch(backend: FirewallBackend, host: String?, settings: AthenaSettings, writtenMode: String?): String = try {
+        backend.watchPrivateDns(context.packageName, host, settings.privateDnsPreviousMode, settings.privateDnsPreviousHost, writtenMode)
+            .also { if (host != null) Logger.debug { "[PrivateDns] watchdog $host: ${it.ifEmpty { "starting" }}" } }
+    } catch (e: ShizukuBackendException) {
+        Logger.warn("[PrivateDns] watchdog not reached: ${e.message}")
+        STATUS_ERROR
     }
 
     /** Puts back the user's Private DNS from before Athena's first write. */
@@ -335,21 +328,18 @@ class PrivateDnsController(
         val host = settings.privateDnsPreviousHost
         Logger.debug { "[PrivateDns] restoring mode=$mode host=$host" }
         if (!writeRaw(KEY_SPECIFIER, host) || !writeRaw(KEY_MODE, mode)) {
-            // Kept, so a later run (Shizuku back) restores it
+            // Kept, so a later run restores it
             Logger.warn("[PrivateDns] could not restore Private DNS")
+            schedule(SERVICE_WAIT_MS)
             return
         }
-        save { it.copy(privateDnsApplied = null, privateDnsPreviousMode = null, privateDnsPreviousHost = null, privateDnsFallback = false) }
+        save { it.copy(privateDnsApplied = null, privateDnsPreviousMode = null, privateDnsPreviousHost = null) }
     }
 
     private fun desiredHost(settings: AthenaSettings): String? {
         settings.privateDnsCustomHost.trim().lowercase().takeIf { it.isNotEmpty() }?.let { return it }
         return PrivateDnsPresets.forCategories(PrivateDnsPresets.parse(settings.privateDnsCategories))?.host
     }
-
-    /** Athena's hostname, in strict mode or in the fallback to Automatic */
-    private fun isAthenas(current: Current, applied: String, fallback: Boolean): Boolean =
-        current.host == applied && (current.mode == MODE_HOSTNAME || (fallback && current.mode == MODE_OPPORTUNISTIC))
 
     private fun isManaged(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
         context.getSystemService(UserManager::class.java)?.hasUserRestriction(UserManager.DISALLOW_CONFIG_PRIVATE_DNS) == true
@@ -358,17 +348,16 @@ class PrivateDnsController(
         context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
 
     /** Lets Athena write Private DNS itself, once, through Shizuku; the grant stays across reboots and updates. */
-    private fun ensurePermission(): Boolean {
+    private fun ensurePermission(backend: FirewallBackend?): Boolean {
         if (hasPermission()) return true
-        val backend = shizuku.userService() ?: return false
+        backend ?: return false
         try {
             val output = backend.executeCommand("pm grant ${context.packageName} ${Manifest.permission.WRITE_SECURE_SETTINGS}")
             Logger.debug { "[PrivateDns] pm grant: ${output.ifEmpty { "ok" }} granted=${hasPermission()}" }
         } catch (e: ShizukuBackendException) {
             Logger.warn("[PrivateDns] pm grant failed: ${e.message}")
         }
-        // Without the grant the writes go through the user service while it runs
-        return hasPermission() || shizuku.userService() != null
+        return hasPermission()
     }
 
     private data class Current(val mode: String?, val host: String?) {
@@ -383,57 +372,16 @@ class PrivateDnsController(
     // The hostname first: the mode makes Android use it
     private fun write(mode: String, host: String): Boolean = writeRaw(KEY_SPECIFIER, host) && writeRaw(KEY_MODE, mode)
 
-    /** Writes one key, null removes the value; false if neither Athena nor the user service could. */
+    /** Writes one key with Athena's own permission, null removes the value. */
     private fun writeRaw(key: String, value: String?): Boolean {
-        if (hasPermission()) {
-            try {
-                Settings.Global.putString(context.contentResolver, key, value)
-                return true
-            } catch (e: SecurityException) {
-                Logger.warn("[PrivateDns] write $key refused: ${e.message}")
-            }
-        }
-        val backend = shizuku.userService() ?: return false
+        if (!hasPermission()) return false
         return try {
-            backend.executeCommand(if (value == null) "settings delete global $key" else "settings put global $key $value")
-            Settings.Global.getString(context.contentResolver, key) == value
-        } catch (e: ShizukuBackendException) {
-            Logger.warn("[PrivateDns] write $key through Shizuku failed: ${e.message}")
+            Settings.Global.putString(context.contentResolver, key, value)
+            true
+        } catch (e: SecurityException) {
+            Logger.warn("[PrivateDns] write $key refused: ${e.message}")
             false
         }
-    }
-
-    /**
-     * Whether [host] answers DNS over TLS on [network] the way Android checks it: port 853, a certificate from a
-     * system CA for that name. Needs working DNS, so it runs only while Private DNS is not strict.
-     */
-    private fun probe(host: String, network: Network): Boolean {
-        val addresses = try {
-            network.getAllByName(host).take(PROBE_ADDRESSES)
-        } catch (e: IOException) {
-            Logger.debug { "[PrivateDns] probe $host: not resolved (${e.message})" }
-            return false
-        }
-        val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
-        for (address in addresses) {
-            try {
-                network.socketFactory.createSocket().use { raw ->
-                    raw.connect(InetSocketAddress(address, DOT_PORT), PROBE_TIMEOUT_MS)
-                    raw.soTimeout = PROBE_TIMEOUT_MS
-                    (factory.createSocket(raw, host, DOT_PORT, true) as SSLSocket).use { tls ->
-                        tls.startHandshake()
-                        if (HttpsURLConnection.getDefaultHostnameVerifier().verify(host, tls.session)) {
-                            Logger.debug { "[PrivateDns] probe $host ${address.hostAddress}: ok" }
-                            return true
-                        }
-                        Logger.debug { "[PrivateDns] probe $host ${address.hostAddress}: certificate not for $host" }
-                    }
-                }
-            } catch (e: IOException) {
-                Logger.debug { "[PrivateDns] probe $host ${address.hostAddress}: ${e.message}" }
-            }
-        }
-        return false
     }
 
     private fun setWatching(on: Boolean) {
@@ -450,23 +398,18 @@ class PrivateDnsController(
                 connectivityManager.unregisterNetworkCallback(networkCallback)
                 timer?.cancel()
                 lastNetworkKey = null
-                notValidatedSince = 0L
-                probedNetwork = null
-                retryDelayMs = RETRY_FIRST_MS
+                awaitingSince = 0L
             }
         } catch (e: Exception) {
             Logger.error("[PrivateDns] watching=$on failed: ${e.message}", e)
         }
     }
 
-    // Main thread. Capability changes come often (signal strength): only the parts that matter wake the worker
+    // Main thread: the network only refreshes the shown state (the watchdog acts on it); capability changes are frequent
     private fun onNetwork() {
         val network = connectivityManager.activeNetwork
         val capabilities = network?.let { connectivityManager.getNetworkCapabilities(it) }
-        val properties = network?.let { connectivityManager.getLinkProperties(it) }
-        val key = "$network ${capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)} " +
-            "${capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)} " +
-            "${properties?.isPrivateDnsActive} ${properties?.privateDnsServerName}"
+        val key = "$network ${capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)}"
         if (key == lastNetworkKey) return
         lastNetworkKey = key
         request("network")
@@ -478,12 +421,6 @@ class PrivateDnsController(
             delay(delayMs)
             request("timer")
         }
-    }
-
-    private fun scheduleRetry() {
-        retryAt = SystemClock.elapsedRealtime() + retryDelayMs
-        schedule(retryDelayMs)
-        retryDelayMs = (retryDelayMs * 2).coerceAtMost(RETRY_MAX_MS)
     }
 
     private fun publish(state: PrivateDnsState) {
@@ -509,20 +446,19 @@ class PrivateDnsController(
         )
 
     companion object {
-        const val KEY_MODE = "private_dns_mode"
-        const val KEY_SPECIFIER = "private_dns_specifier"
-        const val MODE_HOSTNAME = "hostname"
-        const val MODE_OPPORTUNISTIC = "opportunistic"
+        const val KEY_MODE = PrivateDnsWatchdog.KEY_MODE
+        const val KEY_SPECIFIER = PrivateDnsWatchdog.KEY_SPECIFIER
+        const val MODE_HOSTNAME = PrivateDnsWatchdog.MODE_HOSTNAME
+        const val MODE_OPPORTUNISTIC = PrivateDnsWatchdog.MODE_OPPORTUNISTIC
         const val REASON_PERIODIC = "periodic"
+        const val REASON_BOOT = "boot"
 
-        private const val DOT_PORT = 853
+        private const val STATUS_ERROR = "auto:error"
         private const val DEBOUNCE_MS = 300L
-        // Strict lookups fail after 4-17 s and the network then loses VALIDATED; one probe round later it is broken
-        private const val GRACE_MS = 20_000L
-        private const val RETRY_FIRST_MS = 5 * 60_000L
-        private const val RETRY_MAX_MS = 60 * 60_000L
-        private const val PROBE_TIMEOUT_MS = 5_000
-        private const val PROBE_ADDRESSES = 2
+        // How long a just-started process waits for Shizuku's binder and the user service before going Automatic
+        private const val SERVICE_WAIT_MS = 15_000L
+        private const val SERVICE_WAIT_MAX_MS = 60_000L
+        private const val STATUS_REFRESH_MS = 25_000L
 
         private val HOSTNAME = Regex("^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$")
 

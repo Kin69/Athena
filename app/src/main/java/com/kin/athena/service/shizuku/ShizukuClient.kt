@@ -239,8 +239,8 @@ private class UserServiceBackend(private val service: IShizukuFirewallService) :
 
     override fun executeCommand(command: String): String = callNullable { service.executeCommand(command) } ?: ""
 
-    override fun setPrivateDnsRestore(packageName: String, host: String?, previousMode: String?, previousHost: String?) =
-        callNullable { service.setPrivateDnsRestore(packageName, host, previousMode, previousHost) }
+    override fun watchPrivateDns(packageName: String, host: String?, previousMode: String?, previousHost: String?, writtenMode: String?): String =
+        callNullable { service.watchPrivateDns(packageName, host, previousMode, previousHost, writtenMode) } ?: ShizukuFirewallUserService.NO_WATCHDOG
 
     /** A null answer comes from a user service that does not know the call: an older Athena's, still running */
     private fun call(block: () -> Bundle?): Bundle =

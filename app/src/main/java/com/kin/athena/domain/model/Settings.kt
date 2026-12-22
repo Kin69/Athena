@@ -93,12 +93,11 @@ data class Settings(
     val privateDnsCustomHost: String = "",
     val privateDnsCategories: String = "",
     // Written by the Private DNS filter: the hostname Athena set (null while it manages none), the user's Private DNS
-    // mode and hostname from before (restored when filtering ends), whether it fell back to Automatic because the
-    // server could not be reached, and whether the user changed Private DNS in Android's settings since
+    // mode and hostname from before (restored when filtering ends), and whether the user changed Private DNS in
+    // Android's settings since
     val privateDnsApplied: String? = null,
     val privateDnsPreviousMode: String? = null,
     val privateDnsPreviousHost: String? = null,
-    val privateDnsFallback: Boolean = false,
     val privateDnsOverridden: Boolean = false,
 
     // Themes

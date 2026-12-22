@@ -45,11 +45,13 @@ class ShizukuCheckWorker @AssistedInject constructor(
         withTimeoutOrNull(BINDER_WAIT_MS) {
             while (!controller.hasShizuku()) delay(500)
         }
-        // Also while Athena's process was gone: a Private DNS server that stopped answering falls back to Automatic
-        privateDns.request(PrivateDnsController.REASON_PERIODIC)
         val ticket = controller.requestReconcile(ShizukuFirewallController.REASON_PERIODIC)
         withTimeoutOrNull(RECONCILE_WAIT_MS) { controller.awaitReconcile(ticket) }
             ?: Logger.warn("[Shizuku] periodic check did not finish within $RECONCILE_WAIT_MS ms")
+        // With the user service bound or not by now: without it a strict Private DNS hostname goes to Automatic. Awaited,
+        // as the process may be frozen right after the work ends
+        withTimeoutOrNull(RECONCILE_WAIT_MS) { privateDns.runNow(PrivateDnsController.REASON_PERIODIC) }
+            ?: Logger.warn("[PrivateDns] periodic check did not finish within $RECONCILE_WAIT_MS ms")
         return Result.success()
     }
 
