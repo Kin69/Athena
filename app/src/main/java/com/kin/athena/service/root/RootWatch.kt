@@ -19,6 +19,7 @@ package com.kin.athena.service.root
 
 import android.content.Context
 import android.os.Process
+import android.os.SystemClock
 import com.kin.athena.R
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.RootShell
@@ -45,24 +46,38 @@ class RootWatch @Inject constructor(@ApplicationContext private val context: Con
     private val lock = Mutex()
     // Started by this process; one of an earlier process or version is replaced
     private var started = false
+    private var failures = 0
+    private var retryAt = 0L
 
     /** Starts the watcher once per process, and again when [recheck] finds it gone. Never throws. */
     suspend fun arm(recheck: Boolean) = lock.withLock {
         if (started && (!recheck || alive())) return@withLock
+        // One that did not start is not tried again at every rule change
+        if (!started && SystemClock.elapsedRealtime() < retryAt) return@withLock
+        started = start()
+        if (started) {
+            failures = 0
+        } else {
+            failures++
+            retryAt = SystemClock.elapsedRealtime() + (RETRY_MS shl (failures - 1).coerceAtMost(MAX_BACKOFF_SHIFT))
+        }
+    }
+
+    private suspend fun start(): Boolean {
         try {
             marker.parentFile?.mkdirs()
             marker.createNewFile()
         } catch (e: IOException) {
             Logger.error("RootWatch: marker not written: ${e.message}")
-            return@withLock
+            return false
         }
         val script = try {
             context.resources.openRawResource(R.raw.root_watch).bufferedReader().use { it.readText() }
         } catch (e: Exception) {
             Logger.error("RootWatch: script not readable: ${e.message}")
-            return@withLock
+            return false
         }
-        if (!kill()) return@withLock
+        if (!kill()) return false
         val uid = Process.myUid()
         // A new file, so a running sh keeps reading the old one; started with none of this shell's pipes
         val result = RootShell.run(
@@ -73,23 +88,25 @@ class RootWatch @Inject constructor(@ApplicationContext private val context: Con
         )
         if (!result.isSuccess) {
             Logger.warn("RootWatch: not started (${result.exitCode}): ${result.stderr()}")
-            return@withLock
+            return false
         }
         repeat(START_CHECKS) {
             if (alive()) {
-                started = true
                 Logger.info("RootWatch: watching ${context.packageName} ($uid)")
-                return@withLock
+                return true
             }
             delay(START_DELAY_MS)
         }
         Logger.warn("RootWatch: started but not running")
+        return false
     }
 
     /** Stops the watcher before Athena's own rules are removed, then deletes the marker. False if it still runs. */
     suspend fun disarm(): Boolean = lock.withLock {
         if (!kill()) return@withLock false
         started = false
+        failures = 0
+        retryAt = 0L
         // The pid file first: a watcher process that outlived the kill then never acts on the missing marker
         RootShell.run("rm -f $SCRIPT $PID; rmdir $DIR 2>/dev/null; true")
         marker.delete()
@@ -128,5 +145,8 @@ class RootWatch @Inject constructor(@ApplicationContext private val context: Con
         const val PER_USER = 100_000
         const val START_CHECKS = 10
         const val START_DELAY_MS = 100L
+        // 1 min, doubled up to 32 min
+        const val RETRY_MS = 60_000L
+        const val MAX_BACKOFF_SHIFT = 5
     }
 }

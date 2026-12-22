@@ -234,8 +234,6 @@ class RootFirewall(
         var attempt = 0
         // Before the first write: a crash from here on leaves a trace for the next process
         if (!settings.rootRulesInstalled || settings.rootBootId != boot) saveInstalled(true, boot)
-        // Removes them if Athena is uninstalled or its storage cleared while they are in
-        rootWatch.arm(recheck = whys.any { it in ASK_ALWAYS_ON })
         if ((!ok4 || !ok6) && _status.value == FirewallStatus.OFFLINE) _status.value = FirewallStatus.LOADING(0.5f)
         while ((!ok4 || !ok6) && attempt < ATTEMPTS) {
             if (attempt > 0) delay(RETRY_DELAY_MS shl attempt)
@@ -247,6 +245,9 @@ class RootFirewall(
             ok6 = RootRules.matches(rules6, kernel.v6, kernel.n6, oldDns)
         }
         watch()
+        // After the first write, so it never delays the rules: removes them if Athena is uninstalled or its storage
+        // cleared while they are in
+        if (RootRules.hasRules(kernel.v4) || RootRules.hasRules(kernel.v6)) rootWatch.arm(recheck = whys.any { it in ASK_ALWAYS_ON })
         // With Athena as the Always-on VPN and its lockdown on, Android cuts every app while the VPN is off
         if (whys.any { it in ASK_ALWAYS_ON }) {
             alwaysOn = RootShell.run("settings get secure always_on_vpn_app").stdout().trim() == context.packageName
