@@ -126,7 +126,7 @@ dependencies {
 
     // Hilt
     implementation(libs.hilt.android)
-    implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.hilt.common)
     ksp(libs.hilt.android.compiler)
     ksp(libs.hilt.compile)
@@ -136,7 +136,6 @@ dependencies {
     // Room
     implementation(libs.androidx.room.runtime)
     ksp(libs.androidx.room.compiler)
-    implementation(libs.androidx.room.ktx)
 
     // Compose
     implementation(platform(libs.androidx.compose.bom))
@@ -151,7 +150,6 @@ dependencies {
 
     // AndroidX
     implementation(libs.androidx.appcompat)
-    implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.datastore.preferences)
 
@@ -164,7 +162,6 @@ dependencies {
     // DNS Blocking
     implementation(libs.atomicfu)
     implementation(libs.kotlinx.serialization.json)
-    implementation(libs.androidx.work.runtime.ktx)
 
     //Billing (Play Store only)
     "playstoreImplementation"(libs.billing)
