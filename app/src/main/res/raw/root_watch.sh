@@ -16,10 +16,13 @@ present() {
     [ -e "$MARKER" ] || return 1
     [ "$USR" != 0 ] && return 0
     # Unreadable or empty: never act on it
-    [ -s /data/system/packages.list ] || return 0
-    while read -r name id rest; do
-        [ "$name" = "$PKG" ] && [ "$id" = "$APPID" ] && return 0
-    done < /data/system/packages.list
+    list=$(cat /data/system/packages.list 2>/dev/null) || return 0
+    [ -n "$list" ] || return 0
+    case "
+$list" in
+        *"
+$PKG $APPID "*) return 0 ;;
+    esac
     return 1
 }
 
