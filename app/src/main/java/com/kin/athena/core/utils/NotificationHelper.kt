@@ -19,12 +19,8 @@ package com.kin.athena.core.utils
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.os.Build
-import androidx.core.app.NotificationManagerCompat
-import androidx.core.app.NotificationChannelCompat
 
 object NotificationUtils {
     private const val CHANNEL_ID = "service_channel"

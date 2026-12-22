@@ -17,7 +17,6 @@
 
 package com.kin.athena.service.firewall.utils
 
-import androidx.annotation.Nullable
 
 sealed class FirewallStatus(val loaded: Float) {
     object OFFLINE : FirewallStatus(0f)

@@ -18,19 +18,14 @@
 package com.kin.athena.service.firewall.rule
 
 import com.kin.athena.core.logging.Logger
-import com.kin.athena.core.utils.extensions.resolveIpToHostname
-import com.kin.athena.domain.model.Log
 import com.kin.athena.domain.usecase.log.LogUseCases
 import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
 import com.kin.athena.service.firewall.model.FireWallModel
 import com.kin.athena.service.firewall.model.FirewallResult
 import com.kin.athena.service.vpn.network.transport.dns.DNSModel
-import com.kin.athena.service.vpn.network.util.NetworkConstants
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 
 class HTTPRule @Inject constructor(

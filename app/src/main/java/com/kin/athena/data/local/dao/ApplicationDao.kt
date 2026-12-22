@@ -23,7 +23,6 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
-import com.kin.athena.core.utils.constants.AppConstants
 import com.kin.athena.domain.model.AccessRow
 import com.kin.athena.domain.model.Application
 import kotlinx.coroutines.flow.Flow

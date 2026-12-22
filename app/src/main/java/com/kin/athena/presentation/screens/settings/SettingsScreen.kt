@@ -17,8 +17,6 @@
 
 package com.kin.athena.presentation.screens.settings
 
-import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.LocalActivity
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -28,18 +26,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.navigation.NavController
 import com.kin.athena.R
-import com.kin.athena.core.utils.constants.AppConstants
-import com.kin.athena.core.utils.constants.ProjectConstants
 import com.kin.athena.core.utils.extensions.safeNavigate
 import com.kin.athena.presentation.screens.settings.components.SettingsScaffold
 import com.kin.athena.presentation.screens.settings.components.SectionBlock
 import com.kin.athena.presentation.screens.settings.components.SettingSection
 import com.kin.athena.presentation.navigation.routes.SettingRoutes
-import com.kin.athena.presentation.screens.home.viewModel.HomeViewModel
 import com.kin.athena.presentation.screens.settings.components.SettingBoxSmall
-import com.kin.athena.presentation.screens.settings.components.SettingType
-import com.kin.athena.presentation.screens.settings.components.SettingsBox
-import com.kin.athena.presentation.screens.settings.components.settingsContainer
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
 
 @Composable

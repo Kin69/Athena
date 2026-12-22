@@ -18,13 +18,11 @@
 package com.kin.athena.service.tiles
 
 import android.graphics.drawable.Icon
-import android.net.VpnService
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.kin.athena.R
 import com.kin.athena.core.logging.Logger
-import com.kin.athena.service.utils.manager.VpnManager
 import com.kin.athena.service.utils.manager.FirewallManager
 import com.kin.athena.service.vpn.service.VpnConnectionServer
 import com.kin.athena.exitIfRestrictedBackup

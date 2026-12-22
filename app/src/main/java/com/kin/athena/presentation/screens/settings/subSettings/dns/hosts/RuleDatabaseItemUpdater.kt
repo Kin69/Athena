@@ -30,7 +30,6 @@ import java.net.MalformedURLException
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.security.MessageDigest
-import java.util.Date
 import javax.net.ssl.HttpsURLConnection
 
 /** A download that is not the list, so the last copy of the list is kept. The message is shown as the list's error. */

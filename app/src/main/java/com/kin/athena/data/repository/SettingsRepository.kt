@@ -27,7 +27,6 @@ import com.kin.athena.core.utils.constants.AppConstants
 import kotlinx.coroutines.flow.first
 import com.kin.athena.domain.model.Settings
 import com.kin.athena.domain.repository.SettingsRepository
-import kotlinx.coroutines.flow.map
 import java.lang.reflect.Modifier
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(

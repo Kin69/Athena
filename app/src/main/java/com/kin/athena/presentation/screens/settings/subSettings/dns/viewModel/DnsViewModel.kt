@@ -21,7 +21,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.data.cache.DomainCacheService
 import com.kin.athena.domain.model.HostsStatus
@@ -33,7 +32,6 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException

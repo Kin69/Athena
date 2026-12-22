@@ -16,7 +16,6 @@
 */
 package com.kin.athena.service.firewall.handler
 
-import com.kin.athena.core.logging.Logger
 import com.kin.athena.service.firewall.model.FireWallModel
 import com.kin.athena.service.firewall.model.FirewallResult
 import com.kin.athena.service.vpn.network.transport.dns.DNSModel
