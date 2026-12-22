@@ -287,7 +287,6 @@
     <string name="privacy_authorize_fingerprint">使用指纹进行授权</string>
     <string name="privacy_pattern">图案</string>
     <string name="privacy_authorize_pattern">使用图案进行授权</string>
-    <string name="proxy_title">代理</string>
     <string name="premium_feature_description">此功能仅解锁 %s。请选择您的首选选项：</string>
     <string name="premium_kofi_description">这是一项高级功能。通过 Ko-fi 支持开发，即可解锁 %s 及所有其他高级功能！</string>
     <string name="premium_lifetime">终身高级版</string>

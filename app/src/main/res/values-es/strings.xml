@@ -226,7 +226,6 @@
     <string name="privacy_authorize_passcode">Autorizar con código de acceso</string>
     <string name="privacy_pattern">Patrón</string>
     <string name="privacy_authorize_pattern">Autorizar con patrón</string>
-    <string name="proxy_title">Proxy</string>
     <string name="premium_feature_description">Esta función solo desbloquea %s. Elige tu opción preferida:</string>
     <string name="premium_kofi_description">Esta es una función premium. ¡Apoya el desarrollo a través de Ko-fi para desbloquear %s y todas las demás funciones premium!</string>
     <string name="premium_lifetime">Premium de por vida</string>

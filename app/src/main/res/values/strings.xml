@@ -429,7 +429,6 @@
     <string name="privacy_authorize_fingerprint">Authorize with fingerprint</string>
     <string name="privacy_pattern">Pattern</string>
     <string name="privacy_authorize_pattern">Authorize with pattern</string>
-    <string name="proxy_title">Proxy</string>
     <string name="premium_feature_description">This feature unlocks only %s. Choose your preferred option:</string>
     <string name="premium_kofi_description">This is a premium feature. Support development via Ko-fi to unlock %s and all other premium features!</string>
     <string name="premium_lifetime">Lifetime Premium</string>

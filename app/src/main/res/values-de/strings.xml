@@ -267,7 +267,6 @@
     <string name="privacy_authorize_fingerprint">Mit Fingerabdruck autorisieren</string>
     <string name="privacy_pattern">Muster</string>
     <string name="privacy_authorize_pattern">Mit Muster autorisieren</string>
-    <string name="proxy_title">Proxy</string>
     <string name="premium_feature_description">Diese Funktion schaltet nur %s frei. Wählen deine bevorzugte Option:</string>
     <string name="premium_kofi_description">Dies ist eine Premium-Funktion. Unterstütze die Entwicklung über Ko-fi, um %s und alle anderen Premium-Funktionen freizuschalten!</string>
     <string name="premium_lifetime">Lebenslang Premium</string>

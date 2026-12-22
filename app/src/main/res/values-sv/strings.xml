@@ -286,7 +286,6 @@
     <string name="privacy_authorize_fingerprint">Autentisera med fingeravtryck</string>
     <string name="privacy_pattern">Mönster</string>
     <string name="privacy_authorize_pattern">Autentisera med mönster</string>
-    <string name="proxy_title">Proxy</string>
     <string name="premium_feature_description">Den här funktionen låser bara upp %s. Välj önskat alternativ.</string>
     <string name="premium_kofi_description">Det här är en premiumfunktion. Stöd utvecklingen via Ko-fi för att låsa upp %s och alla andra premiumfunktioner!</string>
     <string name="premium_lifetime">Premium på livstid</string>

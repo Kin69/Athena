@@ -446,7 +446,6 @@
     <string name="privacy_authorize_fingerprint">Overiť odtlačkom prsta</string>
     <string name="privacy_pattern">Vzor</string>
     <string name="privacy_authorize_pattern">Overiť vzorom</string>
-    <string name="proxy_title">Proxy</string>
     <string name="premium_feature_description">Táto možnosť odomkne iba %s. Vyberte si:</string>
     <string name="premium_kofi_description">Toto je prémiová funkcia. Podporte vývoj cez Ko-fi a odomknite %s aj všetky ostatné prémiové funkcie!</string>
     <string name="premium_lifetime">Doživotné prémium</string>

@@ -287,7 +287,6 @@
     <string name="privacy_authorize_fingerprint">Autorisation avec empreinte digitale</string>
     <string name="privacy_pattern">Motif</string>
     <string name="privacy_authorize_pattern">Autorisation avec motif</string>
-    <string name="proxy_title">Proxy</string>
     <string name="premium_feature_description">Cette fonctionnalité ne déverrouille que %s. Choisissez votre option préférée :</string>
     <string name="premium_kofi_description">Ceci est une fonctionnalité premium. Soutenez le développement via Ko-fi pour déverrouiller %s et toutes les autres fonctionnalités premium !</string>
     <string name="premium_lifetime">Premium à vie</string>

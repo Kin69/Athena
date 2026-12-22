@@ -267,7 +267,6 @@
     <string name="privacy_authorize_fingerprint">Autenticar com impressão digital</string>
     <string name="privacy_pattern">Padrão</string>
     <string name="privacy_authorize_pattern">Autorizar com padrão</string>
-    <string name="proxy_title">Proxy</string>
     <string name="premium_feature_description">Esta funcionalidade desbloqueia apenas %s. Escolha a sua opção preferida:</string>
     <string name="premium_kofi_description">Este é um recurso premium. Apoie o desenvolvimento via Ko-fi para desbloquear %s e todos os outros recursos premium!</string>
     <string name="premium_lifetime">Premium Vitalício</string>

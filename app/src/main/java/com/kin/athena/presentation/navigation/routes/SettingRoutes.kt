@@ -29,7 +29,6 @@ import com.kin.athena.presentation.screens.settings.subSettings.dns.DomainManage
 import com.kin.athena.presentation.screens.settings.subSettings.network.NetworkScreen
 import com.kin.athena.presentation.screens.settings.subSettings.notifications.NotificationsScreen
 import com.kin.athena.presentation.screens.settings.subSettings.privacy.PrivacyScreen
-import com.kin.athena.presentation.screens.settings.subSettings.proxy.ProxyScreen
 import com.kin.athena.presentation.screens.settings.SettingsScreen
 import com.kin.athena.presentation.screens.settings.subSettings.lock.components.ActionType
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
@@ -40,7 +39,6 @@ sealed class SettingRoutes(val route: String) {
     data object Behavior: SettingRoutes("subSettings/behavior")
     data object Network: SettingRoutes("subSettings/network")
     data object Notifications: SettingRoutes("subSettings/notifications")
-    data object Proxy: SettingRoutes("subSettings/proxy")
     data object Dns: SettingRoutes("subSettings/dns")
     data object CustomBlocklist: SettingRoutes("subSettings/dns/customBlocklist")
     data object DomainManagement: SettingRoutes("subSettings/dns/domainManagement")
@@ -57,7 +55,6 @@ val settingScreens = mapOf<String, @Composable (settingsViewModel: SettingsViewM
     SettingRoutes.Behavior.route to { settingsViewModel, navController, homeViewModel -> BehaviorScreen(navController, settingsViewModel) },
     SettingRoutes.Network.route to { settingsViewModel, navController, homeViewModel -> NetworkScreen(navController, settingsViewModel) },
     SettingRoutes.Notifications.route to { settingsViewModel, navController, homeViewModel -> NotificationsScreen(navController, settingsViewModel) },
-    SettingRoutes.Proxy.route to { settingsViewModel, navController, homeViewModel -> ProxyScreen(navController, settingsViewModel) },
     SettingRoutes.Dns.route to { settingsViewModel, navController, homeViewModel -> DnsScreen(navController, settingsViewModel) },
     SettingRoutes.CustomBlocklist.route to { settingsViewModel, navController, homeViewModel -> CustomBlocklistManagementScreen(navController, settingsViewModel) },
     SettingRoutes.DomainManagement.route to { settingsViewModel, navController, homeViewModel -> DomainManagementScreen(navController, settingsViewModel) },
