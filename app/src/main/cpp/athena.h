@@ -591,9 +591,6 @@ int is_readable(int fd);
 
 long long get_ms();
 
-void ng_add_alloc(void *ptr, const char *tag);
-
-void ng_delete_alloc(void *ptr, const char *file, int line);
 
 void *ng_malloc(size_t __byte_count, const char *tag);
 

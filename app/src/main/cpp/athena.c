@@ -388,35 +388,6 @@ JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni
     (*env)->ReleaseByteArrayElements(env, packetData, packet_bytes, JNI_ABORT);
 }
 
-void ng_delete_alloc(void *ptr, const char *file, int line) {
-#ifdef PROFILE_MEMORY
-    if (ptr == NULL)
-        return;
-
-    if (pthread_mutex_lock(alock))
-        log_android(ANDROID_LOG_ERROR, "pthread_mutex_lock failed");
-
-    int found = 0;
-    for (int c = 0; c < allocs; c++)
-        if (alloc[c].ptr == ptr) {
-            found = 1;
-            alloc[c].tag = "[free]";
-            alloc[c].ptr = NULL;
-            break;
-        }
-
-    if (found == 1)
-        balance--;
-
-    log_android(found ? ANDROID_LOG_DEBUG : ANDROID_LOG_ERROR,
-                "alloc/free balance %d records %d found %d", balance, allocs, found);
-    if (found == 0)
-        log_android(ANDROID_LOG_ERROR, "Not found at %s:%d", file, line);
-
-    if (pthread_mutex_unlock(alock))
-        log_android(ANDROID_LOG_ERROR, "pthread_mutex_unlock failed");
-#endif
-}
 
 // Asks one of TunnelManager's filter callbacks. One that cannot be called or throws gives drop: without a verdict nothing
 // leaves the device

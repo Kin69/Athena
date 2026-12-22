@@ -23,56 +23,15 @@ extern int loglevel;
 
 void *ng_malloc(size_t __byte_count, const char *tag) {
     void *ptr = malloc(__byte_count);
-    ng_add_alloc(ptr, tag);
     return ptr;
-}
-
-void ng_add_alloc(void *ptr, const char *tag) {
-#ifdef PROFILE_MEMORY
-    if (ptr == NULL)
-        return;
-
-    if (alock == NULL) {
-        alock = malloc(sizeof(pthread_mutex_t));
-        if (pthread_mutex_init(alock, NULL))
-            log_android(ANDROID_LOG_ERROR, "pthread_mutex_init failed");
-    }
-
-    if (pthread_mutex_lock(alock))
-        log_android(ANDROID_LOG_ERROR, "pthread_mutex_lock failed");
-
-    int c = 0;
-    for (; c < allocs; c++)
-        if (alloc[c].ptr == NULL)
-            break;
-
-    if (c >= allocs) {
-        if (allocs == 0)
-            alloc = malloc(sizeof(struct alloc_record));
-        else
-            alloc = realloc(alloc, sizeof(struct alloc_record) * (allocs + 1));
-        c = allocs;
-        allocs++;
-    }
-
-    alloc[c].tag = tag;
-    alloc[c].time = time(NULL);
-    alloc[c].ptr = ptr;
-    balance++;
-
-    if (pthread_mutex_unlock(alock))
-        log_android(ANDROID_LOG_ERROR, "pthread_mutex_unlock failed");
-#endif
 }
 
 void *ng_calloc(size_t __item_count, size_t __item_size, const char *tag) {
     void *ptr = calloc(__item_count, __item_size);
-    ng_add_alloc(ptr, tag);
     return ptr;
 }
 
 void ng_free(void *__ptr, const char *file, int line) {
-    ng_delete_alloc(__ptr, file, line);
     free(__ptr);
 }
 
