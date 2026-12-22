@@ -185,6 +185,15 @@
     <string name="home_root_stop_failed">Some blocks could not be removed. Tap to retry</string>
     <string name="home_root_always_on">Athena is the Always-on VPN. Turn it off in Settings > VPN, or apps lose internet in root mode</string>
     <string name="home_root_netd_missing">An older Athena version removed Android\'s own network rules. Restart the phone to restore Data Saver and data limits</string>
+    <string name="vpn_block_refused">Android\'s VPN permission was not granted. Athena needs it to run in VPN mode</string>
+    <string name="vpn_block_refused_tap">Android\'s VPN permission was not granted. Tap to try again</string>
+    <string name="vpn_block_always_on">%1$s is set as Always-on VPN. Turn it off to use Athena in VPN mode</string>
+    <string name="vpn_block_always_on_unknown">Another app is set as Always-on VPN. Turn it off to use Athena in VPN mode</string>
+    <string name="vpn_block_restricted">VPN apps are not allowed on this device. Use root or Shizuku mode instead</string>
+    <string name="vpn_block_no_dialog">Android\'s VPN permission screen is missing on this device. Use root or Shizuku mode instead</string>
+    <string name="vpn_block_other_modes">Root and Shizuku mode work alongside another VPN</string>
+    <string name="vpn_block_try_again">Try again</string>
+    <string name="vpn_block_open_settings">Open VPN settings</string>
     <plurals name="home_root_not_blockable">
         <item quantity="one">%d system app can\'t be blocked in root mode</item>
         <item quantity="other">%d system apps can\'t be blocked in root mode</item>

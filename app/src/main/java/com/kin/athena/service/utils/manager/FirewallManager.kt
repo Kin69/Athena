@@ -17,11 +17,16 @@
 
 package com.kin.athena.service.utils.manager
 
+import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.VpnService
+import android.os.Build
 import android.os.SystemClock
+import android.os.UserManager
 import android.provider.Settings
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +75,18 @@ enum class StartSource(val tag: String, val foreground: Boolean) {
     }
 }
 
+/** Why VPN mode cannot start: Android did not give Athena the VPN permission, and why when that is known. */
+sealed class VpnBlock {
+    /** Android's VPN dialog was cancelled. */
+    data object Refused : VpnBlock()
+    /** Another app is the Always-on VPN, so Android lets no other app start a VPN. [appName] null when it is not known. */
+    data class AlwaysOn(val appName: String?) : VpnBlock()
+    /** The device admin or the work profile does not allow VPN apps (DISALLOW_CONFIG_VPN). */
+    data object Restricted : VpnBlock()
+    /** The system has no VPN dialog to show (no activity for VpnService.prepare()'s intent). */
+    data object NoDialog : VpnBlock()
+}
+
 interface FirewallService {
     fun updateRules(application: Application?)
     fun startService(context: Context)
@@ -107,6 +124,10 @@ class FirewallManager @Inject constructor(
 
 
     var currentService: MutableState<FirewallService?> = mutableStateOf(null)
+
+    // Why the user's last VPN start could not get Android's VPN permission; Home shows it until a VPN start works
+    private val _vpnBlock = MutableStateFlow<VpnBlock?>(null)
+    val vpnBlock: StateFlow<VpnBlock?> = _vpnBlock.asStateFlow()
 
 
     init {
@@ -239,6 +260,7 @@ class FirewallManager @Inject constructor(
         if (mode != FirewallMode.SHIZUKU && shizukuController.wanted.value) shizukuController.setWanted(false)
         // The same for root: its rules would stay under the other mode
         if (mode != FirewallMode.ROOT && firewallStateManager.mode == FirewallMode.ROOT) rootFirewall.leave()
+        if (mode != FirewallMode.VPN) setVpnBlock(null)
         firewallStateManager.mode = mode
         updateService()
     }
@@ -383,11 +405,82 @@ class FirewallManager @Inject constructor(
      * True if Athena is the Always-on VPN app, which the system starts itself. Null when Android does not let apps
      * read the setting (12 and later).
      */
-    fun isAlwaysOnApp(): Boolean? = try {
-        Settings.Secure.getString(context.contentResolver, "always_on_vpn_app") == context.packageName
+    fun isAlwaysOnApp(): Boolean? = alwaysOnVpnApp()?.let { it == context.packageName }
+
+    /** The Always-on VPN app's package, "" when there is none, null when apps may not read the setting (12 and later). */
+    private fun alwaysOnVpnApp(): String? = try {
+        Settings.Secure.getString(context.contentResolver, "always_on_vpn_app") ?: ""
     } catch (e: SecurityException) {
         Logger.debug { "[Fw] always_on_vpn_app is not readable: ${e.message}" }
         null
+    }
+
+    private fun isAlwaysOnLockdown(): Boolean? = try {
+        Settings.Secure.getInt(context.contentResolver, "always_on_vpn_lockdown", 0) == 1
+    } catch (e: SecurityException) {
+        null
+    }
+
+    fun setVpnBlock(block: VpnBlock?) {
+        if (_vpnBlock.value != block) Logger.debug { "[Fw] VPN block ${_vpnBlock.value} -> $block by ${Logger.caller()}" }
+        _vpnBlock.value = block
+    }
+
+    /**
+     * What keeps Android's VPN dialog from giving consent, known before it is shown: VPN apps are not allowed, or
+     * another app is the Always-on VPN. Its package is readable up to Android 11; later only lockdown ("Block
+     * connections without VPN") is, which only an Always-on app has. Only for an app without VPN consent: Athena is not
+     * that app then. Null when nothing is known to block.
+     */
+    fun vpnBlockBeforeConsent(): VpnBlock? {
+        if (context.getSystemService(UserManager::class.java)?.hasUserRestriction(UserManager.DISALLOW_CONFIG_VPN) == true) {
+            return VpnBlock.Restricted
+        }
+        val alwaysOn = alwaysOnVpnApp()
+        val lockdown = isAlwaysOnLockdown()
+        Logger.debug { "[Fw] Before VPN consent: alwaysOn=${alwaysOn ?: "unreadable"} lockdown=$lockdown otherVpn=${isOtherVpnActive()}" }
+        return when {
+            alwaysOn == null && lockdown == true -> VpnBlock.AlwaysOn(otherVpnAppsWithConsent().singleOrNull()?.let { appName(it) })
+            !alwaysOn.isNullOrEmpty() && alwaysOn != context.packageName -> VpnBlock.AlwaysOn(appName(alwaysOn))
+            else -> null
+        }
+    }
+
+    /**
+     * Why Android's VPN dialog came back without consent. [unseen]: it closed before anyone could answer it, as Android's
+     * dialog does when another app is the Always-on VPN. From 12 on that app cannot be read, but it needs VPN consent
+     * itself: an unseen dialog with other apps holding VPN consent is taken for Always-on, named when only one has it.
+     */
+    fun vpnBlockAfterRefusal(unseen: Boolean): VpnBlock {
+        vpnBlockBeforeConsent()?.let { return it }
+        if (!unseen || alwaysOnVpnApp() != null) return VpnBlock.Refused
+        val consented = otherVpnAppsWithConsent()
+        Logger.debug { "[Fw] VPN dialog closed unseen, other VPN apps with consent: $consented" }
+        return if (consented.isEmpty()) VpnBlock.Refused else VpnBlock.AlwaysOn(consented.singleOrNull()?.let { appName(it) })
+    }
+
+    /** Packages of the other VPN apps that Android lets start a VPN without asking (OP_ACTIVATE_VPN). */
+    private fun otherVpnAppsWithConsent(): List<String> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return emptyList()
+        return try {
+            val appOps = context.getSystemService(AppOpsManager::class.java) ?: return emptyList()
+            context.packageManager.queryIntentServices(Intent(VpnService.SERVICE_INTERFACE), 0)
+                .map { it.serviceInfo.applicationInfo }
+                .distinctBy { it.packageName }
+                .filter { it.packageName != context.packageName }
+                .filter { appOps.unsafeCheckOpNoThrow(OPSTR_ACTIVATE_VPN, it.uid, it.packageName) == AppOpsManager.MODE_ALLOWED }
+                .map { it.packageName }
+        } catch (e: Exception) {
+            Logger.warn("VPN apps with consent not readable: ${e.message}")
+            emptyList()
+        }
+    }
+
+    private fun appName(packageName: String): String = try {
+        val packageManager = context.packageManager
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(packageName, 0)).toString()
+    } catch (e: PackageManager.NameNotFoundException) {
+        packageName
     }
 
     /** Who started the VPN that runs in this process, null when none runs. */
@@ -418,6 +511,8 @@ class FirewallManager @Inject constructor(
         private const val MAX_RESTARTS = 3
         private const val MAX_IPV6_DEATHS = 2
         private const val RESTART_WINDOW_MS = 5 * 60 * 1000L
+        // AppOpsManager.OPSTR_ACTIVATE_VPN, a system API
+        private const val OPSTR_ACTIVATE_VPN = "android:activate_vpn"
 
         /**
          * Starts a firewall service for [source], false if Android refused. A [StartSource.foreground] source uses

@@ -133,6 +133,7 @@ import com.kin.athena.presentation.screens.settings.components.SettingType
 import com.kin.athena.presentation.screens.settings.components.SettingsBox
 import com.kin.athena.presentation.components.material.MaterialText
 import com.kin.athena.presentation.screens.home.components.RootStatusLine
+import com.kin.athena.presentation.screens.home.components.VpnStatusLine
 import com.kin.athena.presentation.screens.home.components.message
 import com.kin.athena.presentation.screens.home.components.ShizukuStatusLine
 import com.kin.athena.service.shizuku.ShizukuState
@@ -196,6 +197,7 @@ fun HomeScreen(
     val rootAccess = homeViewModel.rootAccess.collectAsState()
     val rootMessage = homeViewModel.rootFirewall.message.collectAsState()
     val rootNotBlockable = homeViewModel.rootFirewall.notBlockable.collectAsState()
+    val vpnBlock = homeViewModel.vpnBlock.collectAsState()
     val isShizukuMode = settingsViewModel.settings.value.useShizukuMode == true
     val isRootMode = settingsViewModel.settings.value.useRootMode == true
     val context = LocalContext.current
@@ -218,6 +220,7 @@ fun HomeScreen(
                     homeViewModel.refreshVisibleApplications()
                     // Another app may have changed the rules meanwhile
                     if (settingsViewModel.settings.value.useRootMode == true) homeViewModel.rootFirewall.check()
+                    homeViewModel.recheckVpnBlock()
                 }
             }
             lifecycle.addObserver(observer)
@@ -389,7 +392,15 @@ fun HomeScreen(
                     }
                 }
             } else {
-                HomeScreenContent(settingsViewModel, homeViewModel, context, onApplicationClicked)
+                Column(modifier = Modifier.fillMaxSize()) {
+                    VpnStatusLine(
+                        block = vpnBlock.value.takeIf { isFirewallManager.value != FirewallStatus.ONLINE },
+                        onRetry = { handleFirewallClick(homeViewModel, context, settingsViewModel, isFirewallManager.value) }
+                    )
+                    Box(modifier = Modifier.weight(1f)) {
+                        HomeScreenContent(settingsViewModel, homeViewModel, context, onApplicationClicked)
+                    }
+                }
             }
         }
     )
@@ -800,6 +811,7 @@ private fun handleFirewallClick(homeViewModel: HomeViewModel, context: Context, 
         }
         settings.useRootMode == false -> {
             if (isEnabling) {
+                homeViewModel.findVpnBlock()
                 homeViewModel.updateVpnPermissionStatus(true)
             } else {
                 homeViewModel.updateFirewallStatus(FirewallStatus.OFFLINE, FirewallMode.VPN)
@@ -809,6 +821,8 @@ private fun handleFirewallClick(homeViewModel: HomeViewModel, context: Context, 
             if (VpnManager.permissionChecker(context)) {
                 homeViewModel.updateFirewallStatus(isFirewallManager.not(), FirewallMode.VPN)
             } else {
+                // The sheet opens with the reason when one is known already (another Always-on VPN app)
+                homeViewModel.findVpnBlock()
                 homeViewModel.updateVpnPermissionStatus(true)
             }
         }
@@ -847,6 +861,10 @@ private fun HandleComprehensivePermissions(homeViewModel: HomeViewModel, context
         ComprehensivePermissionModal(
             context = context,
             sheetState = comprehensiveSheetState,
+            vpnBlock = homeViewModel.vpnBlock.collectAsState().value,
+            mayAskVpnConsent = { homeViewModel.mayAskVpnConsent() },
+            onVpnConsentRefused = { unseen -> homeViewModel.onVpnConsentRefused(unseen) },
+            onVpnDialogMissing = { homeViewModel.onVpnDialogMissing() },
             onPermissionsComplete = { useVpn, useShizuku ->
                 askedByPermissionModal = true
                 // The ad lists come with the first setup in VPN mode, once (DNS blocking needs VPN mode)
