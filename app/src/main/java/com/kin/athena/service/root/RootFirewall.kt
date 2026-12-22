@@ -71,6 +71,7 @@ class RootFirewall(
     private val networkLogger: NflogManager,
     private val ruleHandler: RuleHandler,
     private val hostsManager: HostsManager,
+    private val rootWatch: RootWatch,
     private val scope: CoroutineScope
 ) : FirewallService {
 
@@ -183,6 +184,7 @@ class RootFirewall(
         val held = applied || unknown || "clear" in whys
         if (!on && !held) {
             if (settings.rootRulesInstalled) saveInstalled(false, settings.rootBootId)
+            rootWatch.forget()
             stopWatching()
             if (running) tearDown()
             return publish(FirewallStatus.OFFLINE, null)
@@ -223,6 +225,8 @@ class RootFirewall(
         var attempt = 0
         // Before the first write: a crash from here on leaves a trace for the next process
         if (!settings.rootRulesInstalled || settings.rootBootId != boot) saveInstalled(true, boot)
+        // Removes them if Athena is uninstalled or its storage cleared while they are in
+        rootWatch.arm(recheck = whys.any { it in ASK_ALWAYS_ON })
         if ((!ok4 || !ok6) && _status.value == FirewallStatus.OFFLINE) _status.value = FirewallStatus.LOADING(0.5f)
         while ((!ok4 || !ok6) && attempt < ATTEMPTS) {
             if (attempt > 0) delay(RETRY_DELAY_MS shl attempt)
@@ -274,8 +278,9 @@ class RootFirewall(
         stopWatching()
         // After the rules: a hosts error must not keep them in
         tearDown()
+        // The watcher goes before its marker; while it still runs, the next request tries again
+        if (clean && rootWatch.disarm()) saveInstalled(false, boot)
         if (clean) {
-            saveInstalled(false, boot)
             publish(FirewallStatus.OFFLINE, null)
             Logger.info("RootFirewall: why=$why off writes=$attempt ms=${SystemClock.elapsedRealtime() - startedAt}")
         } else {
