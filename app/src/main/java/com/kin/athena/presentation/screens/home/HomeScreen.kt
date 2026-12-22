@@ -236,7 +236,6 @@ fun HomeScreen(
                     }
                 },
                 onFirewallClicked = {
-                    settingsViewModel.update(settingsViewModel.settings.value.copy(dontShowHelp = true))
                     // Shizuku and root mode: anything but OFF can hold blocks in the kernel (applying, stopping)
                     val isOn = if (isShizukuMode || isRootMode) isFirewallManager.value.name() != FirewallStatus.OFFLINE.name() else isFirewallManager.value == FirewallStatus.ONLINE
                     if (isOn) {
@@ -371,7 +370,6 @@ fun HomeScreen(
                 )
             },
             onFirewallClick = {
-                settingsViewModel.update(settingsViewModel.settings.value.copy(dontShowHelp = true))
                 handleFirewallClick(homeViewModel, context, settingsViewModel, isFirewallManager.value)
             }
         )

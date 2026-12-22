@@ -31,7 +31,7 @@ import java.lang.reflect.Modifier
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
     AppConstants.DatabaseConstants.SETTINGS_DATABASE_NAME,
-    produceMigrations = { listOf(KeepFixedDnsMigration) }
+    produceMigrations = { listOf(KeepFixedDnsMigration, RemovedSettingsMigration) }
 )
 
 /**
@@ -50,6 +50,26 @@ private object KeepFixedDnsMigration : DataMigration<Preferences> {
     override suspend fun migrate(currentData: Preferences): Preferences {
         Logger.debug { "[Settings] Settings from before automatic DNS: keeping the fixed DNS server ${currentData[stringPreferencesKey("dnsServer1")] ?: "(default)"}" }
         return currentData.toMutablePreferences().apply { this[key] = false }
+    }
+
+    override suspend fun cleanUp() {}
+}
+
+/**
+ * Settings that were removed (they were never read): their stored keys are deleted. A name here must never be used for
+ * a new setting.
+ */
+private object RemovedSettingsMigration : DataMigration<Preferences> {
+    private val names = setOf("malwareProtection", "adBlocker", "trackerProtection", "dontShowHelp", "ipv6")
+
+    override suspend fun shouldMigrate(currentData: Preferences): Boolean {
+        return currentData.asMap().keys.any { it.name in names }
+    }
+
+    override suspend fun migrate(currentData: Preferences): Preferences {
+        val stale = currentData.asMap().keys.filter { it.name in names }
+        Logger.debug { "[Settings] Deleting the keys of removed settings ${stale.map { it.name }}" }
+        return currentData.toMutablePreferences().apply { stale.forEach { remove(it) } }
     }
 
     override suspend fun cleanUp() {}

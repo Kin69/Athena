@@ -54,7 +54,8 @@ data class SettingsBackup(
     val permanentNotification: Boolean,
     val networkSpeedMonitor: Boolean,
     val sendNotificationOnInstall: Boolean,
-    // Defaults so a backup without them imports; always written, as older versions need them to import a backup
+    // Settings Athena no longer has. Defaults so a backup without them imports; always written (false), as older
+    // versions need them to import a backup
     @EncodeDefault val malwareProtection: Boolean = false,
     @EncodeDefault val adBlocker: Boolean = false,
     @EncodeDefault val trackerProtection: Boolean = false,
