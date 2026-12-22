@@ -89,6 +89,7 @@ class RootDnsFilter @Inject constructor(@ApplicationContext private val context:
                 }
             }
             _active.value = ensureRules()
+            if (_active.value) flushResolverCache()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -174,6 +175,8 @@ class RootDnsFilter @Inject constructor(@ApplicationContext private val context:
             if (!wanted || process != null) return@withLock
             if (retry && launch()) {
                 _active.value = ensureRules()
+                // What was looked up while it was gone
+                if (_active.value) flushResolverCache()
             } else {
                 Logger.warn("RootDnsFilter: the filter ended, DNS is not filtered for subdomains")
                 removeRules()
@@ -198,7 +201,21 @@ class RootDnsFilter @Inject constructor(@ApplicationContext private val context:
                 RootShell.run("p=\$(cat $PID 2>/dev/null); [ -n \"\$p\" ] && $own && kill -9 \$p; true")
                 return
             }
+            // Working again: a later end gets its restarts too
+            lock.withLock { if (process === helper) attempts = 0 }
         }
+    }
+
+    /**
+     * The resolver answers names it looked up before from its cache, without a query the filter could see, until their
+     * TTL ends. IDnsResolver.flushNetworkCache (transaction 11 of the frozen AIDL, Android 11+) empties each network's
+     * cache, so newly listed subdomains are blocked at once; on older versions the call does nothing.
+     */
+    private suspend fun flushResolverCache() {
+        RootShell.run(
+            "for n in \$(dumpsys dnsresolver 2>/dev/null | sed -n 's/^NetId: \\([0-9]*\\).*/\\1/p'); do " +
+                "service call dnsresolver $FLUSH_NETWORK_CACHE i32 \$n >/dev/null 2>&1; done; true"
+        )
     }
 
     // The rule in both families; IPv4 decides, a kernel without the IPv6 raw table only leaves IPv6 unfiltered
@@ -263,6 +280,7 @@ class RootDnsFilter @Inject constructor(@ApplicationContext private val context:
         const val RULES = HostsManager.RULES
         const val PID = "${HostsManager.DIR}/dnsfilter.pid"
         const val START_TIMEOUT_MS = 5000L
+        const val FLUSH_NETWORK_CACHE = 11
         const val WATCH_INTERVAL_MS = 30_000L
         const val WATCH_ANSWER_MS = 3000L
         const val RETRY_DELAY_MS = 1000L
