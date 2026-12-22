@@ -537,9 +537,7 @@ class TunnelManager(
         // setServerNames bits, SNI_CHECK and the others in athena.h. The TLS server name of an app's TCP connection is
         // checked against the DNS rules before its data goes upstream:
         const val SERVER_NAME_CHECK = 1
-        // and a connection to port 443 that no DNS answer explains connects upstream only once it is checked
-        const val SERVER_NAME_EARLY = 2
-        // and a QUIC Initial to such an address is refused, so the app uses TCP
+        // and a QUIC Initial to an address that no DNS answer explains is refused, so the app uses TCP
         const val SERVER_NAME_QUIC = 4
         // Connections to the addresses of blocked names are blocked when nothing names their server (no TLS server
         // name or plain-HTTP host, UDP without a QUIC server name): the engine looks blocked names up itself to learn

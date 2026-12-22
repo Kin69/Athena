@@ -27,7 +27,7 @@
 // Each address is kept for the TTL of its record, IPB_TTL_MIN to IPB_TTL_MAX.
 //
 // A connection to such an address is blocked only when nothing names its server. A TCP connection is accepted before it
-// connects upstream (as SNI_EARLY does) and its first bytes decide, with the same inspection as every connection
+// connects upstream and its first bytes decide, with the same inspection as every connection
 // (tcp_nat.c nat_sniff): a ClientHello with a server name or a plain-HTTP request with a host is judged by that name
 // alone (an allowed one also marks the address shared), and only one without a name, other data, or no data at all (the
 // server would speak first) is blocked by the address. A QUIC flow with a readable server name is judged by it the same

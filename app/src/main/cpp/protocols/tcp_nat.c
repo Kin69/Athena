@@ -27,9 +27,8 @@
 // server still refuses the app's SYN with an RST. IPv6 works the same way with a listener of its own (nat_init6).
 // The app's first bytes are not relayed until the host name in them is checked (nat_sniff): the server name of a TLS
 // ClientHello (sni.c), with TLS server name checks on (jni_set_server_names), or the host of a plain-HTTP request
-// (http_host.c), always. A blocked name gets an RST both ways before anything goes upstream. A connection to port 443
-// that no recent DNS answer explains can be accepted before its upstream connect (SNI_EARLY): then a blocked server
-// never sees the connection at all.
+// (http_host.c), always. A blocked name gets an RST both ways before anything goes upstream. A connection to an address
+// of a blocked name (ipblock.c) is accepted before its upstream connect: then a blocked server never sees it at all.
 
 #include "ip6.h"
 
@@ -42,7 +41,7 @@
 #define NAT_FORWARDED 2 // the SYN went to the kernel, the listener has not accepted it yet
 #define NAT_RELAY 3 // accepted: the engine relays between fd[NAT_APP] and fd[NAT_UP]
 #define NAT_CLOSED 4 // no sockets anymore, the mapping stays NAT_CLOSED_TIMEOUT for the last RST/FIN/ACK
-#define NAT_EARLY 5 // accepted without an upstream socket (SNI_EARLY): the ClientHello is read before it connects
+#define NAT_EARLY 5 // accepted without an upstream socket (ipblock.c): the first bytes are read before it connects
 #define NAT_UPCONNECT 6 // accepted early, the upstream socket connects
 
 #define NAT_APP 0
@@ -263,7 +262,6 @@ int nat_init(const struct arguments *args, int epoll_fd) {
     t->tun_addr = tun_addr;
     t->next_addr = htonl(ntohl(tun_addr) + 1);
     t->next_port = NAT_PORT_MIN;
-    t->probe[0] = t->probe[1] = -1;
 
     if (nat_watch_listener(epoll_fd, fd, &t->hlisten, NAT_LISTEN)) {
         close(fd);
@@ -555,33 +553,6 @@ static int nat_open_upstream(const struct arguments *args, const struct nat_entr
     return sock;
 }
 
-// Whether upstream has a route to the entry's destination: connect() of a protected UDP socket looks it up and sends
-// nothing. An app accepted early would not see that its network lost IPv6 (RFC 8305 5), so it is not accepted early then.
-static int nat_routable(const struct arguments *args, struct nat_table *t, const struct nat_entry *e) {
-    int six = (e->version == 6);
-    if (t->probe[six] < 0) {
-        int sock = socket(six ? AF_INET6 : AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
-        if (sock < 0)
-            return 0;
-        if (protect_socket(args, sock)) {
-            close(sock);
-            return 0;
-        }
-        t->probe[six] = sock;
-    }
-    struct sockaddr_in addr;
-    memset(&addr, 0, sizeof(addr));
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = e->daddr.ip4;
-    addr.sin_port = e->dest;
-    struct sockaddr_in6 addr6;
-    memset(&addr6, 0, sizeof(addr6));
-    addr6.sin6_family = AF_INET6;
-    addr6.sin6_addr = e->daddr.ip6;
-    addr6.sin6_port = e->dest;
-    return connect(t->probe[six], six ? (struct sockaddr *) &addr6 : (struct sockaddr *) &addr, six ? sizeof(addr6) : sizeof(addr)) == 0;
-}
-
 int nat_active(const struct arguments *args) {
     struct nat_table *t = args->ctx->nat;
     return (t == NULL ? 0 : t->active);
@@ -690,19 +661,10 @@ static void nat_from_app(const struct arguments *args, struct nat_table *t, stru
             e->h[i].entry = e;
         }
 
-        // Port 443 to an address no recent DNS answer explains (the app has its own DoH, a cached or built-in
-        // address): accepted at once and connected upstream only once its ClientHello is checked. Only while
-        // upstream connects of this IP version work and there is a route, as the app sees no refused or unreachable
-        // server anymore.
-        int mode = __atomic_load_n(&args->ctx->server_names, __ATOMIC_ACQUIRE);
-        int six = (e->version == 6);
-        // An address of a blocked name (ipblock.c), any port: accepted at once too, its first bytes decide whether it
+        // An address of a blocked name (ipblock.c), any port: accepted at once, its first bytes decide whether it
         // connects upstream at all. Athena's own connections are never checked.
         e->ipb = (e->uid != (jint) getuid() && ipb_check(args, e->version, &e->daddr, ntohs(e->dest)) != NULL);
-        e->early = e->ipb ||
-                   ((mode & SNI_CHECK) && (mode & SNI_EARLY) && ntohs(e->dest) == 443 && t->up_ok[six] != 0 &&
-                    now - t->up_ok[six] <= SNI_UP_FRESH && sni_explained(args->ctx, e->version, &e->daddr) == NULL &&
-                    nat_routable(args, t, e));
+        e->early = e->ipb;
 
         if (!e->early) {
             e->fd[NAT_UP] = nat_open_upstream(args, e);
@@ -875,7 +837,6 @@ static void nat_connected(const struct arguments *args, struct nat_table *t, str
 
     // Upstream is connected: the held SYN goes to the kernel listener. The upstream socket is not read until the
     // listener accepted, its errors still come (EPOLLERR and EPOLLHUP are always reported).
-    t->up_ok[e->version == 6] = time(NULL);
     e->state = NAT_FORWARDED;
     if (nat_set_events(t, e, NAT_UP, 0, epoll_fd)) {
         nat_finish(t, e, 1, epoll_fd, "epoll");
@@ -1128,7 +1089,6 @@ static void nat_early_connected(const struct arguments *args, struct nat_table *
         nat_finish(t, e, 1, epoll_fd, "upstream connect error");
         return;
     }
-    t->up_ok[e->version == 6] = time(NULL);
     e->state = NAT_RELAY;
     e->time = time(NULL);
     nat_pump(args, t, e, epoll_fd);
@@ -1387,8 +1347,6 @@ void nat_done(const struct arguments *args, int epoll_fd) {
     for (int i = 0; i < 2; i++) {
         while (t->npool[i] > 0)
             close(t->pool[i][--t->npool[i]]);
-        if (t->probe[i] >= 0)
-            close(t->probe[i]);
     }
     if (t->has6) {
         epoll_ctl(epoll_fd, EPOLL_CTL_DEL, t->listen6_fd, NULL);
