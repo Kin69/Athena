@@ -369,14 +369,6 @@ class SettingsViewModel @Inject constructor(
         return LocaleListCompat.forLanguageTags(tagsList.joinToString(","))
     }
     
-    suspend fun isPremiumFeatureEnabled(featureKey: String): Boolean {
-        return settings.value.premiumUnlocked
-    }
-
-    suspend fun validatePremiumStatus(): Boolean {
-        return settings.value.premiumUnlocked
-    }
-
     fun isProductOwned(productId: String): Boolean {
         return billingProvider.getBillingInterface().isProductOwned(productId)
     }

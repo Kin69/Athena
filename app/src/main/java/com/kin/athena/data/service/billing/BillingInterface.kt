@@ -22,9 +22,7 @@ import android.app.Activity
 interface BillingInterface {
     /** [activity] shows the purchase screen; it is used for this call only and not kept. */
     fun showPurchaseDialog(activity: Activity, productId: String, onSuccess: () -> Unit)
-    fun isReady(): Boolean
     fun getProductPrice(productId: String): String?
-    fun getAllProductPrices(): Map<String, String>
     fun checkExistingPurchases(onPremiumOwned: () -> Unit)
     fun isProductOwned(productId: String): Boolean
 }

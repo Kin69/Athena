@@ -233,8 +233,6 @@ class PlayStoreBillingManager(
         }
     }
 
-    override fun isReady(): Boolean = billingClient?.isReady == true
-
     private fun launchBillingFlow(client: BillingClient, activity: Activity, details: ProductDetails) {
         if (activity.isFinishing || activity.isDestroyed) {
             Logger.error("Purchase screen not shown for ${details.productId}: the activity is gone")
@@ -328,17 +326,6 @@ class PlayStoreBillingManager(
         val price = productDetailsMap[productId]?.oneTimePurchaseOfferDetails?.formattedPrice
         Logger.info("Getting price for $productId: $price")
         return price
-    }
-
-    override fun getAllProductPrices(): Map<String, String> {
-        loadProductsIfMissing()
-        val prices = productDetailsMap.mapNotNull { (id, details) ->
-            details.oneTimePurchaseOfferDetails?.formattedPrice?.let { price ->
-                id to price
-            }
-        }.toMap()
-        Logger.info("All product prices: $prices")
-        return prices
     }
 
     override fun isProductOwned(productId: String): Boolean {
