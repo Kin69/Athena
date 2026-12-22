@@ -58,7 +58,9 @@ object RootRules {
     private const val NFLOG = "-j NFLOG --nflog-group ${AppConstants.NetworkConstants.NFLOG_GROUP_ID}"
     // Left in OUTPUT by older versions
     private const val LEGACY_NFLOG = "-A OUTPUT $NFLOG"
-    private val LEGACY_DNAT = Regex("^-A OUTPUT -p (udp|tcp) -m (udp|tcp) --dport 53 -j DNAT --to-destination \\S+:53$")
+    // The port-53 redirect of versions up to 1.80, to the DNS server set then. DNS changers (Magisk modules, scripts)
+    // add the same shape, so only the destinations in oldDns() count, and only until root mode first ran in this version
+    private val LEGACY_DNAT = Regex("^-A OUTPUT -p (udp|tcp) -m (udp|tcp) --dport 53 -j DNAT --to-destination (\\S+:53)$")
 
     private val NAME = Regex("^[A-Za-z0-9_.:-]{1,15}$")
     private val IP = Regex("^[0-9A-Fa-f.:]+(/[0-9]{1,3})?$")
@@ -78,6 +80,18 @@ object RootRules {
     fun isV6(ip: String) = ip.contains(':')
 
     fun isIp(ip: String) = IP.matches(ip)
+
+    /** The DNAT destinations, as iptables-save prints them, that 1.80 used for [dns4] and [dns6]. */
+    fun oldDns(dns4: String, dns6: String): Set<String> {
+        val out = HashSet<String>()
+        if (isIp(dns4) && !isV6(dns4) && '/' !in dns4) out += "$dns4:53"
+        if (isIp(dns6) && isV6(dns6) && '/' !in dns6) {
+            // A literal: no lookup; iptables-save prints the compressed lowercase form
+            val v6 = try { java.net.InetAddress.getByName(dns6).hostAddress?.substringBefore('%')?.lowercase() } catch (e: Exception) { null }
+            if (v6 != null) out += "[$v6]:53"
+        }
+        return out
+    }
 
     // The rules of Athena's chains, in the form iptables-save prints them
     fun rules(input: RootInput, v6: Boolean): List<String> {
@@ -118,7 +132,7 @@ object RootRules {
     }
 
     // The chains are flushed and filled again in one table replace: no gap, and the same result every time
-    fun apply(rules: List<String>, filter: Table, nat: Table): String {
+    fun apply(rules: List<String>, filter: Table, nat: Table, oldDns: Set<String> = emptySet()): String {
         val lines = arrayListOf("*filter")
         CHAINS.forEach { lines += ":$it - [0:0]" }
         lines += legacy(filter)
@@ -128,12 +142,12 @@ object RootRules {
         }
         lines += rules
         lines += "COMMIT"
-        lines += natRemoval(nat)
+        lines += natRemoval(nat, oldDns)
         return lines.joinToString("\n", postfix = "\n")
     }
 
     // Only Athena's own chains and rules, also those of older versions
-    fun removal(filter: Table, nat: Table): String? {
+    fun removal(filter: Table, nat: Table, oldDns: Set<String> = emptySet()): String? {
         val own = filter.chains.filter { it.startsWith(MAIN) }
         val lines = arrayListOf("*filter")
         repeat(filter.output.count { it == HOOK }) { lines += "-D OUTPUT -j $MAIN" }
@@ -143,22 +157,22 @@ object RootRules {
         own.forEach { lines += "-F $it" }
         own.forEach { lines += "-X $it" }
         lines += "COMMIT"
-        lines += natRemoval(nat)
+        lines += natRemoval(nat, oldDns)
         return if (lines.size == 2) null else lines.joinToString("\n", postfix = "\n")
     }
 
     private fun legacy(filter: Table) = filter.output.filter { it == LEGACY_NFLOG }.map { "-D" + it.removePrefix("-A") }
 
-    private fun natRemoval(nat: Table): List<String> {
-        val dnat = nat.output.filter { LEGACY_DNAT.matches(it) }
+    private fun natRemoval(nat: Table, oldDns: Set<String>): List<String> {
+        val dnat = oldDnat(nat, oldDns)
         if (dnat.isEmpty()) return emptyList()
         return listOf("*nat") + dnat.map { "-D" + it.removePrefix("-A") } + "COMMIT"
     }
 
     private fun hooked(filter: Table) = filter.output.firstOrNull() == HOOK && filter.output.count { it == HOOK } == 1
 
-    fun matches(rules: List<String>, filter: Table, nat: Table): Boolean {
-        if (!hooked(filter) || hasLegacy(filter, nat)) return false
+    fun matches(rules: List<String>, filter: Table, nat: Table, oldDns: Set<String> = emptySet()): Boolean {
+        if (!hooked(filter) || hasLegacy(filter, nat, oldDns)) return false
         if (!CHAINS.all { it in filter.chains }) return false
         return CHAINS.all { chain ->
             val prefix = "-A $chain "
@@ -168,9 +182,14 @@ object RootRules {
 
     fun hasRules(filter: Table) = filter.output.any { it == HOOK }
 
-    fun clean(filter: Table, nat: Table) = filter.chains.none { it.startsWith(MAIN) } && !hasRules(filter) && !hasLegacy(filter, nat)
+    fun clean(filter: Table, nat: Table, oldDns: Set<String> = emptySet()) =
+        filter.chains.none { it.startsWith(MAIN) } && !hasRules(filter) && !hasLegacy(filter, nat, oldDns)
 
-    private fun hasLegacy(filter: Table, nat: Table) = filter.output.any { it == LEGACY_NFLOG } || nat.output.any { LEGACY_DNAT.matches(it) }
+    private fun hasLegacy(filter: Table, nat: Table, oldDns: Set<String>) =
+        filter.output.any { it == LEGACY_NFLOG } || oldDnat(nat, oldDns).isNotEmpty()
+
+    private fun oldDnat(nat: Table, oldDns: Set<String>) =
+        if (oldDns.isEmpty()) emptyList() else nat.output.filter { LEGACY_DNAT.find(it)?.groupValues?.get(3)?.lowercase() in oldDns }
 
     // Android's own OUTPUT jump that an older version's table flush removed (only a reboot brings it back)
     fun netdHookMissing(filter: Table) = "bw_OUTPUT" in filter.chains && filter.output.none { it == "-A OUTPUT -j bw_OUTPUT" }
