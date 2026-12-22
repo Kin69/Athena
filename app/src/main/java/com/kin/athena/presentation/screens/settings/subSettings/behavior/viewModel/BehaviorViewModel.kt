@@ -20,46 +20,18 @@ package com.kin.athena.presentation.screens.settings.subSettings.behavior.viewMo
 import android.content.Context
 import android.widget.Toast
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
-import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.RootAccess
-import com.kin.athena.domain.usecase.application.ApplicationUseCases
 import com.kin.athena.presentation.screens.home.components.message
 import com.kin.athena.service.utils.manager.FirewallManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
 class BehaviorViewModel @Inject constructor(
     val firewallManager: FirewallManager,
-    private val applicationUseCases: ApplicationUseCases,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
-    fun updateApp(wifi: Boolean, cellular: Boolean, updateSystemApps: Boolean) {
-        Logger.debug { "[UI] Bulk app rule change wifi=$wifi cell=$cellular includeSystemApps=$updateSystemApps" }
-        viewModelScope.launch {
-            applicationUseCases.getApplications.execute().fold(
-                ifSuccess = { applications ->
-                    Logger.debug {
-                        val count = if (updateSystemApps) applications.size else applications.count { !it.systemApp }
-                        "[UI] Bulk app rule change applies to $count of ${applications.size} apps"
-                    }
-                    applications.forEach { application ->
-                        if (updateSystemApps) {
-                            applicationUseCases.updateApplication.execute(application.copy(internetAccess = wifi, cellularAccess = cellular))
-                        } else {
-                            if (!application.systemApp) {
-                                applicationUseCases.updateApplication.execute(application.copy(internetAccess = wifi, cellularAccess = cellular))
-                            }
-                        }
-                    }
-                }
-            )
-        }
-    }
-    
     fun showRootMessage(access: RootAccess) {
         Toast.makeText(
             context,

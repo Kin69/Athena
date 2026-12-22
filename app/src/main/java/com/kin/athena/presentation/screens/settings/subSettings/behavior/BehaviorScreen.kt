@@ -251,12 +251,8 @@ fun BehaviorScreen(
                 actionType = SettingType.SWITCH,
                 variable = !settings.settings.value.wiFiDefault,
                 onSwitchEnabled = {
+                    // Only apps without a rule yet and new installs: the rules already set stay as they are
                     settings.update(settings.settings.value.copy(wiFiDefault = !it))
-                    behaviorViewModel.updateApp(
-                        settings.settings.value.wiFiDefault,
-                        settings.settings.value.cellularDefault,
-                        settings.settings.value.showSystemPackages
-                    )
                 }
             )
             SettingsBox(
@@ -266,12 +262,8 @@ fun BehaviorScreen(
                 actionType = SettingType.SWITCH,
                 variable = !settings.settings.value.cellularDefault,
                 onSwitchEnabled = {
+                    // Only apps without a rule yet and new installs: the rules already set stay as they are
                     settings.update(settings.settings.value.copy(cellularDefault = !it))
-                    behaviorViewModel.updateApp(
-                        settings.settings.value.wiFiDefault,
-                        settings.settings.value.cellularDefault,
-                        settings.settings.value.showSystemPackages
-                    )
                 }
             )
         }
