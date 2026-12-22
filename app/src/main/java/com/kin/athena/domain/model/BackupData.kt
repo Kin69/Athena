@@ -17,6 +17,8 @@
 
 package com.kin.athena.domain.model
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -29,6 +31,7 @@ data class BackupData(
     val applications: List<ApplicationBackup> = emptyList()
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class SettingsBackup(
     val automaticTheme: Boolean,
@@ -51,9 +54,10 @@ data class SettingsBackup(
     val permanentNotification: Boolean,
     val networkSpeedMonitor: Boolean,
     val sendNotificationOnInstall: Boolean,
-    val malwareProtection: Boolean,
-    val adBlocker: Boolean,
-    val trackerProtection: Boolean,
+    // Defaults so a backup without them imports; always written, as older versions need them to import a backup
+    @EncodeDefault val malwareProtection: Boolean = false,
+    @EncodeDefault val adBlocker: Boolean = false,
+    @EncodeDefault val trackerProtection: Boolean = false,
     val autoUpdateInterval: Long,
     val useNetworkDnsOnCaptivePortal: Boolean = true,
     // Missing in backups from before "Automatic (network DNS)": they restore the fixed default server, as before
