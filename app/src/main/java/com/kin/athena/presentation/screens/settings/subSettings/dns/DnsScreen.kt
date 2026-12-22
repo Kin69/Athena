@@ -694,6 +694,9 @@ private fun PrivateDnsRows(
             state is PrivateDnsState.Checking -> stringResource(R.string.dns_private_dns_checking, label)
             state is PrivateDnsState.Active -> stringResource(R.string.dns_private_dns_active, label)
             state is PrivateDnsState.Paused -> stringResource(R.string.dns_private_dns_paused, label)
+            state is PrivateDnsState.PausedForVpn -> stringResource(R.string.dns_private_dns_paused_vpn, label)
+            state is PrivateDnsState.PausedForShizuku -> stringResource(R.string.dns_private_dns_paused_shizuku, label)
+            state is PrivateDnsState.NoPermission -> stringResource(R.string.dns_private_dns_no_permission, label)
             // The row below says whose Private DNS is in use
             state is PrivateDnsState.OwnInUse -> label
             else -> stringResource(R.string.dns_private_dns_off, label)

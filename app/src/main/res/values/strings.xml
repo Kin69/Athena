@@ -510,6 +510,9 @@
     <string name="dns_private_dns_checking">%1$s. Checking on this network…</string>
     <string name="dns_private_dns_active">%1$s. Filtering on this network</string>
     <string name="dns_private_dns_paused">%1$s can\'t be reached on this network. Private DNS is on Automatic until it answers again</string>
+    <string name="dns_private_dns_paused_vpn">%1$s. Paused while a VPN is connected (it would stop all DNS): Private DNS is on Automatic</string>
+    <string name="dns_private_dns_paused_shizuku">%1$s. Paused until Shizuku runs again: Private DNS is on Automatic</string>
+    <string name="dns_private_dns_no_permission">%1$s. Android did not let Athena change Private DNS</string>
     <string name="dns_private_dns_own">Your own Private DNS is in use</string>
     <string name="dns_private_dns_own_desc">%1$s. Tap to filter with %2$s instead. Yours comes back when filtering stops</string>
     <string name="dns_private_dns_changed">Private DNS was changed in Android\'s settings</string>
