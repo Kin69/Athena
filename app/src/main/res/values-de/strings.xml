@@ -117,7 +117,6 @@
     <string name="permissions_setup">Berechtigungen einrichten…</string>
     <string name="permissions_use_root_method">Root verwenden</string>
     <string name="permissions_use_shizuku_method">Shizuku verwenden (Limitiert)</string>
-    <string name="search_bar_placeholder">App suchen…</string>
     <string name="packet_log_title">Paket-Log</string>
     <string name="packet_firewall_status">Firewall-Status</string>
     <string name="packet_block">Blockieren</string>

@@ -335,9 +335,7 @@ class CustomBlocklistViewModel @Inject constructor(
         }
     }
 
-    fun getFormattedFileSize(bytes: Long?): String {
-        if (bytes == null) return "Unknown size"
-        
+    fun getFormattedFileSize(bytes: Long): String {
         return when {
             bytes < 1024 -> "$bytes B"
             bytes < 1024 * 1024 -> "${bytes / 1024} KB"
@@ -347,8 +345,7 @@ class CustomBlocklistViewModel @Inject constructor(
     }
 
     // An estimate from a sample of the list: rounded to thousands or millions, as "13K" or "1.2M" would be
-    fun getFormattedEntryCount(count: Int?): String {
-        if (count == null) return context.getString(R.string.blocklist_entries_unknown)
+    fun getFormattedEntryCount(count: Int): String {
         val rounded = when {
             count < 1000 -> count
             count < 1_000_000 -> count / 1000 * 1000

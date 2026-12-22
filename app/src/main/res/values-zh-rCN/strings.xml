@@ -122,7 +122,6 @@
     <string name="permissions_setup">正在设置权限…</string>
     <string name="permissions_use_root_method">使用 Root</string>
     <string name="permissions_use_shizuku_method">使用 Shizuku（受限）</string>
-    <string name="search_bar_placeholder">搜索应用…</string>
     <string name="packet_log_title">数据包日志</string>
     <string name="packet_firewall_status">防火墙状态</string>
     <string name="packet_block">拦截</string>
@@ -420,7 +419,6 @@
     <string name="blocklist_validate_url">检查地址</string>
     <string name="blocklist_select_category">选择类别</string>
     <string name="colors_swatch">颜色 %1$d / %2$d</string>
-    <string name="blocklist_entries_unknown">条目数量未知</string>
     <string name="lock_pin_wrong">PIN 码错误</string>
     <string name="lock_pin_mismatch">PIN 码不匹配。请重新开始</string>
     <string name="lock_confirm_password">请重新输入 PIN 码</string>

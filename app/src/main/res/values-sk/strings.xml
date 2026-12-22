@@ -241,7 +241,6 @@
     <string name="permissions_setup">Nastavujú sa oprávnenia…</string>
     <string name="permissions_use_root_method">Použiť root</string>
     <string name="permissions_use_shizuku_method">Použiť Shizuku (obmedzené)</string>
-    <string name="search_bar_placeholder">Hľadať aplikácie…</string>
     <string name="packet_log_title">Záznam paketov</string>
     <string name="packet_firewall_status">Stav firewallu</string>
     <string name="packet_block">Blokovať</string>
@@ -351,7 +350,6 @@
     <string name="blocklist_category">Kategória</string>
     <string name="blocklist_enter_url">Zadajte URL na overenie</string>
     <string name="blocklist_entries">Počet záznamov: %1$s</string>
-    <string name="blocklist_entries_unknown">Neznámy počet záznamov</string>
     <string name="download_processing">Spracúvajú sa pravidlá…</string>
     <string name="download_please_wait">Počkajte…</string>
     <string name="download_rules_downloaded">Pravidlá boli úspešne stiahnuté</string>

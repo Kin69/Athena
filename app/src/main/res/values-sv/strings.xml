@@ -121,7 +121,6 @@
     <string name="permissions_setup">Konfigurerar behörigheter…</string>
     <string name="permissions_use_root_method">Använd root</string>
     <string name="permissions_use_shizuku_method">Använd Shizuku (begränsat)</string>
-    <string name="search_bar_placeholder">Sök efter appar…</string>
     <string name="packet_log_title">Paketlogg</string>
     <string name="packet_firewall_status">Brandväggens status</string>
     <string name="packet_block">Blockera</string>
@@ -435,7 +434,6 @@
     <string name="blocklist_validate_url">Kontrollera adressen</string>
     <string name="blocklist_select_category">Välj en kategori</string>
     <string name="colors_swatch">Färg %1$d av %2$d</string>
-    <string name="blocklist_entries_unknown">Okänt antal poster</string>
     <string name="logs_delete_all">Ta bort alla loggar</string>
     <string name="log_status_allowed">Tillåten</string>
     <string name="log_status_blocked">Blockerad</string>

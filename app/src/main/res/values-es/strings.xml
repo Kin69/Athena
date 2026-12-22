@@ -250,7 +250,6 @@
     <string name="packet_time">Temporizador</string>
     <string name="packet_log_title">Bitácora de paquete</string>
     <string name="settings_privacy_option_lock">bloquear</string>
-    <string name="search_bar_placeholder">Buscar apps…</string>
     <string name="settings_privacy_option_hide">Ocultar pantalla</string>
     <string name="debug_remove_hosts">Quitar todos los hosts</string>
     <string name="debug_clear_hosts_title">Vaciar archivo de los host</string>

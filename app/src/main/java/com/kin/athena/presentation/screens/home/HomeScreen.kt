@@ -253,7 +253,6 @@ fun HomeScreen(
     MaterialScaffold(
         topBar = {
             SearchBar(
-                showStartInfo = false,
                 query = homeViewModel.searchQuery.value,
                 onQueryChange = { homeViewModel.updateSearchQuery(it) },
                 onClearClick = { homeViewModel.clearSearchQuery() },

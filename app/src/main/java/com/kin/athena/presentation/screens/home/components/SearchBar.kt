@@ -48,7 +48,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.kin.athena.R
@@ -61,7 +60,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchBar(
-    showStartInfo: Boolean = false,
     text: String = stringResource(R.string.common_search),
     query: String,
     onQueryChange: (String) -> Unit,
@@ -90,7 +88,7 @@ fun SearchBar(
             .padding(24.dp, 0.dp, 24.dp, 18.dp)
             .scale(searchBarScale),
         query = query,
-        placeholder = { Text(text = if (showStartInfo) LocalContext.current.getString(R.string.search_bar_placeholder) else text) },
+        placeholder = { Text(text = text) },
         leadingIcon = {
             if (onFirewallClicked != null && firewallColor != null) {
                 Row(
