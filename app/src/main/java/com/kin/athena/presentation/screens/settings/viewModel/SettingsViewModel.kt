@@ -233,7 +233,12 @@ class SettingsViewModel @Inject constructor(
             shizukuOwnedAppIds = stored.shizukuOwnedAppIds,
             shizukuChainFoundOff = stored.shizukuChainFoundOff,
             shizukuMeteredAppIds = stored.shizukuMeteredAppIds,
-            shizukuWifiAppIds = stored.shizukuWifiAppIds
+            shizukuWifiAppIds = stored.shizukuWifiAppIds,
+            privateDnsApplied = stored.privateDnsApplied,
+            privateDnsPreviousMode = stored.privateDnsPreviousMode,
+            privateDnsPreviousHost = stored.privateDnsPreviousHost,
+            privateDnsFallback = stored.privateDnsFallback,
+            privateDnsOverridden = stored.privateDnsOverridden
         )
     }
 

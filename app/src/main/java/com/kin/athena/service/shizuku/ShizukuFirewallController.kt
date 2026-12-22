@@ -273,7 +273,10 @@ class ShizukuFirewallController(
         done.first { it >= ticket }
     }
 
-    /** The bound user service, for the connection log */
+    /** Waits until [wanted] holds what Settings say, after a process start. */
+    suspend fun awaitLoaded() = loaded.await()
+
+    /** The bound user service, for the connection log and the Private DNS permission */
     fun userService(): FirewallBackend? = link.connected()
 
     /** Asks Shizuku for its permission, the status line's action */

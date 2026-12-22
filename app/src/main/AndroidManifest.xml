@@ -17,6 +17,8 @@
 
     <!-- Shizuku permissions -->
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+    <!-- Granted only through Shizuku (pm grant), for Private DNS filtering in Shizuku mode -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
 
     <application
         android:icon="@mipmap/ic_launcher"
