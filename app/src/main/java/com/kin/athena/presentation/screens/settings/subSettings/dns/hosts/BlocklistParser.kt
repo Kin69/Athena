@@ -302,15 +302,12 @@ object BlocklistParser {
      * - /^ads?\./
      */
     private fun parseRegexFormat(line: String): BlocklistRule? {
-        if (!line.startsWith("/") || !line.endsWith("/")) {
+        // A lone "/" starts and ends with the same slash, and "//" holds no pattern
+        if (line.length < 3 || !line.startsWith("/") || !line.endsWith("/")) {
             return null
         }
 
         val pattern = line.substring(1, line.length - 1)
-
-        if (pattern.isEmpty()) {
-            return null
-        }
 
         // Browser rules such as "/ads/banner/" can never match a host name
         return if (HostRegex.canMatchHostName(pattern)) BlocklistRule.RegexPattern(pattern) else null
