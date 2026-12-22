@@ -17,34 +17,41 @@
 
 package com.kin.athena.presentation
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.ViewTreeObserver
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.splashscreen.SplashScreenViewProvider
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.navigation.NavController
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import com.kin.athena.core.logging.Logger
-import com.kin.athena.core.utils.extensions.popUpToTop
 import com.kin.athena.data.service.billing.BillingProvider
+import com.kin.athena.domain.manager.AppLockManager
 import com.kin.athena.presentation.theme.EasyWallTheme
 import com.kin.athena.presentation.navigation.AppNavHost
 import com.kin.athena.presentation.navigation.routes.HomeRoutes
+import com.kin.athena.presentation.navigation.routes.SettingRoutes
 import com.kin.athena.presentation.screens.home.viewModel.ApplicationListState
 import com.kin.athena.presentation.screens.home.viewModel.HomeViewModel
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.RuleDatabaseUpdateWorker
@@ -62,11 +69,18 @@ var config = Configuration.load()
 
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
-    private var settings: SettingsViewModel? = null
+    private val settings: SettingsViewModel by viewModels()
     private lateinit var navController: NavHostController
     
     @Inject
     lateinit var billingProvider: BillingProvider
+
+    @Inject
+    lateinit var appLock: AppLockManager
+
+    // The first screen of this activity, and whether the screens saved before it was re-created are dropped
+    private lateinit var startRoute: String
+    private var dropSavedScreens = false
 
     // The splash screen while it covers the app, and whether it is gone or may go; main thread only
     private var splashView: SplashScreenViewProvider? = null
@@ -83,6 +97,13 @@ class MainActivity : AppCompatActivity() {
         if (exitIfRestrictedBackup()) return
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
+        // A new start asks for the app lock again. A re-creation keeps the lock state of the process: a rotation stays
+        // unlocked, and a process Android started again after killing the app in the background is locked
+        if (savedInstanceState == null) appLock.onAppOpened()
+        val locked = appLock.isLocked(settings.settings.value)
+        startRoute = if (locked) SettingRoutes.LockScreen.createRoute(null) else HomeRoutes.Home.route
+        // While locked, the screens saved before the re-creation are not shown again, the lock screen is
+        dropSavedScreens = locked && savedInstanceState != null
         // Before Android 12 the splash screen is the activity's theme, held as before until the list's data is read
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             val holdUntil = SystemClock.uptimeMillis() + SPLASH_HOLD_MAX_MILLIS
@@ -94,7 +115,7 @@ class MainActivity : AppCompatActivity() {
             splashView = provider
             // Taps meant for rows nobody can see yet do nothing
             provider.view.isClickable = true
-            val listShown = settings?.defaultRoute.let { it == null || it == HomeRoutes.Home.route }
+            val listShown = startRoute == HomeRoutes.Home.route
             if (splashDone || !listShown) {
                 removeSplash(by = if (splashDone) "list" else "route")
             } else {
@@ -125,15 +146,43 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    // Every activity the app starts comes here: startActivity, the result and permission launchers' activities, billing
+    @Deprecated("Deprecated in Java")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        appLock.onStartingActivity()
+        try {
+            super.startActivityForResult(intent, requestCode, options)
+        } catch (e: RuntimeException) {
+            appLock.onActivityStartFailed()
+            throw e
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        showLockIfLocked()
+    }
+
     override fun onResume() {
         super.onResume()
-        settings?.let {
-            it.loadDefaultRoute()
-            // The route is null until the settings are read, and the UI may not be composed yet on the first resume
-            val route = it.defaultRoute ?: return
-            if (route != HomeRoutes.Home.route && it.settings.value.lockImmediately && ::navController.isInitialized) {
-                navController.navigate(route) { popUpToTop(navController) }
-            }
+        appLock.onResume()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        appLock.onPause()
+    }
+
+    // While the app is locked, the lock screen is the only screen on the back stack. Before the UI is composed, its start
+    // screen is the lock screen
+    private fun showLockIfLocked() {
+        if (!::navController.isInitialized || !appLock.isLocked(settings.settings.value)) return
+        val current = navController.currentBackStackEntry
+        val lockShown = current?.destination?.route == SettingRoutes.LockScreen.route &&
+            current.arguments?.getString("type") == "null"
+        if (lockShown) return
+        navController.navigate(SettingRoutes.LockScreen.createRoute(null)) {
+            popUpTo(navController.graph.id) { inclusive = true }
         }
     }
 
@@ -153,6 +202,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        val screenOn = getSystemService(PowerManager::class.java)?.isInteractive != false
+        // The lock screen replaces the app's screens while they are not seen, so they do not show when it comes back
+        val locked = appLock.onStop(settings.settings.value, isChangingConfigurations, screenOn)
+        if (locked && !isFinishing) showLockIfLocked()
         // Billing is for the UI only: the Play billing connection does not stay with a VPN that runs on in the background
         if (!isChangingConfigurations && ::billingProvider.isInitialized) billingProvider.release()
     }
@@ -167,8 +220,17 @@ class MainActivity : AppCompatActivity() {
     private fun setupUI() {
         setContent {
             navController = rememberNavController()
+            remember(navController) { if (dropSavedScreens) navController.restoreState(Bundle()) }
+            // Any screen but the lock screen is shown only once the lock was passed, or when there is none
+            DisposableEffect(navController) {
+                val listener = NavController.OnDestinationChangedListener { _, destination, _ ->
+                    if (destination.route != SettingRoutes.LockScreen.route) appLock.unlock()
+                }
+                navController.addOnDestinationChangedListener(listener)
+                onDispose { navController.removeOnDestinationChangedListener(listener) }
+            }
 
-            settings = hiltViewModel<SettingsViewModel>().apply {
+            settings.apply {
                 val homeViewModel = hiltViewModel<HomeViewModel>()
 
                 // Check for existing purchases on startup with timeout
@@ -215,7 +277,7 @@ class MainActivity : AppCompatActivity() {
                     ) {
                         AppNavHost(
                             settings = this,
-                            startDestination = this@apply.defaultRoute!!,
+                            startDestination = startRoute,
                             homeViewModel = homeViewModel,
                             navController = navController
                         )

@@ -312,7 +312,6 @@ private fun OnLockClicked(
                 ActionType.PATTERN -> current.copy(pattern = null, defaultRoute = HomeRoutes.Home.route)
             }
         )
-        settings.loadDefaultRoute()
     }
 
     pendingOff?.let { type ->

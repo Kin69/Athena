@@ -66,8 +66,6 @@ class SettingsViewModel @Inject constructor(
     private val _settings = mutableStateOf(Settings())
     val settings: State<Settings> = _settings
 
-    var defaultRoute: String? = null
-    
     // Premium feature choice dialog state
     private val _showFeatureChoiceDialog = mutableStateOf(false)
     val showFeatureChoiceDialog: State<Boolean> = _showFeatureChoiceDialog
@@ -197,20 +195,16 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun loadDefaultRoute() {
-        defaultRoute = _settings.value.defaultRoute
-    }
-
     private suspend fun loadSettings() {
         val result = preferenceUseCases.loadSettings.execute()
         result.fold(
             ifSuccess = { loadedSettings ->
                 _settings.value = loadedSettings
-                defaultRoute = loadedSettings.defaultRoute
             }
         )
     }
 
+    // The app opens on the lock screen whenever it has a lock; the route is still saved for older versions
     fun updateDefaultRoute(route: String) {
         Logger.debug { "[Settings] defaultRoute=$route" }
         _settings.value = _settings.value.copy(defaultRoute = route)
