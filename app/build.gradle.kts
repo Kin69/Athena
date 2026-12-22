@@ -26,17 +26,8 @@ android {
         versionCode = 306
         versionName = "1.80"
 
-        vectorDrawables {
-            useSupportLibrary = true
-        }
         androidResources {
             localeFilters += listOf("en", "de", "es", "fr", "pt-rBR", "sk", "sv", "zh-rCN")
-        }
-        externalNativeBuild {
-            cmake {
-                cppFlags += ""
-                abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
-            }
         }
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
@@ -75,10 +66,6 @@ android {
             applicationIdSuffix = ".debug"
             isMinifyEnabled = false
             isShrinkResources = false
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
             signingConfig = signingConfigs.getByName("debug")
             isDebuggable = true
         }
@@ -106,6 +93,8 @@ android {
                 "/META-INF/INDEX.LIST"
             )
         }
+        // Extracted to nativeLibraryDir, so root mode can run libnflog.so (an executable) from there
+        jniLibs.useLegacyPackaging = true
     }
     ksp {
         arg("dagger.fastInit", "enabled")
@@ -122,10 +111,6 @@ android {
                run. CMakeLists.txt asks for >= 3.22.1 and the system CMake is
                4.4.3, so the requirement is still satisfied. */
         }
-    }
-    packaging {
-        // Extracted to nativeLibraryDir, so root mode can run libnflog.so (an executable) from there
-        jniLibs.useLegacyPackaging = true
     }
 }
 
