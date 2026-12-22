@@ -146,12 +146,6 @@ class HomeViewModel @Inject constructor(
     private val _vpnPermissionRequested = mutableStateOf(false)
     val vpnPermissionRequested: State<Boolean> = _vpnPermissionRequested
 
-    private val _isInitialLoad = mutableStateOf(true)
-    val isInitialLoad: State<Boolean> = _isInitialLoad
-
-    private val _showSplashScreen = mutableStateOf(true)
-    val showSplashScreen: State<Boolean> = _showSplashScreen
-
     private var appChangeReceiver: AppChangeReceiver? = null
 
     fun setOldHostsFile(value: Boolean) {
@@ -373,11 +367,6 @@ class HomeViewModel @Inject constructor(
                 listJob?.join()
             } while (rescanRequested)
         }
-    }
-
-    // Removed pagination - no longer needed
-    fun loadMoreApplications(settingsViewModel: SettingsViewModel) {
-        // No-op - pagination removed
     }
 
     fun updatePackage(packageEntity: Application, updateUI: Boolean = true) {

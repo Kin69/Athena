@@ -71,12 +71,4 @@ object NetworkSpeedManager {
         }
     }
 
-    fun toggle(context: Context) {
-        if (isServiceRunning(context)) {
-            stop(context)
-        } else {
-            start(context)
-        }
-    }
-
 }

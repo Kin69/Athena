@@ -46,11 +46,6 @@ object NetworkConstants {
         DnsServer("Neustar Family Protection", "156.154.70.3", "156.154.71.3", "2610:a1:1018::3", "2610:a1:1019::3")
     )
 
-    // Legacy compatibility - convert to old format
-    @Deprecated("Use DNS_SERVERS directly")
-    val DNS_SERVERS_LEGACY: List<Pair<String, Pair<String, String>>> = DNS_SERVERS.map {
-        Pair(it.name, Pair(it.ipv4Primary, it.ipv4Secondary))
-    }
     const val VPN_ADDRESS: String = "10.0.10.1"
     const val VPN_DNS_ADDRESS: String = "198.18.0.1"  // Local DNS for IPv4
     const val ALL_TRAFFIC: String = "0.0.0.0"

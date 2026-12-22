@@ -18,7 +18,6 @@
 package com.kin.athena.core.utils.constants
 
 object ProjectConstants {
-    const val DONATE = "https://ko-fi.com/kin69_"
     val SHA_256_SIGNING = setOf(
         "3dac74ea57cbf9d5dd10ac2f443036afd38581588dd4dafa02d230bddb4250dd", // Play Store signature
         "f8388448de6d3eb4831a60aa4194a0524cbb443fe5806090c1a403565f49a06b",  // Github signature

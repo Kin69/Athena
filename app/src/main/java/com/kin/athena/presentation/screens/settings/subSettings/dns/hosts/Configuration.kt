@@ -126,15 +126,6 @@ data class Configuration(var hosts: Hosts = Hosts(), ) {
         hosts.items.removeAll { it.data == oldURL }
             .also { removed -> Logger.debug { "[Blocklist] Config remove url=$oldURL removed=$removed" } }
 
-    fun disableURL(oldURL: String) {
-        Logger.error("disableURL: Disabling $oldURL")
-        hosts.items.forEach {
-            if (it.data == oldURL) {
-                it.state = HostState.IGNORE
-            }
-        }
-    }
-
     /**
      * Writes the lists to a new file and puts it in place in one rename, the previous save becoming the backup. When the
      * storage is full the write fails and the saved file stays as it was.
@@ -230,7 +221,6 @@ data class HostException(
 @Serializable
 data class Hosts(
     var enabled: Boolean = true,
-    var automaticRefresh: Boolean = false,
     var items: MutableList<HostFile> = mutableListOf(),
     var exceptions: MutableList<HostException> = mutableListOf(),
 )

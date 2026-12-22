@@ -708,9 +708,3 @@ private fun OnDNSClicked(settings: SettingsViewModel, onExit: () -> Unit) {
         }
     )
 }
-
-// Data class for auto-update options
-data class AutoUpdateOption(
-    val interval: Long,
-    val label: String
-)

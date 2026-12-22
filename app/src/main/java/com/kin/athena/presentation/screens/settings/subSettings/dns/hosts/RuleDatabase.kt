@@ -14,7 +14,6 @@ package com.kin.athena.presentation.screens.settings.subSettings.dns.hosts
 
 import android.os.SystemClock
 import com.kin.athena.core.logging.Logger
-import com.kin.athena.core.utils.Shell
 import com.kin.athena.presentation.config
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
