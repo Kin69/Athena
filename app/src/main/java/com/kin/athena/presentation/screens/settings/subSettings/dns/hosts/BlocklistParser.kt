@@ -160,7 +160,8 @@ object BlocklistParser {
     // Plain domains, wildcards and Pi-hole regexes
     private fun parseDomainFormat(line: String): BlocklistRule? =
         if (line.any { it in REGEX_CHARS }) {
-            parsePiholeRegexFormat(line)
+            val modifiers = modifiersStart(line)
+            if (modifiers != -1) parseWithModifiers(line, modifiers) else parsePiholeRegexFormat(line)
         } else if (line.contains('*')) {
             parseWildcardFormat(line)
         } else {
@@ -270,6 +271,31 @@ object BlocklistParser {
     }
 
     /**
+     * Where the ABP modifiers of a rule without "||" start, as in "$xhr,denyallow=a.com|b.com" or "example.com$important",
+     * or -1. In a regex "$" is the end of the name and only "|", ")", a space or a comment can follow it.
+     */
+    private fun modifiersStart(line: String): Int {
+        var i = line.indexOf('$')
+        while (i != -1) {
+            if (i + 1 < line.length && line[i + 1] !in "|) \t#" && (i == 0 || line[i - 1] != '\\')) return i
+            i = line.indexOf('$', i + 1)
+        }
+        return -1
+    }
+
+    /**
+     * A browser rule such as "$xhr,3p,denyallow=a.com|b.com,domain=c.com" or "-ad-banner.$image". It is never a Pi-hole
+     * regex: read as one, every name between its "|" blocked that whole name (google.com, youtube.com, discord.com...).
+     * Only a name or wildcard before "$" is a DNS rule, and only with modifiers [withModifiers] keeps.
+     */
+    private fun parseWithModifiers(line: String, modifiers: Int): BlocklistRule? {
+        val pattern = line.substring(0, modifiers)
+        if (pattern.any { it in REGEX_CHARS }) return null
+        val rule = (if (pattern.contains('*')) parseWildcardFormat(pattern) else parsePlainDomain(pattern)) ?: return null
+        return withModifiers(rule, line, modifiers + 1)
+    }
+
+    /**
      * Parse regex format
      * Examples:
      * - /ad[s]?\..*\.com/
@@ -311,7 +337,12 @@ object BlocklistParser {
         }
 
         // Browser rules such as "-ad-banner.$image" can never match a host name
-        return if (HostRegex.canMatchHostName(cleanLine)) BlocklistRule.RegexPattern(cleanLine) else null
+        if (!HostRegex.canMatchHostName(cleanLine)) return null
+        // Nor can one alternative of a browser rule such as ".com/b.js|", whose "|" ends the address. A host regex has
+        // no such alternative, and the others of such a line are names it would block whole.
+        if (cleanLine.indexOf('|') != -1 &&
+            HostRegex.alternatives(cleanLine).any { it.isEmpty() || !HostRegex.canMatchHostName(it) }) return null
+        return BlocklistRule.RegexPattern(cleanLine)
     }
 
     /**
