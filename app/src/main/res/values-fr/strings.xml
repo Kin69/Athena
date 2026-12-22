@@ -44,7 +44,6 @@
     <string name="about_instagram">Instagram - Support le plus rapide</string>
     <string name="about_rate_app">Noter l\'app</string>
     <string name="about_your_name">Vexzure99</string>
-    <string name="root_permission_description">Accorder l\'accès root pour gérer le trafic réseau avec iptables. Cela permet à l\'app de contrôler quelles applications peuvent accéder à Internet</string>
     <string name="language_description">Changer de langage</string>
     <string name="logs_search_packets">Filtrage (app, IP, domaines)</string>
     <string name="notification_install_message">A été installé</string>
@@ -122,10 +121,6 @@
     <string name="home_executing_commands">Exécution des commandes…</string>
     <string name="home_rules_applied">Règles du pare-feu appliquées avec succès</string>
     <string name="home_gms_warning">Les messages entrants sont reçus par Google Play Services et ne peuvent pas être bloqués en bloquant cette application</string>
-    <string name="permissions_request">Demande d\'autorisations</string>
-    <string name="permissions_request_desc">Accorder les autorisations requises</string>
-    <string name="permissions_root">Autorisation root</string>
-    <string name="permissions_deny_root">Refuser root</string>
     <string name="permissions_setup">Configuration des autorisations…</string>
     <string name="permissions_use_root_method">Utiliser Root</string>
     <string name="permissions_use_shizuku_method">Utiliser Shizuku (limité)</string>

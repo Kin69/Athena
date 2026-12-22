@@ -58,7 +58,6 @@
     <string name="about_instagram">Instagram - Fastest Support</string>
     <string name="about_rate_app">Rate App</string>
     <string name="about_your_name">Vexzure99</string>
-    <string name="root_permission_description">Grant root access to manage network traffic using iptables. This allows the app to control which apps can access the internet</string>
     <string name="language_description">Change language</string>
     <string name="logs_search_packets">Filter (app, ip, domains)</string>
     <string name="notification_install_message">Has been installed</string>
@@ -224,10 +223,6 @@
     <string name="home_shizuku_release_waiting">Start or restart Shizuku to remove the blocks</string>
     <string name="home_shizuku_release_permission">Allow Athena in Shizuku to remove the blocks. Tap to ask</string>
     <string name="home_shizuku_stop_failed">Some blocks could not be removed. Tap to retry</string>
-    <string name="permissions_request">Permissions Request</string>
-    <string name="permissions_request_desc">Grant required permissions</string>
-    <string name="permissions_root">Root Permission</string>
-    <string name="permissions_deny_root">Deny Root</string>
     <string name="permissions_setup">Setting up permissions…</string>
     <string name="permissions_use_root_method">Use Root</string>
     <string name="permissions_use_shizuku_method">Use Shizuku (Limited)</string>

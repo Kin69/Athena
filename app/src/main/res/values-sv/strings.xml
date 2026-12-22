@@ -43,7 +43,6 @@
     <string name="about_discord">Discord</string>
     <string name="about_rate_app">Betygsätt appen</string>
     <string name="about_your_name">Vexzure99</string>
-    <string name="root_permission_description">Bevilja root-åtkomst för att hantera nätverkstrafik med iptables. Då kan appen styra vilka appar som får komma åt internet</string>
     <string name="language_description">Ändra språk</string>
     <string name="logs_search_packets">Filtrera (app, IP, domäner)</string>
     <string name="notification_install_message">Har installerats</string>
@@ -121,10 +120,6 @@
     <string name="home_executing_commands">Kör kommandon…</string>
     <string name="home_rules_applied">Brandväggsreglerna har tillämpats</string>
     <string name="home_gms_warning">Inkommande meddelanden tas emot av Google Play Services och kan inte blockeras genom att blockera den här appen</string>
-    <string name="permissions_request">Behörighetsbegäran</string>
-    <string name="permissions_request_desc">Bevilja nödvändiga behörigheter</string>
-    <string name="permissions_root">Root-behörighet</string>
-    <string name="permissions_deny_root">Neka root</string>
     <string name="permissions_setup">Konfigurerar behörigheter…</string>
     <string name="permissions_use_root_method">Använd root</string>
     <string name="permissions_use_shizuku_method">Använd Shizuku (begränsat)</string>

@@ -143,12 +143,6 @@ class HomeViewModel @Inject constructor(
     private val _menuStatus: MutableState<Boolean> = mutableStateOf(false)
     val menuStatus: State<Boolean> = _menuStatus
 
-    private val _notificationPermissionRequested = mutableStateOf(false)
-    val notificationPermissionRequested: State<Boolean> = _notificationPermissionRequested
-
-    private val _rootPermissionRequested = mutableStateOf(false)
-    val rootPermissionRequested: State<Boolean> = _rootPermissionRequested
-
     private val _vpnPermissionRequested = mutableStateOf(false)
     val vpnPermissionRequested: State<Boolean> = _vpnPermissionRequested
 
@@ -245,14 +239,6 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-
-    fun updateNotificationPermissionStatus(isRequested: Boolean) {
-        _notificationPermissionRequested.value = isRequested
-    }
-
-    fun updateRootPermissionStatus(isRequested: Boolean) {
-        _rootPermissionRequested.value = isRequested
-    }
 
     fun updateVpnPermissionStatus(isRequested: Boolean) {
         _vpnPermissionRequested.value = isRequested

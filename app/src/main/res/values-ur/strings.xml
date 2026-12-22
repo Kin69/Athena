@@ -47,7 +47,6 @@
     <string name="about_discord">ڈسکورڈ</string>
     <string name="about_instagram">انسٹاگرام - تیز ترین سپورٹ</string>
     <string name="about_rate_app">ایپ کو ریٹ کریں</string>
-    <string name="root_permission_description">‫‫‫iptables کا استعمال کرتے ہوئے نیٹ ورک ٹریفک کو منظم کرنے کے لیے روٹ (root) رسائی فراہم کریں۔ اس سے ایپ کو یہ قابو کرنے کی سہولت ملتی ہے کہ کون سی ایپس انٹرنیٹ تک رسائی حاصل کر سکتی ہیں</string>
     <string name="language_description">زبان تبدیل کریں</string>
     <string name="logs_search_packets">‫‫فلٹر (ایپ، آئی پی، ڈومینز)</string>
     <string name="notification_install_message">نصب ہو چکا ہے</string>

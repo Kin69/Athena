@@ -59,7 +59,6 @@
     <string name="about_instagram">Instagram – najrýchlejšia podpora</string>
     <string name="about_rate_app">Ohodnotiť aplikáciu</string>
     <string name="about_your_name">Vexzure99</string>
-    <string name="root_permission_description">Udeľte prístup root na správu sieťovej prevádzky pomocou iptables. Aplikácia tak môže určovať, ktoré aplikácie majú prístup na internet</string>
     <string name="language_description">Zmeniť jazyk</string>
     <string name="logs_search_packets">Filter (aplikácia, IP, domény)</string>
     <string name="notification_install_message">Bola nainštalovaná</string>
@@ -241,10 +240,6 @@
     <string name="home_shizuku_release_waiting">Ak chcete zrušiť blokovania, spustite alebo reštartujte Shizuku</string>
     <string name="home_shizuku_release_permission">Ak chcete zrušiť blokovania, povoľte Athenu v Shizuku. Klepnutím požiadate o povolenie</string>
     <string name="home_shizuku_stop_failed">Niektoré blokovania sa nepodarilo zrušiť. Klepnutím to skúste znova</string>
-    <string name="permissions_request">Žiadosť o oprávnenia</string>
-    <string name="permissions_request_desc">Udeľte potrebné oprávnenia</string>
-    <string name="permissions_root">Oprávnenie root</string>
-    <string name="permissions_deny_root">Zamietnuť root</string>
     <string name="permissions_setup">Nastavujú sa oprávnenia…</string>
     <string name="permissions_use_root_method">Použiť root</string>
     <string name="permissions_use_shizuku_method">Použiť Shizuku (obmedzené)</string>

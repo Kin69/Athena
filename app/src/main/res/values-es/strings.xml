@@ -35,7 +35,6 @@
     <string name="about_instagram">Instagram - Soporte más rápido</string>
     <string name="about_rate_app">Califica la app</string>
     <string name="about_your_name">Vexzure99</string>
-    <string name="root_permission_description">Otorga acceso root para administrar el tráfico de red usando iptables. Esto permite a la aplicación controlar qué aplicaciones pueden acceder a internet</string>
     <string name="language_description">Cambiar idioma</string>
     <string name="logs_search_packets">Filtrar (aplicación, IP, dominios)</string>
     <string name="notification_install_message">Ha sido instalada</string>
@@ -90,8 +89,6 @@
     <string name="home_executing_commands">Ejecutando comandos…</string>
     <string name="home_rules_applied">Las reglas del firewall se aplicaron correctamente</string>
     <string name="home_gms_warning">Los mensajes entrantes son recibidos por Servicios de Google Play y no pueden ser bloqueados bloqueando esta aplicación</string>
-    <string name="permissions_request">Solicitud de permisos</string>
-    <string name="permissions_request_desc">Otorgar los permisos necesarios</string>
     <string name="permissions_setup">Configurando permisos…</string>
     <string name="packet_firewall_status">Estado de cortafuegos</string>
     <string name="packet_block">Bloquear</string>
@@ -262,7 +259,6 @@
     <string name="settings_privacy_option_lock">bloquear</string>
     <string name="search_bar_placeholder">Buscar apps…</string>
     <string name="settings_privacy_option_hide">Ocultar pantalla</string>
-    <string name="permissions_root">Permisos de Root</string>
     <string name="debug_remove_hosts">Quitar todos los hosts</string>
     <string name="debug_clear_hosts_title">Vaciar archivo de los host</string>
     <string name="dns_ads_extreme">Ads Extremo</string>
@@ -287,7 +283,6 @@
     <string name="error_dns_toggle_failed">Falló al activar la bloqueo de DNS</string>
     <string name="behavior_root_disabled_message">Por favor, desactiva el Firewall primero para cambiar las configuraciones de raíz.</string>
     <string name="home_preparing_commands">Preparando comandos de firewall…</string>
-    <string name="permissions_deny_root">Denegar el acceso root</string>
     <string name="permissions_use_root_method">Usar root</string>
     <string name="permissions_use_shizuku_method">Usar Shizuku (limitado)</string>
     <string name="settings_notifications_install_alerts">Instalar aplicaciones</string>

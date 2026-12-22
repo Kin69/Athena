@@ -39,7 +39,6 @@
     <string name="about_instagram">Instagram - 最快速的支持</string>
     <string name="about_rate_app">评价应用</string>
     <string name="about_your_name">Vexzure99</string>
-    <string name="root_permission_description">授予 Root 权限以使用 iptables 管理网络流量。这允许应用控制哪些应用可以访问互联网</string>
     <string name="language_description">更改语言</string>
     <string name="logs_search_packets">过滤（应用、IP、域名）</string>
     <string name="notification_install_message">已安装</string>
@@ -122,10 +121,6 @@
     <string name="home_executing_commands">正在执行命令…</string>
     <string name="home_rules_applied">防火墙规则已成功应用</string>
     <string name="home_gms_warning">Google Play 服务接收传入消息，无法通过拦截此应用来阻止这些消息</string>
-    <string name="permissions_request">权限请求</string>
-    <string name="permissions_request_desc">授予所需权限</string>
-    <string name="permissions_root">Root 权限</string>
-    <string name="permissions_deny_root">拒绝 Root 权限</string>
     <string name="permissions_setup">正在设置权限…</string>
     <string name="permissions_use_root_method">使用 Root</string>
     <string name="permissions_use_shizuku_method">使用 Shizuku（受限）</string>

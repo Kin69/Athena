@@ -52,7 +52,6 @@
     <string name="dns_blocked_domains">Domínios Bloqueados</string>
     <string name="about_verified_build">Compilação oficial verificada!</string>
     <string name="about_build_type">Tipo de compilação</string>
-    <string name="root_permission_description">Permita o acesso root para gerenciar o tráfego de rede usando o iptables. Isso permite ao app controlar quais apps podem acessar a internet</string>
     <string name="dns_rebind_protection">Proteção contra DNS rebinding</string>
     <string name="about_latest_release">Lançamento mais recente</string>
     <string name="about_your_name">Vexzure99</string>
@@ -117,10 +116,6 @@
     <string name="home_executing_commands">Executando comandos…</string>
     <string name="home_rules_applied">As regras do firewall foram aplicadas com sucesso</string>
     <string name="home_gms_warning">As mensagens recebidas são processadas pelo Google Play Services e não podem ser bloqueadas bloqueando este aplicativo</string>
-    <string name="permissions_request">Pedido de autorização</string>
-    <string name="permissions_request_desc">Conceder as permissões necessárias</string>
-    <string name="permissions_root">Permissão de Root</string>
-    <string name="permissions_deny_root">Negar Root</string>
     <string name="permissions_setup">Configurando permissões…</string>
     <string name="permissions_use_root_method">Usar Root</string>
     <string name="permissions_use_shizuku_method">Usar Shizuku (Limitado)</string>
