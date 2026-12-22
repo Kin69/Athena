@@ -35,6 +35,7 @@ import com.kin.athena.domain.model.Settings
 import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CancellationException
@@ -239,7 +240,20 @@ class SettingsViewModel @Inject constructor(
 
     fun clearRootRules() = firewallManager.clearRoot()
 
-    fun update(newSettings: Settings, onSuccess: (() -> Unit)? = null) {
+    /**
+     * Applies [patch] to the current settings as a change in the screens does, and returns once it is saved and its
+     * effects ran: the settings before and after, or null when the save failed. For a backup restore, which must not
+     * change anything the backup does not hold.
+     */
+    suspend fun restore(patch: (Settings) -> Settings): Pair<Settings, Settings>? {
+        val before = _settings.value
+        val after = patch(before)
+        var saved = false
+        update(after) { saved = true }.join()
+        return if (saved) before to after else null
+    }
+
+    fun update(newSettings: Settings, onSuccess: (() -> Unit)? = null): Job {
         val oldSettings = _settings.value
         val ipv6Changed = oldSettings.allowIpv6 != newSettings.allowIpv6
         Logger.debug { "[Settings] Changed ${settingsDiff(oldSettings, newSettings)}" }
@@ -252,7 +266,7 @@ class SettingsViewModel @Inject constructor(
             onAppFilteringSettingsChanged?.invoke()
         }
 
-        viewModelScope.launch {
+        return viewModelScope.launch {
             try {
                 save(newSettings, ipv6Changed).fold(
                     ifSuccess = {

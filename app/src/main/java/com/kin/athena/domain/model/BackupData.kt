@@ -26,7 +26,9 @@ data class BackupData(
     val settings: SettingsBackup,
     val customDomains: List<CustomDomainBackup>,
     val customBlocklists: List<CustomBlocklistBackup>,
-    val applications: List<ApplicationBackup> = emptyList()
+    val applications: List<ApplicationBackup> = emptyList(),
+    // False when the export left the settings out: its settings are placeholders then. Missing in older files.
+    val settingsIncluded: Boolean? = null
 )
 
 @Serializable
@@ -58,7 +60,13 @@ data class SettingsBackup(
     val useNetworkDnsOnCaptivePortal: Boolean = true,
     // Missing in backups from before "Automatic (network DNS)": they restore the fixed default server, as before
     val useNetworkDns: Boolean = false,
-    val allowIpv6: Boolean = false
+    val allowIpv6: Boolean = false,
+    // Missing in older backups: the current value is kept
+    val dnsServer1: String? = null,
+    val dnsServer2: String? = null,
+    val dnsServer1v6: String? = null,
+    val dnsServer2v6: String? = null,
+    val autoUpdateEnabled: Boolean? = null
 )
 
 @Serializable
