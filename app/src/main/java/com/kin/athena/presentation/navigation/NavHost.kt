@@ -34,7 +34,6 @@ import com.kin.athena.presentation.screens.home.HomeScreen
 import com.kin.athena.presentation.screens.home.viewModel.HomeViewModel
 import com.kin.athena.presentation.screens.packet.PacketScreen
 import com.kin.athena.presentation.screens.settings.subSettings.logs.LogsScreen
-import com.kin.athena.presentation.screens.settings.SettingsScreen
 import com.kin.athena.presentation.screens.settings.subSettings.lock.LockScreen
 import com.kin.athena.presentation.screens.settings.subSettings.lock.components.ActionType
 import com.kin.athena.presentation.screens.settings.subSettings.network.ips.IpScreen
@@ -93,13 +92,6 @@ fun AppNavHost(
                 settingsViewModel = settings,
                 navController = navController,
                 action = action
-            )
-        }
-
-        slideInComposable(SettingRoutes.Settings.route) {
-            SettingsScreen(
-                navController = navController,
-                settings = settings,
             )
         }
 
