@@ -84,11 +84,9 @@ fun BehaviorScreen(
                             productId = "packet_logs"
                         ) {
                             settings.update(settings.settings.value.copy(logs = it))
-                            behaviorViewModel.updateLogs(it)
                         }
                     } else {
                         settings.update(settings.settings.value.copy(logs = it))
-                        behaviorViewModel.updateLogs(it)
                     }
                 }
             )

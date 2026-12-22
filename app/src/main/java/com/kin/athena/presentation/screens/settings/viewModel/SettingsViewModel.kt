@@ -259,6 +259,9 @@ class SettingsViewModel @Inject constructor(
                         // Root mode turned off: its rules go before another mode starts
                         if (oldSettings.useRootMode == true && newSettings.useRootMode != true) firewallManager.leaveRoot()
 
+                        // After the save: root mode reads the logs setting back from Settings
+                        if (oldSettings.logs != newSettings.logs) firewallManager.updateLogs(newSettings.logs)
+
                         // Check if blockPort80 setting changed
                         if (oldSettings.blockPort80 != newSettings.blockPort80) {
                             Logger.debug { "[Settings] blockPort80 changed, updating the HTTP rule" }
