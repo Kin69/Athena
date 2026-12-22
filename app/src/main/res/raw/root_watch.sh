@@ -57,6 +57,7 @@ athena() { case "$1" in */athena/hosts | */athena/hosts//deleted) return 0 ;; es
 
 clean() {
     log "$PKG ($APPID, user $USR) gone, removing its rules"
+    left=""
     for i in 1 2 3; do
         clean_family iptables
         clean_family ip6tables
@@ -64,10 +65,12 @@ clean() {
         clean_raw ip6tables
         { /system/bin/iptables-save -t filter; /system/bin/ip6tables-save -t filter
           /system/bin/iptables-save -t raw; /system/bin/ip6tables-save -t raw; } 2>/dev/null | grep -q EasyApps || break
+        [ $i = 3 ] && left="$left rules"
         sleep $i
     done
-    # Only while the top mount on the hosts file is Athena's: first in this namespace (RootShell's, where Athena
-    # mounted it), then in init's. Android 14's toybox nsenter ignores -t (it opens /proc/0/ns/mnt), so the file is named
+    # Only while the top mount on the hosts file is Athena's: first in this namespace (RootShell's, su --mount-master:
+    # init's), where Athena mounted it; then in init's through nsenter. Android 7-9 have no nsenter, and Android 14's
+    # ignores -t (it opens /proc/0/ns/mnt), so the namespace file is named
     for i in 1 2 3; do
         athena "$(top /proc/1/mountinfo)" || break
         if athena "$(top /proc/self/mountinfo)"; then umount $HOSTS 2>/dev/null || umount -l $HOSTS 2>/dev/null; fi
@@ -80,8 +83,13 @@ clean() {
             */$PKG-*/libnflog.so* | */$PKG-*/libdnsfilter.so*) kill ${p#/proc/} 2>/dev/null ;;
         esac
     done
+    athena "$(top /proc/1/mountinfo)" && left="$left hosts-mount"
     rm -rf "$DIR"
-    log "$PKG: rules, hosts mount, DNS filter and files removed"
+    if [ -z "$left" ]; then
+        log "$PKG: rules, hosts mount, DNS filter and files removed"
+    else
+        log "$PKG: not removed:$left (gone after a reboot)"
+    fi
     helpers
     exit 0
 }
