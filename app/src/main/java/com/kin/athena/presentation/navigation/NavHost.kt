@@ -17,6 +17,7 @@
 
 package com.kin.athena.presentation.navigation
 
+import com.kin.athena.BuildConfig
 import androidx.compose.runtime.Composable
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -95,8 +96,10 @@ fun AppNavHost(
             )
         }
 
-        animatedComposable(HomeRoutes.Debug.route) {
-            DebugScreen(navController, settings)
+        if (BuildConfig.DEBUG) {
+            animatedComposable(HomeRoutes.Debug.route) {
+                DebugScreen(navController, settings)
+            }
         }
 
         animatedComposable(LogRoutes.Ips.route) {

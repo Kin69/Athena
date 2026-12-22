@@ -17,6 +17,7 @@
 
 package com.kin.athena.presentation.screens.settings.subSettings.about
 
+import com.kin.athena.BuildConfig
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -117,7 +118,8 @@ fun AboutScreen(
     ) {
         item {
             LogoWithBlob {
-                navController.safeNavigate(HomeRoutes.Debug.route)
+                // The Debug screen (remove Athena's root rules, clear the hosts file) is in debug builds only
+                if (BuildConfig.DEBUG) navController.safeNavigate(HomeRoutes.Debug.route)
             }
         }
         item {
