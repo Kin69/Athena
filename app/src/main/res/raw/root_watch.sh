@@ -76,13 +76,20 @@ clean() {
     done
     rm -rf "$DIR"
     log "$PKG: rules, hosts mount, DNS filter and files removed"
-    # inotifyd is ours too
-    pkill -P $$ 2>/dev/null
+    helpers
     exit 0
 }
 
+# inotifyd, its subshell and its event handler: this script's process group (setsid)
+helpers() {
+    for s in /proc/[0-9]*/stat; do
+        read -r q c x y g z < $s 2>/dev/null && [ "$g" = $$ ] && [ "$q" != $$ ] &&
+            case $c in '(sh)' | '(inotifyd)' | '(watch.ev)') kill $q 2>/dev/null ;; esac
+    done
+}
+
 # Still the watcher Athena started: RootWatch removes the pid file when it stops it, and a new one replaces it
-ours() { [ "$(cat "$DIR/watch.pid" 2>/dev/null)" = "$$" ]; }
+ours() { read -r p < "$DIR/watch.pid" 2>/dev/null && [ "$p" = $$ ]; }
 
 # Two reads 2 s apart: a single read never decides
 check() {
@@ -93,24 +100,64 @@ check() {
     clean
 }
 
-check
-if ! command -v inotifyd >/dev/null; then
-    while sleep 60; do check; done
-fi
-fast=0
-while ours; do
-    started=$(date +%s)
-    # packages.list is replaced by a rename ("m"); the marker's directory sees "d", or "x" when it is deleted
-    inotifyd - /data/system:m "${MARKER%/*}:dx" 2>/dev/null | while read -r event path name; do
+FIFO=$DIR/watch.fifo EV=$DIR/watch.ev
+
+# Events from toybox inotifyd. Up to Android 14 its mask parser skips the first letter (so each letter is given twice)
+# and its stdout may sit in a buffer when it is a pipe (so it runs watch.ev per event, which writes to a FIFO). Returns
+# when inotifyd ends, or 1 when it can't deliver events at all
+events() {
+    rm -f "$FIFO" && mkfifo -m 600 "$FIFO" || return 1
+    printf '#!/system/bin/sh\necho "$1 $2 $3" > %s\n' "$FIFO" > "$EV" && chmod 700 "$EV" || return 1
+    exec 3<> "$FIFO" || return 1
+    # "y": packages.list is replaced by a rename into /data/system; the marker's directory sees "d", or "x" when it
+    # is deleted
+    { inotifyd "$EV" /data/system:yy "${MARKER%/*}:ddx" 2>/dev/null; echo end >&3; } &
+    # The handler runs from here too, so a failing exec shows now and not at the uninstall
+    if ! "$EV" probe - - 2>/dev/null; then
+        helpers
+        exec 3<&-
+        return 1
+    fi
+    while read -r event path name <&3; do
+        case "$event" in
+            probe) break ;;
+            end) exec 3<&-; return 1 ;;
+        esac
+    done
+    while read -r event path name <&3; do
+        [ "$event" = end ] && break
         case "$path/$name" in
             /data/system/packages.list | "${MARKER%/*}"/*) check ;;
         esac
     done
-    # Removed in the pipe's subshell
-    [ -d "$DIR" ] || exit 0
-    check
-    # inotifyd ended (the marker's directory was deleted and made again, or no watch could be added): watch
-    # again, slower when it keeps failing at once
-    if [ $(($(date +%s) - started)) -lt 5 ]; then fast=$((fast + 1)); else fast=0; fi
-    if [ $fast -ge 3 ]; then sleep 60; else sleep 5; fi
-done
+    exec 3<&-
+    return 0
+}
+
+# Without usable inotifyd: the marker every 3 s (one stat), packages.list only after it changed
+poll() {
+    log "$PKG: no inotifyd events, checking every 3 s"
+    echo > "$DIR/watch.seen"
+    while ours; do
+        sleep 3
+        [ -e "$MARKER" ] || check
+        if [ /data/system/packages.list -nt "$DIR/watch.seen" ]; then
+            echo > "$DIR/watch.seen"
+            check
+        fi
+    done
+}
+
+check
+fails=0
+if command -v inotifyd >/dev/null; then
+    while ours && [ $fails -lt 3 ]; do
+        started=$(date +%s)
+        # Ended at once three times in a row: no events from it on this phone
+        if events && [ $(($(date +%s) - started)) -ge 10 ]; then fails=0; else fails=$((fails + 1)); fi
+        # inotifyd ended (the marker's directory was deleted and made again): look, then watch again
+        check
+        sleep 1
+    done
+fi
+ours && poll

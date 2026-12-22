@@ -111,7 +111,7 @@ class RootWatch @Inject constructor(@ApplicationContext private val context: Con
         val result = RootShell.run(
             "(p=\$(cat $PID 2>/dev/null); [ -n \"\$p\" ] && $OWN || exit 0; " +
                 "grp() { for s in /proc/[0-9]*/stat; do read -r q c x y g z < \$s 2>/dev/null && [ \"\$g\" = \"\$p\" ] && " +
-                "case \$c in '(sh)' | '(inotifyd)') echo \$q;; esac; done; }; " +
+                "case \$c in '(sh)' | '(inotifyd)' | '(watch.ev)') echo \$q;; esac; done; }; " +
                 "kill -TERM \$(grp) 2>/dev/null; for i in 1 2 3 4 5 6 7 8 9 10; do [ -z \"\$(grp)\" ] && exit 0; sleep 0.1; done; " +
                 "kill -KILL \$(grp) 2>/dev/null; sleep 0.1; [ -z \"\$(grp)\" ])"
         )
