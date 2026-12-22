@@ -4,7 +4,6 @@ atomicfu = "0.33.0"
 billing = "9.1.0"
 biometric = "1.4.0-rc01"
 datastorePreferences = "1.3.0"
-dnsjava = "3.7.1"
 hilt = "2.60.1"
 hiltCompiler = "1.4.0"
 hiltAndroidCompiler = "2.60.1"
@@ -56,7 +55,6 @@ androidx-navigation-compose = { module = "androidx.navigation:navigation-compose
 #Hilt
 atomicfu = { module = "org.jetbrains.kotlinx:atomicfu", version.ref = "atomicfu" }
 billing = { module = "com.android.billingclient:billing", version.ref = "billing" }
-dnsjava = { module = "dnsjava:dnsjava", version.ref = "dnsjava" }
 hilt-android = { module = "com.google.dagger:hilt-android", version.ref = "hiltAndroidCompiler" }
 hilt-compile = { module = "androidx.hilt:hilt-compiler", version.ref = "hiltCompiler"}
 hilt-android-compiler = { module = "com.google.dagger:hilt-android-compiler", version.ref = "hiltAndroidCompiler" }

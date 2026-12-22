@@ -1,7 +1,3 @@
-# Optional dependencies of dnsjava and slf4j that are not on the classpath
--dontwarn lombok.Generated
--dontwarn org.slf4j.impl.StaticLoggerBinder
-
 # The native engine (cpp/athena.c) looks these up by name and signature with GetMethodID
 -keepclassmembers class com.kin.athena.service.vpn.service.TunnelManager {
     private int onTcpPacketReceived(byte[], int, java.lang.String);

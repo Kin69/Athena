@@ -180,7 +180,6 @@ dependencies {
     implementation(libs.atomicfu)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.work.runtime.ktx)
-    implementation(libs.dnsjava)
 
     //Billing (Play Store only)
     "playstoreImplementation"(libs.billing)
