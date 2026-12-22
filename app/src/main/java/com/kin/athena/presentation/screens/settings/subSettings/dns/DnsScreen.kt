@@ -550,7 +550,7 @@ fun DnsScreen(
                     val status = hostsStatus
                     when {
                         isRootMode && status is HostsStatus.Applied -> stringResource(
-                            if (status.subdomains) R.string.dns_root_hosts_count else R.string.dns_root_hosts_exact,
+                            if (status.subdomains) R.string.dns_root_filter_count else R.string.dns_root_hosts_exact,
                             java.text.DecimalFormat("#,###").format(status.names)
                         )
                         isRootMode && status is HostsStatus.Failed -> stringResource(R.string.dns_root_hosts_failed, status.reason)
