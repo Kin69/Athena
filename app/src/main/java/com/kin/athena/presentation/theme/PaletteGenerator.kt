@@ -21,40 +21,12 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import com.kyant.m3color.hct.Hct
-import com.kyant.m3color.scheme.SchemeContent
-import com.kyant.m3color.scheme.SchemeExpressive
-import com.kyant.m3color.scheme.SchemeFidelity
-import com.kyant.m3color.scheme.SchemeFruitSalad
-import com.kyant.m3color.scheme.SchemeMonochrome
-import com.kyant.m3color.scheme.SchemeNeutral
-import com.kyant.m3color.scheme.SchemeRainbow
-import com.kyant.m3color.scheme.SchemeTonalSpot
-import com.kyant.m3color.scheme.SchemeVibrant
-
-enum class PaletteStyle {
-    TonalSpot, Neutral, Vibrant, Expressive, Rainbow, FruitSalad, Monochrome, Fidelity, Content
-}
+import com.kin.athena.presentation.theme.color.Hct
+import com.kin.athena.presentation.theme.color.SchemeContent
 
 @Stable
-fun generatePalette(
-    keyColor: Color,
-    isDark: Boolean,
-    style: PaletteStyle = PaletteStyle.Content,
-    contrastLevel: Double = 0.0
-): ColorScheme {
-    val hct = Hct.fromInt(keyColor.toArgb())
-    val scheme = when (style) {
-        PaletteStyle.TonalSpot -> SchemeTonalSpot(hct, isDark, contrastLevel)
-        PaletteStyle.Neutral -> SchemeNeutral(hct, isDark, contrastLevel)
-        PaletteStyle.Vibrant -> SchemeVibrant(hct, isDark, contrastLevel)
-        PaletteStyle.Expressive -> SchemeExpressive(hct, isDark, contrastLevel)
-        PaletteStyle.Rainbow -> SchemeRainbow(hct, isDark, contrastLevel)
-        PaletteStyle.FruitSalad -> SchemeFruitSalad(hct, isDark, contrastLevel)
-        PaletteStyle.Monochrome -> SchemeMonochrome(hct, isDark, contrastLevel)
-        PaletteStyle.Fidelity -> SchemeFidelity(hct, isDark, contrastLevel)
-        PaletteStyle.Content -> SchemeContent(hct, isDark, contrastLevel)
-    }
+fun generatePalette(keyColor: Color, isDark: Boolean): ColorScheme {
+    val scheme = SchemeContent(Hct.fromInt(keyColor.toArgb()), isDark)
 
     return ColorScheme(
         background = scheme.background.toColor(),
@@ -96,5 +68,4 @@ fun generatePalette(
     )
 }
 
-@Suppress("NOTHING_TO_INLINE")
-private inline fun Int.toColor(): Color = Color(this)
+private fun SchemeContent.Role.toColor(): Color = Color(argb)

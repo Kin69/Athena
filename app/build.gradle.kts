@@ -137,8 +137,6 @@ baselineProfile {
 }
 
 dependencies {
-    implementation(libs.m3color)
-
     // Hilt
     implementation(libs.hilt.android)
     implementation(libs.androidx.work.runtime.ktx)
