@@ -122,7 +122,6 @@ fun getLightDynamicColorScheme(context: android.content.Context): ColorScheme {
     return scheme.copy(
         surfaceContainerHigh = scheme.surfaceContainerHighest,
         surfaceContainerLow = scheme.surfaceContainerHigh,
-        surfaceContainer = scheme.surfaceContainerHigh,
         onSurface = scheme.onSurfaceVariant
     )
 }

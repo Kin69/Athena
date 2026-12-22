@@ -34,6 +34,20 @@ import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
 
 
 private fun getColorScheme(context: Context, isDarkTheme: Boolean, isDynamicTheme: Boolean, isAmoledTheme: Boolean, keyColor: Color, useSystemDynamic: Boolean): ColorScheme {
+    val scheme = getBaseColorScheme(context, isDarkTheme, isDynamicTheme, isAmoledTheme, keyColor, useSystemDynamic)
+    return if (isDarkTheme) scheme else scheme.withTintedPage()
+}
+
+/**
+ * Light theme: the page and top bar take the tinted container colour and the boxes on it the near-white one, so the
+ * page is coloured and what sits on it is white
+ */
+private fun ColorScheme.withTintedPage(): ColorScheme = copy(
+    background = surfaceContainer,
+    surfaceContainer = surfaceBright
+)
+
+private fun getBaseColorScheme(context: Context, isDarkTheme: Boolean, isDynamicTheme: Boolean, isAmoledTheme: Boolean, keyColor: Color, useSystemDynamic: Boolean): ColorScheme {
     if (isDynamicTheme) {
         // Dynamic Colors ON
         if (useSystemDynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
