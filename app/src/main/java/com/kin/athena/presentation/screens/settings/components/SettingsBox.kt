@@ -221,7 +221,7 @@ fun SettingsBox(
     customAction: @Composable (() -> Unit) -> Unit = {},
     customText: String = "",
     clipboardText: String = "",
-    circleWrapperColor: Color = MaterialTheme.colorScheme.background,
+    circleWrapperColor: Color = MaterialTheme.colorScheme.secondaryContainer,
     circleWrapperSize: Dp = 6.dp,
     onNotUsableClicked: () -> Unit = {}
 ) {
@@ -297,8 +297,8 @@ fun SettingsBox(
                                     Icon(
                                         imageVector = it.imageVector,
                                         contentDescription = null,
-                                        tint = if (isUsable) MaterialTheme.colorScheme.primary 
-                                               else MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                                        tint = if (isUsable) MaterialTheme.colorScheme.onSurfaceVariant
+                                               else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                                     )
                                 }
                             }
