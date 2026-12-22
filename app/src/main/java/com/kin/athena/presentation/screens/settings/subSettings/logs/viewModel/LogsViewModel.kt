@@ -57,7 +57,6 @@ import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import com.kin.athena.core.logging.Logger
-import com.kin.athena.core.utils.PerformanceMonitor
 import kotlin.math.abs
 
 @HiltViewModel
@@ -103,10 +102,6 @@ class LogsViewModel @Inject constructor(
     private var pendingUpdates = 0
     private val maxBatchSize = 50
     
-    // Performance monitoring
-    private var cacheHits = 0
-    private var cacheMisses = 0
-
     // Performance optimization: Implement batched updates for multiple rapid log insertions
     @OptIn(FlowPreview::class)
     val networkStats: StateFlow<NetworkStatsState> = combine(
@@ -158,7 +153,7 @@ class LogsViewModel @Inject constructor(
     }
 
     private fun calculateNetworkStats(logs: List<List<Log>>): NetworkStatsState {
-        return PerformanceMonitor.measureTime("calculateNetworkStats") {
+        return run {
             // Performance optimization: Check cache first to avoid recalculation on unchanged data
             val currentLogHash = logs.hashCode()
             val isFirewallActive = isFirewallActive()
@@ -166,12 +161,8 @@ class LogsViewModel @Inject constructor(
             
             // Return cached result if data hasn't changed
             if (currentLogHash == lastLogHash && statsCache.containsKey(cacheKey)) {
-                cacheHits++
-                PerformanceMonitor.logCacheStats("NetworkStats", cacheHits, cacheMisses)
-                return@measureTime statsCache[cacheKey]!!
+                return@run statsCache[cacheKey]!!
             }
-            
-            cacheMisses++
             
             // Performance optimization: Use optimized counting for large datasets
             val stats = if (logs.isEmpty()) {
@@ -193,7 +184,6 @@ class LogsViewModel @Inject constructor(
                 statsCache.remove(oldestKey)
             }
             
-            PerformanceMonitor.logMemoryUsage("After stats calculation")
             stats
         }
     }
@@ -203,7 +193,7 @@ class LogsViewModel @Inject constructor(
      * Uses efficient counting algorithms and avoids unnecessary iterations.
      */
     private fun calculateStatsOptimized(logs: List<List<Log>>, isFirewallActive: Boolean): NetworkStatsState {
-        return PerformanceMonitor.measureTime("calculateStatsOptimized") {
+        return run {
             var allowedCount = 0L
             var blockedCount = 0L
             var totalCount = 0L
@@ -304,9 +294,6 @@ class LogsViewModel @Inject constructor(
     private fun clearStatsCache() {
         statsCache.clear()
         lastLogHash = 0
-        // Reset performance counters
-        cacheHits = 0
-        cacheMisses = 0
     }
 
     private fun isFirewallActive(): Boolean {
@@ -351,7 +338,7 @@ class LogsViewModel @Inject constructor(
             filterQuery = currentQuery
             filterCache.clear()
         }
-        return PerformanceMonitor.measureTime("applyFilterOptimized") {
+        return run {
             val lowerQuery = currentQuery.lowercase() // Convert once instead of per comparison
             val next = IdentityHashMap<List<Log>, List<Log>>()
             val filtered = logs.mapNotNull { group ->
