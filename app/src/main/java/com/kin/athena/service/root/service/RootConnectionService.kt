@@ -20,9 +20,7 @@ package com.kin.athena.service.root.service
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.IBinder
-import androidx.annotation.RequiresApi
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.extensions.refreshUpdatedApplication
 import com.kin.athena.domain.model.PackageChange
@@ -152,7 +150,6 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
         private const val NOTIFICATION_DELAY_MS = 1000L
     }
 
-    @RequiresApi(Build.VERSION_CODES.M)
     override fun onAppInstalled(packageName: String?) {
         Logger.debug { "[Pkg] Installed $packageName, showing the install notification (root mode)" }
         launch {

@@ -68,16 +68,12 @@ fun Context.isFingerprintSupported(): Boolean {
 fun Context.requestDisableBatteryOptimization() {
     val powerManager = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
 
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-        if (!powerManager.isIgnoringBatteryOptimizations(packageName)) {
-            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).setData(Uri.parse("package:$packageName"))
-            // Some makers removed this screen
-            startActivityOrToast(intent)
-        } else {
-            Logger.info("Battery optimization is already disabled for this app.")
-        }
+    if (!powerManager.isIgnoringBatteryOptimizations(packageName)) {
+        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).setData(Uri.parse("package:$packageName"))
+        // Some makers removed this screen
+        startActivityOrToast(intent)
     } else {
-        Logger.error("Battery optimization is not supported on this device.")
+        Logger.info("Battery optimization is already disabled for this app.")
     }
 }
 
