@@ -124,6 +124,8 @@ interface FirewallBackend {
     fun snapshot(appIds: IntArray, meteredAppIds: IntArray, listAll: Boolean): ChainSnapshot
     fun setChainEnabled(enabled: Boolean): String?
     fun executeCommand(command: String): String
+    /** What the user service puts back if Athena is uninstalled while its Private DNS [host] is set; null host: nothing */
+    fun setPrivateDnsRestore(packageName: String, host: String?, previousMode: String?, previousHost: String?)
 }
 
 /** [dead]: the user service process is gone */

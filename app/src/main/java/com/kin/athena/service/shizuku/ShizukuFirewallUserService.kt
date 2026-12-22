@@ -18,6 +18,7 @@
 package com.kin.athena.service.shizuku
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.DeadObjectException
 import android.os.IBinder
@@ -31,7 +32,7 @@ import java.lang.reflect.Method
  * Runs in its own process that Shizuku starts as the shell user (or root), where hidden framework APIs can be called
  * directly. The firewall work is binder calls to ConnectivityService, one AIDL call per batch.
  */
-class ShizukuFirewallUserService(context: Context?) : IShizukuFirewallService.Stub() {
+class ShizukuFirewallUserService(private val context: Context?) : IShizukuFirewallService.Stub() {
 
     // Shizuku servers before 13 call the no-argument constructor: no Context, so no network split
     constructor() : this(null)
@@ -69,8 +70,14 @@ class ShizukuFirewallUserService(context: Context?) : IShizukuFirewallService.St
     // A new split holds nothing yet: bits on OEM_DENY_3 of an earlier process are released before its first update
     private var firstSync = true
 
+    // Athena's Private DNS and the user's from before, for an uninstall (see setPrivateDnsRestore)
+    @Volatile
+    private var privateDns: Array<String?>? = null
+    private var uninstallWatch: Thread? = null
+
     override fun destroy() {
         Logger.info("ShizukuFirewallUserService: destroy() called")
+        restorePrivateDnsIfRemoved()
         try {
             split?.stop()
         } catch (e: Exception) {
@@ -149,6 +156,77 @@ class ShizukuFirewallUserService(context: Context?) : IShizukuFirewallService.St
         chain.setChainEnabled(enabled)
     }
 
+    override fun setPrivateDnsRestore(packageName: String, host: String?, previousMode: String?, previousHost: String?) {
+        privateDns = if (host == null) null else arrayOf(packageName, host, previousMode, previousHost)
+        if (host != null) watchUninstall()
+    }
+
+    /**
+     * Shizuku learns of an uninstall from a file watch on the APK's folder, which SELinux denies on recent Android, so
+     * destroy() may never come. While Athena's Private DNS is set, this checks every [UNINSTALL_CHECK_MS] whether
+     * Athena is still installed (one PackageManager call; an update keeps the package) and acts after two misses.
+     */
+    @Synchronized
+    private fun watchUninstall() {
+        if (uninstallWatch?.isAlive == true) return
+        uninstallWatch = Thread {
+            var misses = 0
+            while (true) {
+                SystemClock.sleep(UNINSTALL_CHECK_MS)
+                val saved = privateDns ?: break
+                val packageName = saved[0] ?: break
+                misses = if (isInstalled(packageName)) 0 else misses + 1
+                if (misses >= 2) {
+                    restorePrivateDnsIfRemoved()
+                    Logger.warn("[Shizuku] $packageName is gone, user service exits")
+                    System.exit(0)
+                }
+            }
+        }.apply {
+            name = "athena-uninstall-watch"
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun isInstalled(packageName: String): Boolean {
+        context?.let {
+            try {
+                it.packageManager.getPackageInfo(packageName, 0)
+                return true
+            } catch (e: PackageManager.NameNotFoundException) {
+                return false
+            } catch (e: Exception) {
+                // Asked pm below
+            }
+        }
+        return run(listOf("pm", "path", packageName))?.first?.contains("package:") != false
+    }
+
+    /**
+     * Shizuku destroys this service when Athena unbinds it, replaces it, or finds Athena's APK gone. Only in the last
+     * case Athena can no longer put the user's Private DNS back itself: a hostname left behind would outlive Athena,
+     * and once its server is gone take every network's DNS with it. Only Athena's own value is replaced.
+     */
+    private fun restorePrivateDnsIfRemoved() {
+        val saved = privateDns ?: return
+        try {
+            val packageName = saved[0] ?: return
+            if (isInstalled(packageName)) return
+            val current = run(listOf("settings", "get", "global", PRIVATE_DNS_SPECIFIER))?.first?.trim()
+            if (current != saved[1]) return
+            putGlobal(PRIVATE_DNS_SPECIFIER, saved[3])
+            putGlobal(PRIVATE_DNS_MODE, saved[2])
+            Logger.warn("[Shizuku] $packageName was uninstalled: Private DNS put back to ${saved[2]}/${saved[3]}")
+        } catch (e: Exception) {
+            Logger.error("[Shizuku] Private DNS not put back after the uninstall: ${e.message}")
+        }
+    }
+
+    private fun putGlobal(key: String, value: String?) {
+        run(if (value == null) listOf("settings", "delete", "global", key) else listOf("settings", "put", "global", key, value))
+    }
+
     override fun executeCommand(command: String): String {
         return try {
             val parts = command.trim().split(Regex("\\s+"))
@@ -188,6 +266,9 @@ class ShizukuFirewallUserService(context: Context?) : IShizukuFirewallService.St
 
     companion object {
         private const val STALE_DELAY_MS = 1_500L
+        private const val UNINSTALL_CHECK_MS = 30_000L
+        private const val PRIVATE_DNS_MODE = "private_dns_mode"
+        private const val PRIVATE_DNS_SPECIFIER = "private_dns_specifier"
 
         const val KEY_USERS = "users"
         const val KEY_CHAIN_BEFORE = "chainBefore"

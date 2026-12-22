@@ -106,6 +106,9 @@ class PrivateDnsController(
     private var retryAt = 0L
     private var probedNetwork: Network? = null
     private var timer: Job? = null
+    // What the user service was last told to put back after an uninstall, and which binding of it
+    private var armed: List<String?>? = null
+    private var armedOn: FirewallBackend? = null
 
     // Main thread: the last state the network callback reported, so only changes wake the worker
     private var lastNetworkKey: String? = null
@@ -162,6 +165,7 @@ class PrivateDnsController(
             while (true) reasons += signal.tryReceive().getOrNull() ?: break
             try {
                 runOnce(reasons.joinToString(","))
+                armUninstallRestore()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -303,6 +307,25 @@ class PrivateDnsController(
             schedule(GRACE_MS)
         } else {
             scheduleRetry()
+        }
+    }
+
+    /**
+     * Android tells no app that it is being uninstalled, but Shizuku destroys Athena's user service when its APK is gone:
+     * the user service then puts back the user's Private DNS, while it runs (until a reboot or Shizuku stops).
+     */
+    private suspend fun armUninstallRestore() {
+        val backend = shizuku.userService() ?: return
+        val settings = load() ?: return
+        val values = listOf(settings.privateDnsApplied, settings.privateDnsPreviousMode, settings.privateDnsPreviousHost)
+        if (backend === armedOn && values == armed) return
+        try {
+            backend.setPrivateDnsRestore(context.packageName, values[0], values[1], values[2])
+            armed = values
+            armedOn = backend
+            Logger.debug { "[PrivateDns] uninstall restore armed host=${values[0]} previous=${values[1]}/${values[2]}" }
+        } catch (e: ShizukuBackendException) {
+            Logger.warn("[PrivateDns] uninstall restore not armed: ${e.message}")
         }
     }
 

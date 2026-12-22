@@ -18,4 +18,8 @@ interface IShizukuFirewallService {
 
     // Null on success, else the error
     String setChainEnabled(boolean enabled) = 9;
+
+    // Athena's Private DNS hostname (null: none) and the user's mode and hostname from before: put back by destroy() when
+    // Shizuku removes this service because packageName was uninstalled
+    void setPrivateDnsRestore(String packageName, String host, String previousMode, String previousHost) = 12;
 }
