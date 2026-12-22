@@ -591,7 +591,7 @@ private fun ProfessionalApplicationList(
     val iconRequest = rememberIconRequest(
         size = 38.dp - if (useDynamicIcons) 6.dp else 0.dp,
         useDynamicIcon = useDynamicIcons,
-        tintColor = MaterialTheme.colorScheme.primary
+        tintColor = MaterialTheme.colorScheme.onSurfaceVariant
     )
     val applicationIds = remember(rows) { rows.map { it.packageID } }
     val iconsCleared by viewModel.iconCache.cleared.collectAsState()
@@ -677,7 +677,7 @@ private fun ProfessionalApplicationItem(
             description = description,
             icon = icon?.let { IconType.BitmapIcon(it) },
             actionType = SettingType.CUSTOM,
-            circleWrapperColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            circleWrapperColor = MaterialTheme.colorScheme.secondaryContainer,
             circleWrapperSize = if (settingsViewModel.settings.value.useDynamicIcons) 6.dp else 0.dp,
             customButton = {
                 AccessControlButtons(
@@ -716,7 +716,7 @@ private fun AccessControlButtons(
         Icon(
             imageVector = Icons.Rounded.VpnLock,
             contentDescription = stringResource(R.string.home_bypassed),
-            tint = MaterialTheme.colorScheme.tertiary,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
                 .padding(horizontal = 12.dp)
                 .size(24.dp)
@@ -764,9 +764,9 @@ private fun AccessControlButtons(
 private fun getFirewallColor(isFirewallActive: FirewallStatus?): Color {
     return when (isFirewallActive) {
         null -> MaterialTheme.colorScheme.outline
-        FirewallStatus.ONLINE -> MaterialTheme.colorScheme.primary
+        FirewallStatus.ONLINE -> MaterialTheme.colorScheme.onSurfaceVariant
         FirewallStatus.OFFLINE -> MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.outline
     }
 }
 
@@ -819,7 +819,7 @@ private fun handleFirewallClick(homeViewModel: HomeViewModel, context: Context, 
 private fun getAccessControlTint(isAccessEnabled: Boolean): Color {
     // Blocked is the allowed colour at Material's "disabled" opacity: dimmer than allowed at every theme and system
     // contrast level (outlineVariant grows almost as bright as onSurface with Android's high contrast)
-    return if (isAccessEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    return if (isAccessEnabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
