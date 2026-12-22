@@ -34,10 +34,6 @@ class NetworkFilterImpl @Inject constructor(
         provider.networkFilterDao().deleteIp(ip)
     }
 
-    override suspend fun deleteIps() {
-        provider.networkFilterDao().deleteIps()
-    }
-
     override fun getAllIps(): Flow<List<Ip>> {
         return provider.networkFilterDao().getAllIps()
     }

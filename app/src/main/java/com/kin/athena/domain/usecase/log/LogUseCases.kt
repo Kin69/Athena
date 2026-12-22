@@ -19,7 +19,6 @@ package com.kin.athena.domain.usecase.log
 
 data class LogUseCases(
     val getLogs: GetLogs,
-    val deleteLog: DeleteLog,
     val addLog: AddLog,
     val getLog: GetLog,
     val deleteLogs: DeleteLogs,

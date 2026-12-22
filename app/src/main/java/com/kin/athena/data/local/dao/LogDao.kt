@@ -32,9 +32,6 @@ interface LogDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLogs(logs: List<Log>)
 
-    @Query("DELETE FROM logs WHERE id = :id")
-    suspend fun deleteLogById(id: Int)
-
     @Query("DELETE FROM logs")
     suspend fun deleteLogs()
 

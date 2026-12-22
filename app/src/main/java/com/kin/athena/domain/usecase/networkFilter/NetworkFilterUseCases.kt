@@ -21,5 +21,4 @@ data class NetworkFilterUseCases(
     val getIps: GetIps,
     val deleteIp: DeleteIp,
     val addIp: AddIp,
-    val deleteIps: DeleteIps,
 )

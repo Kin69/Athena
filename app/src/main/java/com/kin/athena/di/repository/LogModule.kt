@@ -22,7 +22,6 @@ import com.kin.athena.data.repository.LogRepositoryImpl
 import com.kin.athena.di.firewall.RulesModule.ApplicationScope
 import com.kin.athena.domain.repository.LogRepository
 import com.kin.athena.domain.usecase.log.AddLog
-import com.kin.athena.domain.usecase.log.DeleteLog
 import com.kin.athena.domain.usecase.log.DeleteLogs
 import com.kin.athena.domain.usecase.log.GetLog
 import com.kin.athena.domain.usecase.log.GetLogs
@@ -54,7 +53,6 @@ object LogModule {
     fun provideLogUseCases(repository: LogRepository): LogUseCases {
         return LogUseCases(
             getLogs = GetLogs(repository),
-            deleteLog = DeleteLog(repository),
             getLog = GetLog(repository),
             addLog = AddLog(repository),
             deleteLogs = DeleteLogs(repository),

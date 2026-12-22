@@ -32,9 +32,6 @@ interface NetworkFilterDao {
     @Query("DELETE FROM NetworkFilter WHERE ip = :ip")
     suspend fun deleteIp(ip: String)
 
-    @Query("DELETE FROM NetworkFilter")
-    suspend fun deleteIps()
-
     @Query("SELECT * FROM NetworkFilter")
     fun getAllIps(): Flow<List<Ip>>
 }

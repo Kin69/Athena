@@ -62,10 +62,6 @@ private val settingsFields = Settings::class.java.declaredFields.filterNot { Mod
 
 class SettingsRepositoryImpl(private val context: Context) : SettingsRepository {
 
-    override suspend fun saveSettings(settings: Settings) {
-        context.dataStore.edit { preferences -> preferences.write(settings) }
-    }
-
     override suspend fun loadSettings(): Settings {
         return context.dataStore.data.first().toSettings()
     }

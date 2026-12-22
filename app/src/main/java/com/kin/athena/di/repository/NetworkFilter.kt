@@ -22,7 +22,6 @@ import com.kin.athena.data.repository.NetworkFilterImpl
 import com.kin.athena.domain.repository.NetworkFilterRepository
 import com.kin.athena.domain.usecase.networkFilter.AddIp
 import com.kin.athena.domain.usecase.networkFilter.DeleteIp
-import com.kin.athena.domain.usecase.networkFilter.DeleteIps
 import com.kin.athena.domain.usecase.networkFilter.GetIps
 import com.kin.athena.domain.usecase.networkFilter.NetworkFilterUseCases
 import dagger.Module
@@ -47,7 +46,6 @@ object NetworkFilter {
             getIps = GetIps(repository),
             deleteIp = DeleteIp(repository),
             addIp = AddIp(repository),
-            deleteIps = DeleteIps(repository)
         )
     }
 }

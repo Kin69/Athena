@@ -32,14 +32,10 @@ interface ApplicationRepository {
 
     suspend fun updateApplication(application: Application)
 
-    suspend fun deleteApplication(application: Application)
-
     suspend fun getApplicationByID(packageId: String): Application?
 
     fun observeApplicationByID(packageId: String): Flow<Application?>
 
-    suspend fun isPackageIdExists(packageId: String): Boolean
-    
     suspend fun getAllPackageIds(): List<String>
 
     suspend fun getAccessRows(): List<AccessRow>

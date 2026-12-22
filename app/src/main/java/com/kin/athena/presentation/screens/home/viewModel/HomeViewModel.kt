@@ -572,13 +572,6 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun deleteApplication(application: Application) {
-        Logger.debug { "[UI] Delete application pkg=${application.packageID}" }
-        viewModelScope.launch {
-            applicationUseCases.deleteApplication.execute(application)
-        }
-    }
-
 
     fun retryRoot() {
         // Rules that could not be applied or removed are tried again; a refused su is asked again

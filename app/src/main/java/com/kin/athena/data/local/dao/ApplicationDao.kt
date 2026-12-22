@@ -18,7 +18,6 @@
 package com.kin.athena.data.local.dao
 
 import androidx.room.Dao
-import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -41,9 +40,6 @@ interface ApplicationDao {
     @Update
     suspend fun update(application: Application)
 
-    @Delete
-    suspend fun delete(application: Application)
-
     @Query("SELECT * FROM applications ORDER BY display_name COLLATE NOCASE")
     suspend fun getAllApplications(): List<Application>
 
@@ -52,9 +48,6 @@ interface ApplicationDao {
 
     @Query("SELECT * FROM applications WHERE package_id = :packageId")
     fun observeApplicationByID(packageId: String): Flow<Application?>
-
-    @Query("SELECT EXISTS(SELECT 1 FROM applications WHERE package_id = :packageId)")
-    suspend fun isPackageIdExists(packageId: String): Boolean
 
     @Query("SELECT package_id FROM applications")
     suspend fun getAllPackageIds(): List<String>

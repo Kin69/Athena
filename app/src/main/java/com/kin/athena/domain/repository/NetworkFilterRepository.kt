@@ -25,7 +25,5 @@ interface NetworkFilterRepository {
 
     suspend fun deleteIp(ip: String)
 
-    suspend fun deleteIps()
-
     fun getAllIps(): Flow<List<Ip>>
 }
