@@ -119,7 +119,6 @@
     <string name="error_dns_toggle_failed">Blokovanie DNS sa nepodarilo prepnúť</string>
     <string name="premium_code">Prémiový kód</string>
     <string name="premium_invalid_license">Neplatná licencia</string>
-    <string name="premium_purchase_title">Prémiové funkcie</string>
     <string name="premium_activation_success">Prémium bolo úspešne aktivované!</string>
     <string name="premium_feature_indicator">(Prémium)</string>
     <string name="premium_unlock_feature">Odomknúť %s</string>
@@ -257,7 +256,6 @@
     <string name="packet_time">Čas</string>
     <string name="settings_support_dev">ZĽAVA 20%% – %s</string>
     <string name="settings_all_premium">Všetky prémiové funkcie</string>
-    <string name="settings_fdroid_premium">Podporte vývoj cez Ko-fi a odomknite všetky prémiové funkcie!</string>
     <string name="settings_colors_option_theme">Motív</string>
     <string name="settings_behavior_option_system">Systémové aplikácie</string>
     <string name="settings_behavior_option_rules">Predvolené pravidlá</string>
@@ -450,9 +448,6 @@
     <string name="premium_kofi_description">Toto je prémiová funkcia. Podporte vývoj cez Ko-fi a odomknite %s aj všetky ostatné prémiové funkcie!</string>
     <string name="premium_lifetime">Doživotné prémium</string>
     <string name="premium_kofi_support">Podporiť cez Ko-fi</string>
-    <string name="premium_app_notifications_feature">Upozornenia aplikácií</string>
-    <string name="premium_dns_lists_feature">Zoznamy DNS</string>
-    <string name="premium_benefits">Výhody prémia</string>
     <string name="onboarding_tap_security">Pokračujte klepnutím na ikonu zabezpečenia</string>
     <string name="notification_install_channel">Upozornenia na inštalácie</string>
     <string name="notification_install_channel_desc">Upozornenia na inštalácie aplikácií</string>

@@ -70,7 +70,6 @@
     <string name="error_dns_toggle_failed">Det gick inte att ändra DNS-blockeringen</string>
     <string name="premium_code">Premiumkod</string>
     <string name="premium_invalid_license">Ogiltig licens</string>
-    <string name="premium_purchase_title">Premiumfunktioner</string>
     <string name="premium_activation_success">Premium har aktiverats!</string>
     <string name="premium_feature_indicator">(Premium)</string>
     <string name="premium_unlock_feature">Lås upp %s</string>
@@ -137,7 +136,6 @@
     <string name="packet_time">Tid</string>
     <string name="settings_support_dev">20%% rabatt – %s</string>
     <string name="settings_all_premium">Alla premiumfunktioner</string>
-    <string name="settings_fdroid_premium">Stöd utvecklingen via Ko-fi för att låsa upp alla premiumfunktioner!</string>
     <string name="settings_colors_option_theme">Tema</string>
     <string name="settings_behavior_option_system">Systemappar</string>
     <string name="settings_behavior_option_rules">Standardregler</string>
@@ -290,9 +288,6 @@
     <string name="premium_kofi_description">Det här är en premiumfunktion. Stöd utvecklingen via Ko-fi för att låsa upp %s och alla andra premiumfunktioner!</string>
     <string name="premium_lifetime">Premium på livstid</string>
     <string name="premium_kofi_support">Stöd via Ko-fi</string>
-    <string name="premium_app_notifications_feature">Appaviseringar</string>
-    <string name="premium_dns_lists_feature">DNS-listor</string>
-    <string name="premium_benefits">Premiumfördelar</string>
     <string name="onboarding_tap_security">Tryck på säkerhetsikonen för att fortsätta</string>
     <string name="notification_install_channel">Installationsaviseringar</string>
     <string name="notification_install_channel_desc">Aviseringar om appinstallationer</string>

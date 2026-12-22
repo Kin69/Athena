@@ -80,7 +80,6 @@
     <string name="error_dns_toggle_failed">ڈی این ایس بلاکنگ چلنے میں ناکامی</string>
     <string name="premium_code">پریمییم کوڈ</string>
     <string name="premium_invalid_license">نا جائز اجازه</string>
-    <string name="premium_purchase_title">پریمیم فیچرز</string>
     <string name="premium_activation_success">‫پریمیم کامیابی سے فعال ہو گیا!</string>
     <string name="premium_feature_indicator">(پریمیم)</string>
     <string name="premium_unlock_feature">‫%s کو کھو لیں</string>

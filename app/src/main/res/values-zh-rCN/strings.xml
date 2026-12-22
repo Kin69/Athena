@@ -66,7 +66,6 @@
     <string name="error_dns_toggle_failed">无法切换 DNS 拦截</string>
     <string name="premium_code">高级代码</string>
     <string name="premium_invalid_license">无效的许可证</string>
-    <string name="premium_purchase_title">高级功能</string>
     <string name="premium_activation_success">高级版已成功激活！</string>
     <string name="premium_feature_indicator">（高级版）</string>
     <string name="premium_unlock_feature">解锁 %s</string>
@@ -138,7 +137,6 @@
     <string name="packet_time">时间</string>
     <string name="settings_support_dev">20%% 折扣 - %s</string>
     <string name="settings_all_premium">所有高级功能</string>
-    <string name="settings_fdroid_premium">通过 Ko-fi 支持开发，解锁所有高级功能！</string>
     <string name="settings_colors_option_theme">主题</string>
     <string name="settings_behavior_option_system">系统应用</string>
     <string name="settings_behavior_option_rules">默认规则</string>
@@ -291,9 +289,6 @@
     <string name="premium_kofi_description">这是一项高级功能。通过 Ko-fi 支持开发，即可解锁 %s 及所有其他高级功能！</string>
     <string name="premium_lifetime">终身高级版</string>
     <string name="premium_kofi_support">通过 Ko-fi 支持</string>
-    <string name="premium_app_notifications_feature">应用通知</string>
-    <string name="premium_dns_lists_feature">DNS 列表</string>
-    <string name="premium_benefits">高级版权益</string>
     <string name="onboarding_tap_security">点击安全图标继续</string>
     <string name="notification_install_channel">安装通知</string>
     <string name="notification_install_channel_desc">应用安装通知</string>

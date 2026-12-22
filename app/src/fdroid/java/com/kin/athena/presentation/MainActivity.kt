@@ -41,9 +41,6 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.extensions.popUpToTop
-import com.kin.athena.data.service.billing.BillingProvider
-import com.kin.athena.data.service.billing.FDroidBillingManager
-import com.kin.athena.presentation.components.KofiFallbackDialog
 import com.kin.athena.presentation.theme.EasyWallTheme
 import com.kin.athena.presentation.navigation.AppNavHost
 import com.kin.athena.presentation.navigation.routes.HomeRoutes
@@ -56,7 +53,6 @@ import com.kin.athena.service.utils.manager.NetworkSpeedManager
 import com.kin.athena.exitIfRestrictedBackup
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.runBlocking
-import javax.inject.Inject
 
 
 var config = Configuration.load()
@@ -66,9 +62,6 @@ class MainActivity : AppCompatActivity() {
     private var settings: SettingsViewModel? = null
     private lateinit var navController: NavHostController
     
-    @Inject
-    lateinit var billingProvider: BillingProvider
-
     // The splash screen while it covers the app, and whether it is gone or may go; main thread only
     private var splashView: SplashScreenViewProvider? = null
     private var splashDone = false
@@ -197,22 +190,6 @@ class MainActivity : AppCompatActivity() {
                             homeViewModel = homeViewModel,
                             navController = navController
                         )
-                        
-                        // Show Ko-fi fallback dialog (F-Droid specific)
-                        billingProvider.getBillingInterface().let { billingInterface ->
-                            if (billingInterface is FDroidBillingManager) {
-                                if (billingInterface.showKofiDialog) {
-                                    KofiFallbackDialog(
-                                        onKofiClick = { 
-                                            billingInterface.handleKofiClick(this@MainActivity)
-                                        },
-                                        onDismiss = { 
-                                            billingInterface.dismissKofiDialog()
-                                        }
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
             }

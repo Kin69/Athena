@@ -66,7 +66,6 @@
     <string name="error_dns_toggle_failed">DNS-Blockierung konnte nicht umgeschaltet werden</string>
     <string name="premium_code">Premium-Code</string>
     <string name="premium_invalid_license">Ungültige Lizenz</string>
-    <string name="premium_purchase_title">Premium-Funktionen</string>
     <string name="premium_activation_success">Premium erfolgreich aktiviert!</string>
     <string name="premium_feature_indicator">(Premium)</string>
     <string name="premium_unlock_feature">Freischalten %s</string>
@@ -133,7 +132,6 @@
     <string name="packet_time">Zeit</string>
     <string name="settings_support_dev">20%% RABATT - %s</string>
     <string name="settings_all_premium">Alle Premium-Funktionen</string>
-    <string name="settings_fdroid_premium">Unterstütze die Entwicklung über Ko-fi, um alle Premium-Funktionen freizuschalten!</string>
     <string name="settings_colors_option_theme">Thema</string>
     <string name="settings_behavior_option_system">System-Apps</string>
     <string name="settings_behavior_option_rules">Standard-Regeln</string>
@@ -271,9 +269,6 @@
     <string name="premium_kofi_description">Dies ist eine Premium-Funktion. Unterstütze die Entwicklung über Ko-fi, um %s und alle anderen Premium-Funktionen freizuschalten!</string>
     <string name="premium_lifetime">Lebenslang Premium</string>
     <string name="premium_kofi_support">Über Ko-fi unterstützen</string>
-    <string name="premium_app_notifications_feature">App-Benachrichtigungen</string>
-    <string name="premium_dns_lists_feature">DNS-Listen</string>
-    <string name="premium_benefits">Premium-Vorteile</string>
     <string name="onboarding_tap_security">­Tippe auf das Sicherheitssymbol, um fortzufahren</string>
     <string name="notification_install_channel">Installations-Benachrichtigungen</string>
     <string name="notification_install_channel_desc">­Benachrichtigungen für App-Installationen</string>

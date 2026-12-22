@@ -71,7 +71,6 @@
     <string name="error_dns_toggle_failed">Échec de l’activation du blocage DNS</string>
     <string name="premium_code">Code Premium</string>
     <string name="premium_invalid_license">Licence Invalide</string>
-    <string name="premium_purchase_title">Fonctionnalités Premium</string>
     <string name="premium_activation_success">Activation premium réussie !</string>
     <string name="premium_feature_indicator">(Premium)</string>
     <string name="premium_unlock_feature">Déverrouiller %s</string>
@@ -138,7 +137,6 @@
     <string name="packet_time">Temps</string>
     <string name="settings_support_dev">-20%% - %s</string>
     <string name="settings_all_premium">Toutes les fonctionnalités premium</string>
-    <string name="settings_fdroid_premium">Soutenez le développement via Ko-fi pour débloquer toutes les fonctionnalités premium !</string>
     <string name="settings_colors_option_theme">Thème</string>
     <string name="settings_behavior_option_system">Applications système</string>
     <string name="settings_behavior_option_rules">Règles par défaut</string>
@@ -291,9 +289,6 @@
     <string name="premium_kofi_description">Ceci est une fonctionnalité premium. Soutenez le développement via Ko-fi pour déverrouiller %s et toutes les autres fonctionnalités premium !</string>
     <string name="premium_lifetime">Premium à vie</string>
     <string name="premium_kofi_support">Soutien via Ko-fi</string>
-    <string name="premium_app_notifications_feature">App Notifications</string>
-    <string name="premium_dns_lists_feature">Listes DNS</string>
-    <string name="premium_benefits">Avantages Premium</string>
     <string name="onboarding_tap_security">Appuyez sur l\'icône de sécurité pour continuer</string>
     <string name="notification_install_channel">Notifications d\'installation</string>
     <string name="notification_install_channel_desc">Notifications pour installations d\'applications</string>

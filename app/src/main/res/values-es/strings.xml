@@ -58,7 +58,6 @@
     <string name="error_vpn_not_running">La VPN no se está ejecutando</string>
     <string name="premium_code">Código Premium</string>
     <string name="premium_invalid_license">Licencia Inválida</string>
-    <string name="premium_purchase_title">Características Premium</string>
     <string name="premium_activation_success">¡Premium activado correctamente!</string>
     <string name="premium_feature_indicator">(Premium)</string>
     <string name="premium_unlock_only_feature">Desbloquear sólo esta característica</string>
@@ -101,7 +100,6 @@
     <string name="packet_dest_type">Tipo de destino</string>
     <string name="settings_support_dev">20%% de descuento - %s</string>
     <string name="settings_all_premium">Todas las funciones premium</string>
-    <string name="settings_fdroid_premium">¡Apoya el desarrollo a través de Ko-fi para desbloquear todas las funciones premium!</string>
     <string name="settings_colors_option_theme">Tema</string>
     <string name="settings_behavior_option_system">Aplicaciones del sistema</string>
     <string name="settings_behavior_option_rules">Reglas por defecto</string>
@@ -230,8 +228,6 @@
     <string name="premium_kofi_description">Esta es una función premium. ¡Apoya el desarrollo a través de Ko-fi para desbloquear %s y todas las demás funciones premium!</string>
     <string name="premium_lifetime">Premium de por vida</string>
     <string name="premium_kofi_support">Apoya a través de Ko-fi</string>
-    <string name="premium_app_notifications_feature">Notificaciones de la aplicación</string>
-    <string name="premium_benefits">Beneficios premium</string>
     <string name="onboarding_tap_security">Toque el icono de seguridad para continuar</string>
     <string name="notification_network_speed_channel">Monitor de velocidad de red</string>
     <string name="notification_network_speed_channel_desc">Muestra la velocidad de la red en tiempo real</string>
@@ -297,7 +293,6 @@
     <string name="privacy_lock_on_resume">Bloquear al reanudar</string>
     <string name="privacy_lock_on_resume_desc">Volver a cerrar cuando la aplicación regrese</string>
     <string name="privacy_arp_spoofing">Protección contra falsificación ARP</string>
-    <string name="premium_dns_lists_feature">Listas DNS</string>
     <string name="notification_install_channel">Notificaciones de instalación</string>
     <string name="notification_install_channel_desc">Notificaciones para instalaciones de la aplicación</string>
     <string name="details_pin">Fija la aplicación</string>
