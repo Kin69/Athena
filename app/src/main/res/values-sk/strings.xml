@@ -100,7 +100,6 @@
     <string name="dns_captive_portal_desc">Kým sa neprihlásite do siete (hotely, letiská), používať vlastné DNS danej Wi-Fi, aby sa prihlasovacia stránka mohla načítať.</string>
     <string name="dns_set_custom">Nastaviť vlastný server DNS</string>
     <string name="dns_invalid">Neplatné DNS</string>
-    <string name="dns_rebind_protection">Ochrana proti DNS rebindingu</string>
     <string name="dns_malware_protection">Ochrana pred malvérom</string>
     <string name="dns_social_media">Sociálne siete</string>
     <string name="dns_adult_content">Obsah pre dospelých</string>
@@ -429,8 +428,6 @@
     <string name="privacy_notification_buttons_desc">Zobrazovať v upozornení tlačidlá Pozastaviť filtrovanie a Zastaviť firewall. Fungujú aj bez zámku aplikácie.</string>
     <string name="privacy_block_port_80">Blokovať port 80</string>
     <string name="privacy_block_port_80_desc">Blokovať nešifrovanú prevádzku HTTP</string>
-    <string name="privacy_arp_spoofing">Ochrana proti ARP spoofingu</string>
-    <string name="privacy_in_development">Vo vývoji</string>
     <string name="privacy_passcode">Prístupový kód</string>
     <string name="backup_export">Exportovať zálohu</string>
     <string name="backup_export_desc">Zálohovať nastavenia, domény a zoznamy blokovaných</string>

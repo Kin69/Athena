@@ -53,7 +53,6 @@
     <string name="dns_custom">Anpassad DNS</string>
     <string name="dns_set_custom">Ange en egen DNS-server</string>
     <string name="dns_invalid">Ogiltig DNS</string>
-    <string name="dns_rebind_protection">Skydd mot DNS-återbindning</string>
     <string name="dns_malware_protection">Skydd mot skadlig kod</string>
     <string name="dns_social_media">Sociala medier</string>
     <string name="dns_adult_content">Vuxeninnehåll</string>
@@ -269,8 +268,6 @@
     <string name="privacy_lock_on_resume_desc">Lås igen när appen öppnas på nytt</string>
     <string name="privacy_block_port_80">Blockera port 80</string>
     <string name="privacy_block_port_80_desc">Blockera okrypterad HTTP-trafik</string>
-    <string name="privacy_arp_spoofing">Skydd mot ARP-förfalskning</string>
-    <string name="privacy_in_development">Under utveckling</string>
     <string name="privacy_passcode">Lösenkod</string>
     <string name="backup_export">Exportera säkerhetskopia</string>
     <string name="backup_export_desc">Säkerhetskopiera inställningar, domäner och blocklistor</string>

@@ -49,7 +49,6 @@
     <string name="dns_custom">Benutzerdefiniertes DNS</string>
     <string name="dns_set_custom">Lege deinen eigenen DNS-Server fest</string>
     <string name="dns_invalid">Ungültiges DNS</string>
-    <string name="dns_rebind_protection">DNS-Rebinding-Schutz</string>
     <string name="dns_malware_protection">Malware-Schutz</string>
     <string name="dns_social_media">Soziale Medien</string>
     <string name="dns_adult_content">Inhalte für Erwachsene</string>
@@ -258,8 +257,6 @@
     <string name="privacy_lock_on_resume_desc">Bei Rückkehr zur App erneut sperren</string>
     <string name="privacy_block_port_80">Port 80 blockieren</string>
     <string name="privacy_block_port_80_desc">Unverschlüsselten HTTP-Datenverkehr blockieren</string>
-    <string name="privacy_arp_spoofing">ARP-Spoofing-Schutz</string>
-    <string name="privacy_in_development">In Entwicklung</string>
     <string name="privacy_passcode">Zugangscode</string>
     <string name="privacy_authorize_passcode">Mit Zugangscode autorisieren</string>
     <string name="privacy_authorize_fingerprint">Mit Fingerabdruck autorisieren</string>

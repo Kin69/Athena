@@ -49,7 +49,6 @@
     <string name="dns_custom">自定义 DNS</string>
     <string name="dns_set_custom">设置您自己的 DNS 服务器</string>
     <string name="dns_invalid">无效的 DNS</string>
-    <string name="dns_rebind_protection">DNS 重绑定保护</string>
     <string name="dns_malware_protection">恶意软件保护</string>
     <string name="dns_social_media">社交媒体</string>
     <string name="dns_adult_content">成人内容</string>
@@ -270,8 +269,6 @@
     <string name="privacy_lock_on_resume_desc">应用返回时重新锁定</string>
     <string name="privacy_block_port_80">阻止端口 80</string>
     <string name="privacy_block_port_80_desc">阻止未加密的 HTTP 流量</string>
-    <string name="privacy_arp_spoofing">ARP 欺骗保护</string>
-    <string name="privacy_in_development">开发中</string>
     <string name="privacy_passcode">密码</string>
     <string name="backup_export">导出备份</string>
     <string name="backup_export_desc">备份设置、域名和屏蔽列表</string>

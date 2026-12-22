@@ -52,7 +52,6 @@
     <string name="dns_blocked_domains">Domínios Bloqueados</string>
     <string name="about_verified_build">Compilação oficial verificada!</string>
     <string name="about_build_type">Tipo de compilação</string>
-    <string name="dns_rebind_protection">Proteção contra DNS rebinding</string>
     <string name="about_latest_release">Lançamento mais recente</string>
     <string name="about_your_name">Vexzure99</string>
     <string name="blocklist_name_placeholder">Nome da lista de bloqueio (opcional)</string>
@@ -258,8 +257,6 @@
     <string name="privacy_lock_on_resume_desc">Bloquear novamente quando o aplicativo retornar</string>
     <string name="privacy_block_port_80">Bloquear porta 80</string>
     <string name="privacy_block_port_80_desc">Bloquear tráfego HTTP não criptografado</string>
-    <string name="privacy_arp_spoofing">Proteção contra falsificação de ARP</string>
-    <string name="privacy_in_development">Em desenvolvimento</string>
     <string name="privacy_passcode">Senha</string>
     <string name="privacy_authorize_passcode">Autorizar com código de acesso</string>
     <string name="privacy_authorize_fingerprint">Autenticar com impressão digital</string>

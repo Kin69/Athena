@@ -61,7 +61,6 @@
     <string name="dns_captive_portal_desc">وائی فائی کا اپنا ڈی این ایس استعمال کریں جب تک کہ آپ دوسرے نیٹ ورک (ہوٹل، ہوائی اڈے) میں سائن ان نہیں کرتے، تاکہ سائن ان صفحہ لوڈ ہو سکے۔</string>
     <string name="dns_set_custom">اپنا خود کا ڈی این ایس سرور رکھیں</string>
     <string name="dns_invalid">نا جائز ڈی این ایس</string>
-    <string name="dns_rebind_protection">ڈی این ایس ری بائنڈنگ سے تحفظ</string>
     <string name="dns_malware_protection">مالویئر سے تحفظ</string>
     <string name="dns_social_media">سوشل میڈیا</string>
     <string name="dns_adult_content">بالغوں کے لئے مواد</string>

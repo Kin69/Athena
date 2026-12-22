@@ -54,7 +54,6 @@
     <string name="dns_custom">DNS personnalisé</string>
     <string name="dns_set_custom">Définir votre propre serveur DNS</string>
     <string name="dns_invalid">DNS invalide</string>
-    <string name="dns_rebind_protection">Anti-rebinding DNS</string>
     <string name="dns_malware_protection">Protection Anti-malwares</string>
     <string name="dns_social_media">Réseaux sociaux</string>
     <string name="dns_adult_content">Contenu pour adultes</string>
@@ -270,8 +269,6 @@
     <string name="privacy_lock_on_resume_desc">Re-verrouiller quand l\'app revient</string>
     <string name="privacy_block_port_80">Bloquer le port 80</string>
     <string name="privacy_block_port_80_desc">Bloquer le trafic HTTP non chiffré</string>
-    <string name="privacy_arp_spoofing">Protection contre le spoofing ARP</string>
-    <string name="privacy_in_development">En développement</string>
     <string name="privacy_passcode">Code d\'accès</string>
     <string name="backup_export">Export Backup</string>
     <string name="backup_export_desc">Sauvegarde des paramètres, domaines et listes de blocage</string>

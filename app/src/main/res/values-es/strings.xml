@@ -42,7 +42,6 @@
     <string name="dns_custom">DNS Personalizado</string>
     <string name="dns_set_custom">Establece tu propio servidor DNS</string>
     <string name="dns_invalid">DNS inválido</string>
-    <string name="dns_rebind_protection">Protección contra Revinculación de DNS</string>
     <string name="dns_malware_protection">Protección contra Malware</string>
     <string name="dns_social_media">Redes sociales</string>
     <string name="dns_adult_content">Contenido para adultos</string>
@@ -211,7 +210,6 @@
     <string name="privacy_app_lock_desc">Requerir autenticación para abrir</string>
     <string name="privacy_block_port_80">Bloquear puerto 80</string>
     <string name="privacy_block_port_80_desc">Bloquear el tráfico HTTP no encriptado</string>
-    <string name="privacy_in_development">En desarrollo</string>
     <string name="privacy_passcode">Código de acceso</string>
     <string name="backup_export">Exportar copia de seguridad</string>
     <string name="backup_export_desc">Copia de seguridad de configuraciones, dominios y listas de bloqueo</string>
@@ -292,7 +290,6 @@
     <string name="privacy_app_lock">Bloqueo de la aplicación</string>
     <string name="privacy_lock_on_resume">Bloquear al reanudar</string>
     <string name="privacy_lock_on_resume_desc">Volver a cerrar cuando la aplicación regrese</string>
-    <string name="privacy_arp_spoofing">Protección contra falsificación ARP</string>
     <string name="notification_install_channel">Notificaciones de instalación</string>
     <string name="notification_install_channel_desc">Notificaciones para instalaciones de la aplicación</string>
     <string name="details_pin">Fija la aplicación</string>

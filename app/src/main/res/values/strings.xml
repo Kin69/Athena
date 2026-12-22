@@ -93,7 +93,6 @@
     <string name="dns_captive_portal_desc">Use the Wi-Fi\'s own DNS until you sign in to the network (hotels, airports), so the sign-in page can load.</string>
     <string name="dns_set_custom">Set your own DNS server</string>
     <string name="dns_invalid">Invalid DNS</string>
-    <string name="dns_rebind_protection">DNS rebinding protection</string>
     <string name="dns_malware_protection">Malware Protection</string>
     <string name="dns_social_media">Social Media</string>
     <string name="dns_adult_content">Adult Content</string>
@@ -412,8 +411,6 @@
     <string name="privacy_notification_buttons_desc">Show Pause filtering and Stop firewall in the notification. They work without the app lock.</string>
     <string name="privacy_block_port_80">Block Port 80</string>
     <string name="privacy_block_port_80_desc">Block unencrypted HTTP traffic</string>
-    <string name="privacy_arp_spoofing">ARP Spoofing Protection</string>
-    <string name="privacy_in_development">In Development</string>
     <string name="privacy_passcode">Passcode</string>
     <string name="backup_export">Export Backup</string>
     <string name="backup_export_desc">Backup settings, domains, and blocklists</string>
