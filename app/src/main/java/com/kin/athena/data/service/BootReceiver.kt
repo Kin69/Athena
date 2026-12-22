@@ -107,12 +107,14 @@ class BootReceiver : BroadcastReceiver() {
         val alwaysOn = if (mode == FirewallMode.VPN) firewallManager.isAlwaysOnApp() else false
         Logger.debug {
             "[Boot] source=${source.tag} startOnBoot=${settings.startOnBoot} mode=$mode wasOn=${settings.firewallRunning} " +
+                "unknown=${settings.firewallRunningUnknown} " +
                 "alwaysOn=${alwaysOn ?: "unknown"} speedMonitor=${settings.networkSpeedMonitor}"
         }
-        // Boot follows "start on boot"; an update restores the state from before it
+        // Boot follows "start on boot"; an update restores the state from before it. Root mode reads 1.80's from the kernel.
+        val resume = source == StartSource.UPDATE && mode == FirewallMode.ROOT && settings.firewallRunningUnknown
         val wanted = when (source) {
             StartSource.BOOT -> settings.startOnBoot
-            else -> settings.firewallRunning || alwaysOn == true
+            else -> settings.firewallRunning || alwaysOn == true || resume
         }
         if (!wanted) {
             Logger.debug { "[Boot] start source=${source.tag} result=${if (source == StartSource.BOOT) "start-on-boot-off" else "was-off"}" }
@@ -123,8 +125,8 @@ class BootReceiver : BroadcastReceiver() {
             FirewallMode.SHIZUKU -> Logger.debug { "[Boot] start source=${source.tag} result=skipped-shizuku" }
             FirewallMode.ROOT -> {
                 firewallManager.setFirewallMode(FirewallMode.ROOT)
-                val started = firewallManager.startFirewall(source)
-                Logger.debug { "[Boot] start source=${source.tag} mode=root result=${if (started) "requested" else "refused"}" }
+                val started = if (resume) firewallManager.resumeRoot(source) else firewallManager.startFirewall(source)
+                Logger.debug { "[Boot] start source=${source.tag} mode=root resume=$resume result=${if (started) "requested" else "refused"}" }
             }
             FirewallMode.VPN -> {
                 // At boot the system starts an Always-on VPN itself, at unlock. A second start would be harmless (the

@@ -133,6 +133,7 @@ class ShizukuBackendException(message: String, val dead: Boolean) : Exception(me
  * What the controller keeps in Settings. [owned] (OEM_DENY_3) is null until the first apply; [ownedMetered] and
  * [ownedWifi]: the app ids Athena put on the metered deny and handed to the network split; [updated]: Athena was
  * updated at least once, so an earlier version may have left deny bits that the first apply removes.
+ * [runStateUnknown]: the settings come from 1.80, which did not save whether the firewall ran ([wanted] is false).
  */
 data class StoredShizukuState(
     val wanted: Boolean,
@@ -140,7 +141,8 @@ data class StoredShizukuState(
     val chainFoundOff: Boolean,
     val updated: Boolean = true,
     val ownedMetered: Set<Int> = emptySet(),
-    val ownedWifi: Set<Int> = emptySet()
+    val ownedWifi: Set<Int> = emptySet(),
+    val runStateUnknown: Boolean = false
 ) {
     val ownsNothing: Boolean get() = owned.isNullOrEmpty() && ownedMetered.isEmpty() && ownedWifi.isEmpty()
 }
@@ -156,6 +158,8 @@ interface ShizukuRuleStore {
     suspend fun loadState(): StoredShizukuState?
     /** Writes the owned app ids and the chain flag durably before it returns; false if that failed */
     suspend fun saveState(transform: (StoredShizukuState) -> StoredShizukuState): Boolean
+    /** Saves whether 1.80's firewall ran, unless a start or stop decided since; false if that failed */
+    suspend fun saveRunState(running: Boolean): Boolean
 }
 
 /** What only runs while the Shizuku firewall is active: the package receiver and the periodic check. */
@@ -366,9 +370,12 @@ class ShizukuFirewallController(
     }
 
     private suspend fun runOnce(why: String, attempt: Int) {
-        val stored = store.loadState() ?: run {
+        var stored = store.loadState() ?: run {
             Logger.warn("[Shizuku] reconcile why=$why skipped: settings unreadable")
             return
+        }
+        if (stored.runStateUnknown && wantedOverride == null) {
+            stored = runStateFrom180(why) ?: return
         }
         val wanted = wantedOverride ?: stored.wanted
         _wanted.value = wanted
@@ -381,6 +388,42 @@ class ShizukuFirewallController(
         }
         val backend = prepare(wanted) ?: return
         if (wanted) apply(backend, stored, why, attempt) else release(backend, stored, why, attempt)
+    }
+
+    /**
+     * 1.80 did not save whether its firewall ran. Its start turned chain 3 (OEM_DENY_3) on and its stop turned it off,
+     * so the chain says it. Saved as the run state; the reconcile then takes over 1.80's blocks or stays off. Until
+     * Shizuku can be asked, the shield stays off and nothing is written.
+     */
+    private suspend fun runStateFrom180(why: String): StoredShizukuState? {
+        val running = if (sdkInt < MIN_SDK) {
+            false
+        } else {
+            if (!link.isBinderAlive() || link.serverVersion() < MIN_SHIZUKU_VERSION || !link.hasPermission()) {
+                Logger.warn("[Shizuku] reconcile why=$why: run state of 1.80 waits for Shizuku")
+                off()
+                return null
+            }
+            val backend = link.connected() ?: link.connect(timing.bindTimeoutMs) ?: run {
+                Logger.warn("[Shizuku] reconcile why=$why: run state of 1.80 not read, the user service did not connect")
+                off()
+                return null
+            }
+            val chain = try {
+                backend.snapshot(IntArray(0), IntArray(0), false).chain
+            } catch (e: ShizukuBackendException) {
+                Logger.warn("[Shizuku] reconcile why=$why: run state of 1.80 not read: ${e.message}")
+                FirewallChain.UNKNOWN
+            }
+            if (chain == FirewallChain.UNKNOWN) {
+                off()
+                return null
+            }
+            chain == 1
+        }
+        if (!store.saveRunState(running)) return null
+        Logger.warn("[Shizuku] reconcile why=$why run state of 1.80 from the chain: running=$running")
+        return store.loadState()
     }
 
     /** The user service, or null after publishing why there is none */

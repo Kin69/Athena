@@ -29,6 +29,9 @@ data class Settings(
     // it back) and its restarts after process death (elapsedRealtime, comma separated)
     val firewallRunning: Boolean = false,
     val vpnRestartTimes: String = "",
+    // Settings from 1.80, which did not save firewallRunning, in root or Shizuku mode: the firewall's first reconcile
+    // reads it from the kernel (1.80's rules or chain still in force) and clears this
+    val firewallRunningUnknown: Boolean = false,
     // Written by the VPN: its starts with IPv6 on that did not end in a stop (elapsedRealtime, comma separated), and the
     // Android build (Build.FINGERPRINT) that let IPv6 around it
     val ipv6Starts: String = "",

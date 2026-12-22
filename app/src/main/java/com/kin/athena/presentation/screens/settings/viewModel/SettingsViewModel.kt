@@ -224,6 +224,7 @@ class SettingsViewModel @Inject constructor(
     private suspend fun save(settings: Settings, ipv6Changed: Boolean = false) = preferenceUseCases.updateSettings.execute { stored ->
         settings.copy(
             firewallRunning = stored.firewallRunning,
+            firewallRunningUnknown = stored.firewallRunningUnknown,
             vpnRestartTimes = stored.vpnRestartTimes,
             allowIpv6 = if (ipv6Changed) settings.allowIpv6 else stored.allowIpv6,
             ipv6Starts = if (ipv6Changed) "" else stored.ipv6Starts,

@@ -17,7 +17,10 @@
 
 package com.kin.athena.data.repository
 
+import android.app.ActivityManager
 import android.content.Context
+import android.net.VpnService
+import android.os.Build
 import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
@@ -29,10 +32,11 @@ import com.kin.athena.domain.model.Settings
 import com.kin.athena.domain.repository.SettingsRepository
 import kotlinx.coroutines.flow.map
 import java.lang.reflect.Modifier
+import kotlin.math.abs
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
     AppConstants.DatabaseConstants.SETTINGS_DATABASE_NAME,
-    produceMigrations = { listOf(KeepFixedDnsMigration) }
+    produceMigrations = { context -> listOf(KeepFixedDnsMigration, FirewallRunningMigration(context)) }
 )
 
 /**
@@ -54,6 +58,70 @@ private object KeepFixedDnsMigration : DataMigration<Preferences> {
     }
 
     override suspend fun cleanUp() {}
+}
+
+/**
+ * 1.80 did not save whether the firewall ran (Settings.firewallRunning), which would read as off: an update would
+ * leave the firewall off, and root mode would even remove the rules 1.80 left in the kernel. Settings without the key
+ * get it once. A new install has no settings and keeps the default; a version that saved the key is never migrated.
+ * - Root and Shizuku mode: their blocks outlive the process, so firewallRunningUnknown has the firewall's first
+ *   reconcile read it from the kernel (RootFirewall, ShizukuFirewallController).
+ * - VPN mode: on if the old process was a foreground service (its VPN) when the update replaced it and Athena still
+ *   has the VPN consent. Android 10 and older keep no record of that: off, as 1.80 itself left it after an update.
+ */
+private class FirewallRunningMigration(private val context: Context) : DataMigration<Preferences> {
+    private val running = booleanPreferencesKey("firewallRunning")
+    private val unknown = booleanPreferencesKey("firewallRunningUnknown")
+
+    override suspend fun shouldMigrate(currentData: Preferences): Boolean {
+        return currentData.asMap().isNotEmpty() && !currentData.contains(running)
+    }
+
+    override suspend fun migrate(currentData: Preferences): Preferences {
+        // The mode as BootReceiver picks it
+        val kernel = currentData[booleanPreferencesKey("useRootMode")] == true || currentData[booleanPreferencesKey("useShizukuMode")] == true
+        if (kernel) Logger.warn("[Settings] Settings from before firewallRunning: root or Shizuku mode, read from the kernel")
+        val vpn = !kernel && vpnRanAtUpdate(currentData)
+        return currentData.toMutablePreferences().apply {
+            this[running] = vpn
+            if (kernel) this[unknown] = true
+        }
+    }
+
+    // The last death of Athena's main process happened at the update, as a foreground service, and the VPN consent is kept
+    private fun vpnRanAtUpdate(data: Preferences): Boolean {
+        // The speed monitor is a foreground service of its own
+        val speedMonitor = data[booleanPreferencesKey("networkSpeedMonitor")] == true
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || speedMonitor) {
+            Logger.warn("[Settings] Settings from before firewallRunning: vpn=false sdk=${Build.VERSION.SDK_INT} speedMonitor=$speedMonitor")
+            return false
+        }
+        return try {
+            val consent = VpnService.prepare(context) == null
+            val updatedAt = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+            val exit = context.getSystemService(ActivityManager::class.java)
+                ?.getHistoricalProcessExitReasons(null, 0, 0)
+                ?.firstOrNull { it.processName == context.packageName }
+            val atUpdate = exit != null && abs(exit.timestamp - updatedAt) <= UPDATE_WINDOW_MS
+            val foregroundService = exit?.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE
+            val ran = consent && atUpdate && foregroundService
+            Logger.warn(
+                "[Settings] Settings from before firewallRunning: vpn=$ran consent=$consent exitReason=${exit?.reason} " +
+                    "importance=${exit?.importance} msFromUpdate=${exit?.let { it.timestamp - updatedAt }}"
+            )
+            ran
+        } catch (e: Exception) {
+            Logger.error("Failed to read how the old version ended: ${e.message}", e)
+            false
+        }
+    }
+
+    override suspend fun cleanUp() {}
+
+    private companion object {
+        // The update stops the old process right before it records its time
+        const val UPDATE_WINDOW_MS = 60_000L
+    }
 }
 
 // Skips the compiler's static final fields, such as Compose's $stable. Writing one

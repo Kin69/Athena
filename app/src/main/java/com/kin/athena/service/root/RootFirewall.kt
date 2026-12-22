@@ -125,6 +125,15 @@ class RootFirewall(
 
     fun check() = request("check", 0)
 
+    /** Waits until the requests made so far have run. */
+    suspend fun awaitIdle() {
+        while (true) {
+            val job = synchronized(this) { pending } ?: return
+            job.join()
+            if (synchronized(this) { pending } === job) return
+        }
+    }
+
     override fun updateRules(application: Application?) = request("rules", RULES_DELAY_MS)
 
     override fun startService(context: Context) {
@@ -174,7 +183,11 @@ class RootFirewall(
     private suspend fun reconcile(whys: Set<String>) {
         val why = whys.joinToString(",")
         val startedAt = SystemClock.elapsedRealtime()
-        val settings = preferencesUseCases.loadSettings.execute().fold(ifSuccess = { it }, ifFailure = { return })
+        var settings = preferencesUseCases.loadSettings.execute().fold(ifSuccess = { it }, ifFailure = { return })
+        if (settings.firewallRunningUnknown && settings.useRootMode == true && wanted == null) {
+            if (RootShell.access.value != RootAccess.GRANTED && QUIET.containsAll(whys)) return
+            settings = runStateFrom180(why) ?: return
+        }
         val boot = bootId()
         // Rules applied in this boot may still be in the kernel; a version without the marker may have left some
         val applied = settings.rootRulesInstalled && settings.rootBootId == boot
@@ -194,6 +207,31 @@ class RootFirewall(
 
         val kernel = read() ?: return failRoot(on, "start" in whys, why)
         if (on) enforce(whys, settings, kernel, boot, startedAt) else remove(why, kernel, boot, startedAt)
+    }
+
+    /**
+     * 1.80 did not save whether its firewall ran. Its start put its chains behind OUTPUT and its stop flushed them, so
+     * the jump is in the kernel exactly when it ran. Saved as firewallRunning; the reconcile then replaces its rules
+     * with these in one table write, or removes what is left of them.
+     */
+    private suspend fun runStateFrom180(why: String): Settings? {
+        val kernel = read() ?: run {
+            failRoot(false, false, why)
+            return null
+        }
+        val running = RootRules.hasRules(kernel.v4)
+        preferencesUseCases.updateSettings.execute {
+            // A start or stop since then decided already
+            if (it.firewallRunningUnknown) it.copy(firewallRunning = running, firewallRunningUnknown = false) else it
+        }.fold(
+            ifSuccess = {},
+            ifFailure = {
+                Logger.error("Failed to save the run state of 1.80: ${it.message}")
+                return null
+            }
+        )
+        Logger.warn("RootFirewall: why=$why run state of 1.80 from the kernel: running=$running")
+        return preferencesUseCases.loadSettings.execute().fold(ifSuccess = { it }, ifFailure = { null })
     }
 
     private suspend fun enforce(whys: Set<String>, settings: Settings, before: Kernel, boot: String, startedAt: Long) {
