@@ -262,6 +262,8 @@ class SettingsViewModel @Inject constructor(
                     ifSuccess = {
                         // Root mode turned off: its rules go before another mode starts
                         if (oldSettings.useRootMode == true && newSettings.useRootMode != true) firewallManager.leaveRoot()
+                        // The same for Shizuku mode: its blocks and its Private DNS hostname
+                        if (oldSettings.useShizukuMode == true && newSettings.useShizukuMode != true) firewallManager.leaveShizuku()
 
                         // After the save: root mode reads the logs setting back from Settings
                         if (oldSettings.logs != newSettings.logs) firewallManager.updateLogs(newSettings.logs)

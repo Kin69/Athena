@@ -246,6 +246,11 @@ class FirewallManager @Inject constructor(
     /** Root mode was turned off in Settings: its rules go, whatever the shield shows. */
     fun leaveRoot() = rootFirewall.leave()
 
+    /** Shizuku mode was turned off in Settings: its blocks and Private DNS go, also while the shield shows OFF. */
+    fun leaveShizuku() {
+        if (shizukuController.wanted.value) shizukuController.setWanted(false)
+    }
+
     /** Debug: removes Athena's root rules, also any an earlier version left. */
     fun clearRoot() {
         setRunning(false)
