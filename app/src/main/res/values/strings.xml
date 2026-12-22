@@ -463,7 +463,6 @@
     <string name="domains_error_add">Failed to add domain: %1$s</string>
     <string name="domains_error_remove">Failed to remove domain: %1$s</string>
     <string name="domains_error_update">Failed to update domain: %1$s</string>
-    <string name="domains_error_delete">Failed to delete domains: %1$s</string>
     <string name="ip_delete_title">Delete IP Address</string>
     <string name="ip_delete_message">Are you sure you want to delete this IP address?</string>
     <string name="ip_ipv4_address">IPv4 Address</string>

@@ -18,10 +18,8 @@
 package com.kin.athena.data.repository
 
 import com.kin.athena.data.database.dao.CustomDomainDao
-import com.kin.athena.data.mapper.toDomain
 import com.kin.athena.data.mapper.toDomainList
 import com.kin.athena.data.mapper.toEntity
-import com.kin.athena.data.mapper.toEntityList
 import com.kin.athena.domain.model.CustomDomain
 import com.kin.athena.domain.repository.CustomDomainRepository
 import kotlinx.coroutines.flow.Flow
@@ -54,15 +52,6 @@ class CustomDomainRepositoryImpl @Inject constructor(
             .map { it.toDomainList() }
     }
 
-    override fun getAllDomains(): Flow<List<CustomDomain>> {
-        return customDomainDao.getAllDomains()
-            .map { it.toDomainList() }
-    }
-
-    override suspend fun getDomainById(id: Long): CustomDomain? {
-        return customDomainDao.getDomainById(id)?.toDomain()
-    }
-
     override suspend fun isDomainExists(domain: String, isAllowlist: Boolean): Boolean {
         return customDomainDao.isDomainExists(domain, isAllowlist)
     }
@@ -71,24 +60,8 @@ class CustomDomainRepositoryImpl @Inject constructor(
         return customDomainDao.insertDomain(domain.toEntity())
     }
 
-    override suspend fun insertDomains(domains: List<CustomDomain>) {
-        customDomainDao.insertDomains(domains.toEntityList())
-    }
-
-    override suspend fun updateDomain(domain: CustomDomain) {
-        customDomainDao.updateDomain(domain.toEntity())
-    }
-
     override suspend fun deleteDomain(domain: CustomDomain) {
         customDomainDao.deleteDomain(domain.toEntity())
-    }
-
-    override suspend fun deleteDomainById(id: Long) {
-        customDomainDao.deleteDomainById(id)
-    }
-
-    override suspend fun deleteAllDomainsByType(isAllowlist: Boolean) {
-        customDomainDao.deleteAllDomainsByType(isAllowlist)
     }
 
     override suspend fun updateDomainEnabled(id: Long, isEnabled: Boolean) {
@@ -101,13 +74,5 @@ class CustomDomainRepositoryImpl @Inject constructor(
 
     override suspend fun getBlocklistCount(): Int {
         return customDomainDao.getDomainCountByType(isAllowlist = false)
-    }
-
-    override suspend fun getEnabledAllowlistCount(): Int {
-        return customDomainDao.getEnabledDomainCountByType(isAllowlist = true)
-    }
-
-    override suspend fun getEnabledBlocklistCount(): Int {
-        return customDomainDao.getEnabledDomainCountByType(isAllowlist = false)
     }
 }

@@ -478,7 +478,6 @@
     <string name="domains_error_add">Doménu sa nepodarilo pridať: %1$s</string>
     <string name="domains_error_remove">Doménu sa nepodarilo odobrať: %1$s</string>
     <string name="domains_error_update">Doménu sa nepodarilo aktualizovať: %1$s</string>
-    <string name="domains_error_delete">Domény sa nepodarilo odstrániť: %1$s</string>
     <string name="ip_delete_title">Odstrániť IP adresu</string>
     <string name="ip_delete_message">Naozaj chcete odstrániť túto IP adresu?</string>
     <string name="ip_ipv4_address">Adresa IPv4</string>

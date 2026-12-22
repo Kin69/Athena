@@ -263,21 +263,6 @@ class DomainManagementViewModel @Inject constructor(
         }
     }
 
-    fun deleteAllDomainsByType(isAllowlist: Boolean) {
-        viewModelScope.launch {
-            try {
-                customDomainRepository.deleteAllDomainsByType(isAllowlist)
-                updateHosts()
-                loadCounts()
-                Logger.info("Deleted all ${if (isAllowlist) "allowlist" else "blocklist"} domains")
-                
-            } catch (e: Exception) {
-                Logger.error("Failed to delete all domains: ${e.message}", e)
-                _errorMessage.value = context.getString(R.string.domains_error_delete, e.message ?: "")
-            }
-        }
-    }
-
     private companion object {
         val SCHEME = Regex("^[a-z][a-z0-9+.-]*://")
 

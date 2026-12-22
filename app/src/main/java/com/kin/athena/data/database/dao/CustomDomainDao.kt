@@ -30,39 +30,18 @@ interface CustomDomainDao {
     @Query("SELECT * FROM custom_domains WHERE is_allowlist = :isAllowlist AND is_enabled = 1 ORDER BY created_at DESC")
     fun getEnabledDomainsByType(isAllowlist: Boolean): Flow<List<CustomDomainEntity>>
     
-    @Query("SELECT * FROM custom_domains ORDER BY created_at DESC")
-    fun getAllDomains(): Flow<List<CustomDomainEntity>>
-    
-    @Query("SELECT * FROM custom_domains WHERE id = :id")
-    suspend fun getDomainById(id: Long): CustomDomainEntity?
-    
     @Query("SELECT EXISTS(SELECT 1 FROM custom_domains WHERE domain = :domain AND is_allowlist = :isAllowlist)")
     suspend fun isDomainExists(domain: String, isAllowlist: Boolean): Boolean
     
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDomain(domain: CustomDomainEntity): Long
     
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertDomains(domains: List<CustomDomainEntity>)
-    
-    @Update
-    suspend fun updateDomain(domain: CustomDomainEntity)
-    
     @Delete
     suspend fun deleteDomain(domain: CustomDomainEntity)
-    
-    @Query("DELETE FROM custom_domains WHERE id = :id")
-    suspend fun deleteDomainById(id: Long)
-    
-    @Query("DELETE FROM custom_domains WHERE is_allowlist = :isAllowlist")
-    suspend fun deleteAllDomainsByType(isAllowlist: Boolean)
     
     @Query("UPDATE custom_domains SET is_enabled = :isEnabled WHERE id = :id")
     suspend fun updateDomainEnabled(id: Long, isEnabled: Boolean)
     
     @Query("SELECT COUNT(*) FROM custom_domains WHERE is_allowlist = :isAllowlist")
     suspend fun getDomainCountByType(isAllowlist: Boolean): Int
-    
-    @Query("SELECT COUNT(*) FROM custom_domains WHERE is_allowlist = :isAllowlist AND is_enabled = 1")
-    suspend fun getEnabledDomainCountByType(isAllowlist: Boolean): Int
 }

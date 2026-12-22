@@ -462,7 +462,6 @@
     <string name="domains_error_add">无法添加域名：%1$s</string>
     <string name="domains_error_remove">无法移除域名：%1$s</string>
     <string name="domains_error_update">无法更新域名：%1$s</string>
-    <string name="domains_error_delete">无法删除域名：%1$s</string>
     <string name="ip_delete_title">删除 IP 地址</string>
     <string name="ip_delete_message">确定要删除此 IP 地址吗？</string>
     <string name="ip_ipv4_address">IPv4 地址</string>

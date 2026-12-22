@@ -47,7 +47,3 @@ fun CustomDomain.toEntity(): CustomDomainEntity {
 fun List<CustomDomainEntity>.toDomainList(): List<CustomDomain> {
     return map { it.toDomain() }
 }
-
-fun List<CustomDomain>.toEntityList(): List<CustomDomainEntity> {
-    return map { it.toEntity() }
-}

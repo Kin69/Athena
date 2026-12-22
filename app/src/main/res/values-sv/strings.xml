@@ -462,7 +462,6 @@
     <string name="domains_error_add">Det gick inte att lägga till domänen: %1$s</string>
     <string name="domains_error_remove">Det gick inte att ta bort domänen: %1$s</string>
     <string name="domains_error_update">Det gick inte att uppdatera domänen: %1$s</string>
-    <string name="domains_error_delete">Det gick inte att ta bort domänerna: %1$s</string>
     <string name="ip_delete_title">Ta bort IP-adress</string>
     <string name="ip_delete_message">Vill du verkligen ta bort den här IP-adressen?</string>
     <string name="ip_ipv4_address">IPv4-adress</string>
