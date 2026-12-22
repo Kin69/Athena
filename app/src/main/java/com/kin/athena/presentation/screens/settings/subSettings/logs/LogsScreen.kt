@@ -30,7 +30,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.FileCopy
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Dns
@@ -43,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -391,39 +389,6 @@ fun StatsSection(networkStats: com.kin.athena.domain.model.NetworkStatsState) {
             },
             placeholderText = stringResource(R.string.logs_stats_info)
         )
-    }
-}
-
-@Composable
-fun LogsContent(logs: List<List<Log>>, context: Context, navController: NavController, iconCache: AppIconCache) {
-    if (logs.isEmpty()) {
-        MaterialPlaceholder(
-            placeholderIcon = {
-                Icon(
-                    imageVector = Icons.Rounded.FileCopy,
-                    contentDescription = null,
-                    modifier = Modifier.scale(2f),
-                    tint = MaterialTheme.colorScheme.outline
-                )
-            },
-            placeholderText = stringResource(R.string.logs_no_logs)
-        )
-    } else {
-        LazyColumn(
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-        ) {
-            items(logs) { logGroup ->
-                if (logGroup.firstOrNull()?.packageID != 0) {
-                    LogGroupCard(
-                        logGroup = logGroup,
-                        context = context,
-                        navController = navController,
-                        iconCache = iconCache
-                    )
-                }
-            }
-        }
     }
 }
 

@@ -18,65 +18,20 @@
 package com.kin.athena.presentation.screens.settings.subSettings.logs.components
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.kin.athena.R
 import com.kin.athena.core.utils.NumberFormatter
 import com.kin.athena.domain.model.NetworkStatsState
 import com.kin.athena.presentation.screens.settings.components.IconType
 import com.kin.athena.presentation.screens.settings.components.SettingType
 import com.kin.athena.presentation.screens.settings.components.SettingsBox
-import com.kin.athena.presentation.screens.settings.components.settingsContainer
 import com.kin.athena.presentation.screens.settings.components.settingsGroup
-
-/**
- * Extension function for LazyListScope that adds network statistics section.
- * Shows allowed requests, blocked requests, and total activity counts.
- * 
- * @param networkStats The current network statistics state containing counts and firewall status
- */
-fun LazyListScope.networkStatsSection(networkStats: NetworkStatsState) {
-    settingsContainer {
-        SettingsBox(
-            icon = IconType.VectorIcon(Icons.Rounded.CheckCircle),
-            title = stringResource(id = R.string.logs_allowed_requests),
-            description = stringResource(
-                id = R.string.logs_allowed_desc,
-                NumberFormatter.formatCount(networkStats.allowedCount)
-            ),
-            actionType = SettingType.TEXT,
-            customText = NumberFormatter.formatCount(networkStats.allowedCount)
-        )
-        
-        SettingsBox(
-            icon = IconType.VectorIcon(Icons.Rounded.Block),
-            title = stringResource(id = R.string.logs_blocked_requests),
-            description = stringResource(
-                id = R.string.logs_blocked_desc,
-                NumberFormatter.formatCount(networkStats.blockedCount)
-            ),
-            actionType = SettingType.TEXT,
-            customText = NumberFormatter.formatCount(networkStats.blockedCount)
-        )
-        
-        SettingsBox(
-            icon = IconType.VectorIcon(Icons.Rounded.Analytics),
-            title = stringResource(id = R.string.logs_total_activity),
-            description = getSessionDescription(networkStats),
-            actionType = SettingType.TEXT,
-            customText = NumberFormatter.formatCount(networkStats.totalCount)
-        )
-    }
-}
 
 /**
  * Standalone composable component that displays network statistics in a card format.
