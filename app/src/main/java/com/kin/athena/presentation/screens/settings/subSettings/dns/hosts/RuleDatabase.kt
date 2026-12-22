@@ -32,10 +32,6 @@ import javax.inject.Singleton
 class RuleDatabase {
 
     companion object {
-        private const val IPV4_LOOPBACK = "127.0.0.1"
-        private const val IPV6_LOOPBACK = "::1"
-        private const val NO_ROUTE = "0.0.0.0"
-
         // Process-wide because root mode has its own RuleDatabase
         private val parseLock = Mutex()
 
@@ -78,57 +74,6 @@ class RuleDatabase {
 
         // The first array of a HashList that gets [size] hashes again
         private fun room(size: Int): Int = if (size == 0) 0 else size + (size shr ROOM_SHIFT) + ROOM_MIN
-
-        @Deprecated("Use BlocklistParser.parseLine() instead")
-        fun parseLine(line: String): String? {
-            if (line.isEmpty() || line.isBlank()) {
-                return null
-            }
-
-            var endOfLine = line.indexOf('#')
-            if (endOfLine == -1) {
-                endOfLine = line.length
-            }
-
-            if (endOfLine <= 0) {
-                return null
-            }
-
-            var startOfHost = 0
-            val ipv4LoopbackIndex = line.lastIndexOf(IPV4_LOOPBACK)
-            if (ipv4LoopbackIndex != -1) {
-                startOfHost += (ipv4LoopbackIndex + IPV4_LOOPBACK.length)
-            }
-            if (startOfHost == 0) {
-                val ipv6LoopbackIndex = line.lastIndexOf(IPV6_LOOPBACK)
-                if (ipv6LoopbackIndex != -1) {
-                    startOfHost += (ipv6LoopbackIndex + IPV6_LOOPBACK.length)
-                }
-            }
-            if (startOfHost == 0) {
-                val noRouteIndex = line.lastIndexOf(NO_ROUTE)
-                if (noRouteIndex != -1) {
-                    startOfHost += (noRouteIndex + NO_ROUTE.length)
-                }
-            }
-
-            if (startOfHost >= endOfLine) {
-                return null
-            }
-
-            while (startOfHost < endOfLine && Character.isWhitespace(line[startOfHost])) {
-                startOfHost++
-            }
-            while (startOfHost < endOfLine && Character.isWhitespace(line[endOfLine - 1])) {
-                endOfLine--
-            }
-
-            val host = line.substring(startOfHost, endOfLine).lowercase()
-            if (host.isEmpty() || host.any { Character.isWhitespace(it) }) {
-                return null
-            }
-            return host
-        }
     }
 
     // Number of blocked names, shown on the DNS screen. Kept when the rules are dropped, see [release].
