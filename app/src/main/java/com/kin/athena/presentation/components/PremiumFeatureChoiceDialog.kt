@@ -107,23 +107,27 @@ fun PremiumFeatureChoiceDialog(
 
             settingsContainer {
                 if (BuildConfig.USE_PLAY_BILLING) {
-                    SettingsBox(
-                        title = stringResource(R.string.premium_just_feature, featureName),
-                        description = stringResource(R.string.premium_unlock_only_feature),
-                        icon = IconType.VectorIcon(Icons.Rounded.Lock),
-                        actionType = SettingType.CUSTOM,
-                        customAction = { _ ->
-                            onSingleFeaturePurchase()
-                            onDismiss()
-                        },
-                        customButton = {
-                            Text(
-                                text = singleFeaturePrice ?: "",
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    )
+                    // No price: Play has no such product (speed_notification) or answered no prices, so only the full
+                    // unlock is offered
+                    if (singleFeaturePrice != null) {
+                        SettingsBox(
+                            title = stringResource(R.string.premium_just_feature, featureName),
+                            description = stringResource(R.string.premium_unlock_only_feature),
+                            icon = IconType.VectorIcon(Icons.Rounded.Lock),
+                            actionType = SettingType.CUSTOM,
+                            customAction = { _ ->
+                                onSingleFeaturePurchase()
+                                onDismiss()
+                            },
+                            customButton = {
+                                Text(
+                                    text = singleFeaturePrice,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        )
+                    }
                     SettingsBox(
                         title = stringResource(R.string.premium_lifetime),
                         description = stringResource(R.string.settings_all_premium),
