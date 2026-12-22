@@ -25,27 +25,19 @@ object TcpConstants {
     const val MIN_HEADER_LENGTH_BYTES = 20
     const val OFFSET_SOURCE_PORT = 0
     const val OFFSET_DESTINATION_PORT = 2
-    const val OFFSET_SEQUENCE_NUMBER = 4
-    const val OFFSET_ACKNOWLEDGMENT_NUMBER = 8
     const val OFFSET_DATA_OFFSET_RESERVED_NS = 12
     const val OFFSET_FLAGS = 13
-    const val OFFSET_WINDOW_SIZE = 14
-    const val OFFSET_CHECKSUM = 16
-    const val OFFSET_URGENT_POINTER = 18
     const val OFFSET_OPTIONS = 20
 
     const val DATA_OFFSET_MASK = 0xF0
     const val DATA_OFFSET_SHIFT = 4
-    const val RESERVED_MASK = 0x0E
-    const val RESERVED_SHIFT = 1
-    const val NS_FLAG_MASK = 0x01
 
-    const val OPT_KIND_EOL: UByte = 0u
-    const val OPT_KIND_NOP: UByte = 1u
-    const val OPT_KIND_MSS: UByte = 2u
-    const val OPT_KIND_WINDOW_SCALE: UByte = 3u
-    const val OPT_KIND_SACK_PERMITTED: UByte = 4u
-    const val OPT_KIND_TIMESTAMP: UByte = 8u
+    const val OPT_KIND_EOL = 0
+    const val OPT_KIND_NOP = 1
+    const val OPT_KIND_MSS = 2
+    const val OPT_KIND_WINDOW_SCALE = 3
+    const val OPT_KIND_SACK_PERMITTED = 4
+    const val OPT_KIND_TIMESTAMP = 8
 
     const val OPT_LEN_MSS = 4
     const val OPT_LEN_WINDOW_SCALE = 3
@@ -66,208 +58,12 @@ enum class TCPFlag(val bitPosition: Int) {
     val flagValue: Int = 1 shl bitPosition
 }
 
-sealed class TCPOption {
-    abstract val kind: UByte
-    abstract val length: UByte
-    abstract fun serialize(buffer: ByteBuffer)
-
-    object EndOfOptionList : TCPOption() {
-        override val kind: UByte = TcpConstants.OPT_KIND_EOL
-        override val length: UByte = 1u
-        override fun serialize(buffer: ByteBuffer) {
-            buffer.put(kind.toByte())
-        }
-    }
-
-    object NoOperation : TCPOption() {
-        override val kind: UByte = TcpConstants.OPT_KIND_NOP
-        override val length: UByte = 1u
-        override fun serialize(buffer: ByteBuffer) {
-            buffer.put(kind.toByte())
-        }
-
-        override fun toString(): String = "NoOperation"
-    }
-
-    data class MaximumSegmentSize(val mss: UShort) : TCPOption() {
-        override val kind: UByte = TcpConstants.OPT_KIND_MSS
-        override val length: UByte = TcpConstants.OPT_LEN_MSS.toUByte()
-        override fun serialize(buffer: ByteBuffer) {
-            buffer.put(kind.toByte())
-            buffer.put(length.toByte())
-            buffer.putShort(mss.toShort())
-        }
-    }
-
-    data class WindowScale(val scaleFactor: UByte) : TCPOption() {
-        override val kind: UByte = TcpConstants.OPT_KIND_WINDOW_SCALE
-        override val length: UByte = TcpConstants.OPT_LEN_WINDOW_SCALE.toUByte()
-        override fun serialize(buffer: ByteBuffer) {
-            buffer.put(kind.toByte())
-            buffer.put(length.toByte())
-            buffer.put(scaleFactor.toByte())
-        }
-    }
-
-    object SACKPermitted : TCPOption() {
-        override val kind: UByte = TcpConstants.OPT_KIND_SACK_PERMITTED
-        override val length: UByte = TcpConstants.OPT_LEN_SACK_PERMITTED.toUByte()
-        override fun serialize(buffer: ByteBuffer) {
-            buffer.put(kind.toByte())
-            buffer.put(length.toByte())
-        }
-
-        override fun toString(): String = "SACKPermitted"
-    }
-
-    data class Timestamp(val tsValue: UInt, val tsEchoReply: UInt) : TCPOption() {
-        override val kind: UByte = TcpConstants.OPT_KIND_TIMESTAMP
-        override val length: UByte = TcpConstants.OPT_LEN_TIMESTAMP.toUByte()
-        override fun serialize(buffer: ByteBuffer) {
-            buffer.put(kind.toByte())
-            buffer.put(length.toByte())
-            buffer.putInt(tsValue.toInt())
-            buffer.putInt(tsEchoReply.toInt())
-        }
-    }
-
-    data class Unknown(
-        override val kind: UByte,
-        private val rawData: ByteArray
-    ) : TCPOption() {
-        override val length: UByte = (2 + rawData.size).toUByte()
-
-        override fun serialize(buffer: ByteBuffer) {
-            buffer.put(kind.toByte())
-            buffer.put(length.toByte())
-            buffer.put(rawData)
-        }
-
-        fun getData(): ByteArray = rawData.copyOf()
-
-        override fun equals(other: Any?): Boolean {
-            if (this === other) return true
-            if (javaClass != other?.javaClass) return false
-            other as Unknown
-            if (kind != other.kind) return false
-            if (!rawData.contentEquals(other.rawData)) return false
-            return true
-        }
-
-        override fun hashCode(): Int {
-            var result = kind.toInt()
-            result = 31 * result + rawData.contentHashCode()
-            return result
-        }
-    }
-
-    companion object {
-        fun parse(buffer: ByteBuffer): TCPOption {
-            if (!buffer.hasRemaining()) {
-                throw IllegalArgumentException("Buffer underflow: cannot read option kind.")
-            }
-
-            val kind = buffer.get().toUByte()
-
-            return when (kind) {
-                TcpConstants.OPT_KIND_EOL -> EndOfOptionList
-                TcpConstants.OPT_KIND_NOP -> NoOperation
-                else -> {
-                    if (!buffer.hasRemaining()) {
-                        throw IllegalArgumentException("Buffer underflow: cannot read option length for kind $kind.")
-                    }
-
-                    val length = buffer.get().toUByte()
-                    if (length < 2u) {
-                        throw IllegalArgumentException("Invalid option length $length for kind $kind (must be >= 2).")
-                    }
-
-                    val dataBytesLength = (length - 2u).toInt()
-                    if (buffer.remaining() < dataBytesLength) {
-                        throw IllegalArgumentException("Buffer underflow: option kind $kind, length $length, needs $dataBytesLength data bytes, found ${buffer.remaining()}.")
-                    }
-
-                    when (kind) {
-                        TcpConstants.OPT_KIND_MSS -> {
-                            if (length != TcpConstants.OPT_LEN_MSS.toUByte()) {
-                                throw IllegalArgumentException("MSS option length mismatch.")
-                            }
-                            MaximumSegmentSize(buffer.getShort().toUShort())
-                        }
-                        TcpConstants.OPT_KIND_WINDOW_SCALE -> {
-                            if (length != TcpConstants.OPT_LEN_WINDOW_SCALE.toUByte()) {
-                                throw IllegalArgumentException("WindowScale option length mismatch.")
-                            }
-                            WindowScale(buffer.get().toUByte())
-                        }
-                        TcpConstants.OPT_KIND_SACK_PERMITTED -> {
-                            if (length != TcpConstants.OPT_LEN_SACK_PERMITTED.toUByte()) {
-                                throw IllegalArgumentException("SACKPermitted option length mismatch.")
-                            }
-                            SACKPermitted
-                        }
-                        TcpConstants.OPT_KIND_TIMESTAMP -> {
-                            if (length != TcpConstants.OPT_LEN_TIMESTAMP.toUByte()) {
-                                throw IllegalArgumentException("Timestamp option length mismatch.")
-                            }
-                            Timestamp(buffer.getInt().toUInt(), buffer.getInt().toUInt())
-                        }
-                        else -> {
-                            val data = ByteArray(dataBytesLength)
-                            buffer.get(data)
-                            Unknown(kind, data)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
+/** The ports and flags of a TCP header, the only parts the rules read. */
 data class TCPHeader(
-    @Volatile var sourcePort: Int,
-    @Volatile var destinationPort: Int,
-    @Volatile var sequenceNumber: Long,
-    @Volatile var acknowledgmentNumber: Long,
-    @Volatile var isNS: Boolean = false,
-    @Volatile var flags: Set<TCPFlag> = emptySet(),
-    @Volatile var windowSize: Int,
-    @Volatile var checksum: Int,
-    @Volatile var urgentPointer: Int,
-    @Volatile var options: List<TCPOption> = emptyList()
+    val sourcePort: Int,
+    val destinationPort: Int,
+    val flags: Set<TCPFlag> = emptySet(),
 ) {
-    @get:Synchronized
-    var reserved: Int = 0
-        set(value) {
-            if (value < 0 || value > 7) throw IllegalArgumentException("Reserved field must be between 0 and 7 (3 bits).")
-            field = value
-        }
-
-    @get:Synchronized
-    val dataOffset: Int
-        get() {
-            var optionsLengthBytes = 0
-            for (option in options) {
-                optionsLengthBytes += when (option) {
-                    is TCPOption.EndOfOptionList, is TCPOption.NoOperation -> 1
-                    else -> option.length.toInt()
-                }
-            }
-            val paddedOptionsLength = (optionsLengthBytes + 3) / 4 * 4
-            val totalHeaderLengthBytes = TcpConstants.MIN_HEADER_LENGTH_BYTES + paddedOptionsLength
-            return totalHeaderLengthBytes / 4
-        }
-
-    @get:Synchronized
-    val headerLength: Int
-        get() = dataOffset * 4
-
-    @Synchronized
-    fun getMSS(): UShort? = options.filterIsInstance<TCPOption.MaximumSegmentSize>().firstOrNull()?.mss
-
-    @Synchronized
-    fun getWindowScaleFactor(): UByte? = options.filterIsInstance<TCPOption.WindowScale>().firstOrNull()?.scaleFactor
-
     companion object {
         // Rate limiting for malformed packet logging
         private var lastMalformedLogTime = 0L
@@ -292,6 +88,10 @@ data class TCPHeader(
             }
         }
         
+        /**
+         * Reads the header at the buffer's position and moves the position past it. A header that is too short, has a
+         * bad Data Offset or a malformed option throws IllegalArgumentException, so its packet is dropped.
+         */
         @Synchronized
         fun fromByteBuffer(buffer: ByteBuffer): TCPHeader {
             val originalPosition = buffer.position()
@@ -302,13 +102,9 @@ data class TCPHeader(
 
             val sourcePort = buffer.getShort(originalPosition + TcpConstants.OFFSET_SOURCE_PORT).toInt() and 0xFFFF
             val destinationPort = buffer.getShort(originalPosition + TcpConstants.OFFSET_DESTINATION_PORT).toInt() and 0xFFFF
-            val sequenceNumber = buffer.getInt(originalPosition + TcpConstants.OFFSET_SEQUENCE_NUMBER).toLong() and 0xFFFFFFFFL
-            val acknowledgmentNumber = buffer.getInt(originalPosition + TcpConstants.OFFSET_ACKNOWLEDGMENT_NUMBER).toLong() and 0xFFFFFFFFL
 
             val byte12 = buffer.get(originalPosition + TcpConstants.OFFSET_DATA_OFFSET_RESERVED_NS).toInt() and 0xFF
             val parsedDataOffset = (byte12 and TcpConstants.DATA_OFFSET_MASK) ushr TcpConstants.DATA_OFFSET_SHIFT
-            val parsedReserved = (byte12 and TcpConstants.RESERVED_MASK) ushr TcpConstants.RESERVED_SHIFT
-            val isNS = (byte12 and TcpConstants.NS_FLAG_MASK) != 0
 
             val flagsByte = buffer.get(originalPosition + TcpConstants.OFFSET_FLAGS).toInt() and 0xFF
             val parsedFlags = mutableSetOf<TCPFlag>()
@@ -317,10 +113,6 @@ data class TCPHeader(
                     parsedFlags.add(flag)
                 }
             }
-
-            val windowSize = buffer.getShort(originalPosition + TcpConstants.OFFSET_WINDOW_SIZE).toInt() and 0xFFFF
-            val checksum = buffer.getShort(originalPosition + TcpConstants.OFFSET_CHECKSUM).toInt() and 0xFFFF
-            val urgentPointer = buffer.getShort(originalPosition + TcpConstants.OFFSET_URGENT_POINTER).toInt() and 0xFFFF
 
             // Reject malformed packets with invalid Data Offset
             if (parsedDataOffset == 0) {
@@ -338,99 +130,54 @@ data class TCPHeader(
                 logMalformedPacket("Data Offset $parsedDataOffset: calculated header length $actualHeaderLengthBytes bytes is less than minimum ${TcpConstants.MIN_HEADER_LENGTH_BYTES} bytes", bufferCopy)
                 throw IllegalArgumentException("Malformed TCP packet: Data Offset $parsedDataOffset produces invalid header length")
             }
-            if (buffer.remaining() < actualHeaderLengthBytes - (buffer.position() - originalPosition)) {
+            if (buffer.remaining() < actualHeaderLengthBytes) {
                 throw IllegalArgumentException("Buffer remaining bytes (${buffer.remaining()}) insufficient for declared header length ($actualHeaderLengthBytes bytes) from current position.")
             }
 
-            val optionsList = mutableListOf<TCPOption>()
-            val optionsLengthBytes = actualHeaderLengthBytes - TcpConstants.MIN_HEADER_LENGTH_BYTES
-            if (optionsLengthBytes > 0) {
-                buffer.position(originalPosition + TcpConstants.OFFSET_OPTIONS)
-                val optionsBuffer = buffer.slice()
-                optionsBuffer.limit(optionsLengthBytes)
-                optionsBuffer.order(ByteOrder.BIG_ENDIAN)
-
-                parseOptions(optionsBuffer, optionsList)
-            }
+            checkOptions(buffer, originalPosition + TcpConstants.OFFSET_OPTIONS, originalPosition + actualHeaderLengthBytes)
 
             buffer.position(originalPosition + actualHeaderLengthBytes)
 
             return TCPHeader(
                 sourcePort = sourcePort,
                 destinationPort = destinationPort,
-                sequenceNumber = sequenceNumber,
-                acknowledgmentNumber = acknowledgmentNumber,
-                isNS = isNS,
                 flags = parsedFlags,
-                windowSize = windowSize,
-                checksum = checksum,
-                urgentPointer = urgentPointer,
-                options = optionsList.toList()
-            ).apply {
-                this.reserved = parsedReserved
-            }
+            )
         }
 
-        @Synchronized
-        private fun parseOptions(optionsBuffer: ByteBuffer, optionsList: MutableList<TCPOption>) {
-            while (optionsBuffer.hasRemaining()) {
-                val option = TCPOption.parse(optionsBuffer)
-                optionsList.add(option)
-                if (option is TCPOption.EndOfOptionList) {
-                    break
+        /**
+         * Checks the options in [from, to) without keeping them: up to an End of Option List, each must fit, and MSS,
+         * Window Scale, SACK Permitted and Timestamps must have their fixed length.
+         */
+        private fun checkOptions(buffer: ByteBuffer, from: Int, to: Int) {
+            var at = from
+            while (at < to) {
+                val kind = buffer.get(at++).toInt() and 0xFF
+                if (kind == TcpConstants.OPT_KIND_EOL) break
+                if (kind == TcpConstants.OPT_KIND_NOP) continue
+                if (at >= to) {
+                    throw IllegalArgumentException("Buffer underflow: cannot read option length for kind $kind.")
                 }
+                val length = buffer.get(at++).toInt() and 0xFF
+                if (length < 2) {
+                    throw IllegalArgumentException("Invalid option length $length for kind $kind (must be >= 2).")
+                }
+                val dataBytesLength = length - 2
+                if (to - at < dataBytesLength) {
+                    throw IllegalArgumentException("Buffer underflow: option kind $kind, length $length, needs $dataBytesLength data bytes, found ${to - at}.")
+                }
+                val expected = when (kind) {
+                    TcpConstants.OPT_KIND_MSS -> TcpConstants.OPT_LEN_MSS
+                    TcpConstants.OPT_KIND_WINDOW_SCALE -> TcpConstants.OPT_LEN_WINDOW_SCALE
+                    TcpConstants.OPT_KIND_SACK_PERMITTED -> TcpConstants.OPT_LEN_SACK_PERMITTED
+                    TcpConstants.OPT_KIND_TIMESTAMP -> TcpConstants.OPT_LEN_TIMESTAMP
+                    else -> length
+                }
+                if (length != expected) {
+                    throw IllegalArgumentException("Option kind $kind length mismatch.")
+                }
+                at += dataBytesLength
             }
         }
-    }
-
-    @Synchronized
-    fun toByteArray(): ByteArray {
-        val calculatedDataOffset = this.dataOffset
-        if (calculatedDataOffset < 5 || calculatedDataOffset > 15) {
-            throw IllegalStateException("Calculated Data Offset $calculatedDataOffset is out of TCP valid range (5-15).")
-        }
-        val totalHeaderLengthBytes = calculatedDataOffset * 4
-        val buffer = ByteBuffer.allocate(totalHeaderLengthBytes)
-        buffer.order(ByteOrder.BIG_ENDIAN)
-
-        buffer.putShort(sourcePort.toShort())
-        buffer.putShort(destinationPort.toShort())
-        buffer.putInt(sequenceNumber.toInt())
-        buffer.putInt(acknowledgmentNumber.toInt())
-
-        val byte12 = ((calculatedDataOffset and 0xF) shl TcpConstants.DATA_OFFSET_SHIFT) or
-                ((reserved and 0x7) shl TcpConstants.RESERVED_SHIFT) or
-                (if (isNS) TcpConstants.NS_FLAG_MASK else 0)
-        buffer.put(byte12.toByte())
-
-        var flagsByte = 0
-        flags.forEach { flag -> flagsByte = flagsByte or flag.flagValue }
-        buffer.put(flagsByte.toByte())
-
-        buffer.putShort(windowSize.toShort())
-        buffer.putShort(checksum.toShort())
-        buffer.putShort(urgentPointer.toShort())
-
-        var currentOptionsBytesCount = 0
-        options.forEach { opt ->
-            opt.serialize(buffer)
-            currentOptionsBytesCount += when (opt) {
-                is TCPOption.EndOfOptionList, is TCPOption.NoOperation -> 1
-                else -> opt.length.toInt()
-            }
-        }
-
-        val optionsAreaLength = totalHeaderLengthBytes - TcpConstants.MIN_HEADER_LENGTH_BYTES
-        var paddingBytesNeeded = optionsAreaLength - currentOptionsBytesCount
-        while (paddingBytesNeeded > 0) {
-            buffer.put(TcpConstants.OPT_KIND_NOP.toByte())
-            paddingBytesNeeded--
-        }
-
-        if (buffer.position() != totalHeaderLengthBytes) {
-            throw IllegalStateException("Serialization error: Buffer position ${buffer.position()} does not match calculated total header length $totalHeaderLengthBytes. Options written: $currentOptionsBytesCount, Padding: ${optionsAreaLength - currentOptionsBytesCount}.")
-        }
-
-        return buffer.array()
     }
 }
