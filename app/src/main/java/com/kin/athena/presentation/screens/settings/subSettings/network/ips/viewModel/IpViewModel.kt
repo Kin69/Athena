@@ -77,10 +77,8 @@ class IpViewModel @Inject constructor(
             try {
                 networkFilterUseCases.getIps.execute().fold(
                     ifSuccess = { flow ->
-                        flow?.collect { newIps ->
-                            if (newIps != null) {
-                                _ips.value = newIps
-                            }
+                        flow.collect { newIps ->
+                            _ips.value = newIps
                         }
                     }
                 )

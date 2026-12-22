@@ -77,12 +77,13 @@ class SettingsRepositoryImpl(private val context: Context) : SettingsRepository 
             field.isAccessible = true
             val key = field.name
             when (val value = field.get(settings)) {
-                is Boolean? -> value?.let { preferences[booleanPreferencesKey(key)] = it } ?: preferences.remove(booleanPreferencesKey(key))
-                is String? -> value?.let { preferences[stringPreferencesKey(key)] = it } ?: preferences.remove(stringPreferencesKey(key))
-                is Int? -> value?.let { preferences[intPreferencesKey(key)] = it } ?: preferences.remove(intPreferencesKey(key))
-                is Float? -> value?.let { preferences[floatPreferencesKey(key)] = it } ?: preferences.remove(floatPreferencesKey(key))
-                is Long? -> value?.let { preferences[longPreferencesKey(key)] = it } ?: preferences.remove(longPreferencesKey(key))
-                null -> preferences.remove(stringPreferencesKey(key))
+                // A key is found by its name whatever its type
+                null -> preferences.remove(booleanPreferencesKey(key))
+                is Boolean -> preferences[booleanPreferencesKey(key)] = value
+                is String -> preferences[stringPreferencesKey(key)] = value
+                is Int -> preferences[intPreferencesKey(key)] = value
+                is Float -> preferences[floatPreferencesKey(key)] = value
+                is Long -> preferences[longPreferencesKey(key)] = value
                 else -> throw IllegalArgumentException("Unsupported type: ${value.javaClass}")
             }
         }

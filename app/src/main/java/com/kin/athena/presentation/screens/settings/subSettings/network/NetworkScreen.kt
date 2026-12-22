@@ -67,7 +67,7 @@ fun NetworkScreen(
 ) {
     val context = LocalContext.current
     val networkViewModel = hiltViewModel<IpDialogViewModel>().apply {
-        updateIpv4DialogText(TextFieldValue(settings.settings.value.ipv4 ?: ""))
+        updateIpv4DialogText(TextFieldValue(settings.settings.value.ipv4))
     }
 
     SettingsScaffold(
@@ -144,13 +144,13 @@ fun NetworkScreen(
                     LaunchedEffect(Unit) {
                         networkViewModel.updateIpv4DialogText(
                             TextFieldValue(
-                                settings.settings.value.ipv4 ?: ""
+                                settings.settings.value.ipv4
                             )
                         )
                     }
                     IpDialog(
                         onExit = {
-                            networkViewModel.updateIpv4DialogText(TextFieldValue(settings.settings.value.ipv4?: ""))
+                            networkViewModel.updateIpv4DialogText(TextFieldValue(settings.settings.value.ipv4))
                             onExit()
                         },
                         textFieldValue = networkViewModel.dialogIpv4TextField.value,

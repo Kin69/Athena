@@ -228,7 +228,7 @@ class HomeViewModel @Inject constructor(
     fun updateFirewallStatus(value: FirewallStatus, serviceType: FirewallMode) {
         Logger.debug { "[UI] Firewall ${value.name()} requested mode=$serviceType current=${firewallManager.rulesLoaded.value.name()} by=${Logger.caller()}" }
         firewallManager.setFirewallMode(serviceType)
-        value?.let {
+        value.let {
             if (it.name() == FirewallStatus.ONLINE.name()) firewallManager.startFirewall() else if (it.name() == FirewallStatus.OFFLINE.name()) firewallManager.stopFirewall()
         }
     }

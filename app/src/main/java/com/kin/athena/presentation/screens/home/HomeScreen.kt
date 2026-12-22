@@ -462,7 +462,7 @@ private fun HomeScreenContent(
 
         is ApplicationListState.Success -> {
             if (!homeViewModel.windowDrawn.value) {
-                Unit
+                // Nothing until the window is drawn
             } else if (applicationState.applications.isEmpty() && searchQuery.isEmpty() && !applicationState.isRefreshing) {
                 // Never an empty area without a word: the filters hide every app
                 Box(modifier = Modifier.fillMaxSize().padding(24.dp).reportListDrawn(homeViewModel), contentAlignment = Alignment.Center) {

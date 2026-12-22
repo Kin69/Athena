@@ -158,9 +158,7 @@ class PlayStoreBillingManager(
         client.queryProductDetailsAsync(
             QueryProductDetailsParams.newBuilder().setProductList(products).build()
         ) { billingResult, productDetailsList -> onMain {
-            if (billingResult.responseCode == BillingClient.BillingResponseCode.OK &&
-                productDetailsList != null
-            ) {
+            if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
                 productDetailsList.productDetailsList.forEach { pd ->
                     productDetailsMap[pd.productId] = pd
                     val price = pd.oneTimePurchaseOfferDetails?.formattedPrice ?: "Price not available"
@@ -182,7 +180,7 @@ class PlayStoreBillingManager(
             client.queryPurchasesAsync(
                 QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build()
             ) { billingResult, purchases -> onMain {
-                if (billingResult.responseCode == BillingClient.BillingResponseCode.OK && purchases != null) {
+                if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
                     // Clear and rebuild owned products cache
                     ownedProducts.clear()
                     purchases.forEach { purchase ->
@@ -213,7 +211,7 @@ class PlayStoreBillingManager(
             client.queryPurchasesAsync(
                 QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build()
             ) { billingResult, purchases -> onMain {
-                if (billingResult.responseCode == BillingClient.BillingResponseCode.OK && purchases != null) {
+                if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
                     if (purchases.any { it.products.contains(productId) && it.purchaseState == Purchase.PurchaseState.PURCHASED }) {
                         Logger.info("$productId already owned")
                         pendingSuccessCallback?.invoke()
