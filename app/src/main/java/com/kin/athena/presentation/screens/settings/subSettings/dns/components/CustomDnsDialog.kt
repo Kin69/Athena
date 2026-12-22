@@ -41,6 +41,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.kin.athena.R
+import com.kin.athena.core.utils.extensions.toIpBytes
 import com.kin.athena.presentation.components.material.MaterialTextField
 import com.kin.athena.presentation.screens.settings.components.SettingDialog
 import com.kin.athena.service.vpn.network.util.NetworkConstants
@@ -61,19 +62,10 @@ fun CustomDnsDialog(
     var dns1v6 by remember { mutableStateOf(TextFieldValue(dns1v6Key ?: "")) }
     var dns2v6 by remember { mutableStateOf(TextFieldValue(dns2v6Key ?: "")) }
 
-    fun isValidIpv4(ip: String): Boolean {
-        val ipv4Regex = Regex(
-            "^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$"
-        )
-        return ipv4Regex.matches(ip)
-    }
+    // Numeric addresses only (String.toIpBytes never resolves a name); no zone id, a DNS server needs none
+    fun isValidIpv4(ip: String): Boolean = ':' !in ip && ip.toIpBytes()?.size == 4
 
-    fun isValidIpv6(ip: String): Boolean {
-        val ipv6Regex = Regex(
-            "^(([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|:((:[0-9a-fA-F]{1,4}){1,7}|:)|fe80:(:[0-9a-fA-F]{0,4}){0,4}%[0-9a-zA-Z]{1,}|::(ffff(:0{1,4}){0,1}:){0,1}((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\\.){3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])|([0-9a-fA-F]{1,4}:){1,4}:((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\\.){3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9]))$"
-        )
-        return ipv6Regex.matches(ip)
-    }
+    fun isValidIpv6(ip: String): Boolean = ':' in ip && '%' !in ip && ip.toIpBytes() != null
 
     SettingDialog(
         text = stringResource(R.string.dns_custom),
