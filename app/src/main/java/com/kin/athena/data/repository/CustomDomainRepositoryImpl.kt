@@ -67,12 +67,4 @@ class CustomDomainRepositoryImpl @Inject constructor(
     override suspend fun updateDomainEnabled(id: Long, isEnabled: Boolean) {
         customDomainDao.updateDomainEnabled(id, isEnabled)
     }
-
-    override suspend fun getAllowlistCount(): Int {
-        return customDomainDao.getDomainCountByType(isAllowlist = true)
-    }
-
-    override suspend fun getBlocklistCount(): Int {
-        return customDomainDao.getDomainCountByType(isAllowlist = false)
-    }
 }

@@ -41,7 +41,4 @@ interface CustomDomainDao {
     
     @Query("UPDATE custom_domains SET is_enabled = :isEnabled WHERE id = :id")
     suspend fun updateDomainEnabled(id: Long, isEnabled: Boolean)
-    
-    @Query("SELECT COUNT(*) FROM custom_domains WHERE is_allowlist = :isAllowlist")
-    suspend fun getDomainCountByType(isAllowlist: Boolean): Int
 }

@@ -37,8 +37,4 @@ interface CustomDomainRepository {
     suspend fun deleteDomain(domain: CustomDomain)
     
     suspend fun updateDomainEnabled(id: Long, isEnabled: Boolean)
-    
-    suspend fun getAllowlistCount(): Int
-    
-    suspend fun getBlocklistCount(): Int
 }
