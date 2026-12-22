@@ -112,20 +112,23 @@ fun SettingsScreen(
                         onClick = { navController.safeNavigate(SettingRoutes.Network.route) }
                     )
                 )
-                if (!isShizukuMode) {
-                    add(
-                        SettingSection(
-                            title = stringResource(id = R.string.settings_dns),
-                            features = listOf(
+                // Shizuku mode filters through Android's Private DNS
+                add(
+                    SettingSection(
+                        title = stringResource(id = R.string.settings_dns),
+                        features = if (isShizukuMode) {
+                            listOf(stringResource(id = R.string.settings_dns_option_block), stringResource(id = R.string.dns_private_dns))
+                        } else {
+                            listOf(
                                 stringResource(id = R.string.settings_dns_option_block),
                                 stringResource(id = R.string.settings_dns_option_hostname),
                                 stringResource(id = R.string.settings_dns_option_updates)
-                            ),
-                            icon = Icons.Rounded.Dns,
-                            onClick = { navController.safeNavigate(SettingRoutes.Dns.route) }
-                        )
+                            )
+                        },
+                        icon = Icons.Rounded.Dns,
+                        onClick = { navController.safeNavigate(SettingRoutes.Dns.route) }
                     )
-                }
+                )
             }
             SectionBlock(sections)
         }

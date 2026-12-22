@@ -28,6 +28,8 @@ import com.kin.athena.domain.model.HostsStatus
 import com.kin.athena.presentation.screens.settings.subSettings.dns.components.DownloadState
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.RuleDatabase
 import com.kin.athena.presentation.screens.settings.subSettings.dns.root.HostsManager
+import com.kin.athena.service.shizuku.PrivateDnsController
+import com.kin.athena.service.shizuku.PrivateDnsState
 import com.kin.athena.service.utils.manager.FirewallManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -46,10 +48,19 @@ class BlockListViewModel @Inject constructor(
     val firewallManager: FirewallManager,
     private val domainCacheService: DomainCacheService,
     hostsManager: HostsManager,
+    private val privateDnsController: PrivateDnsController,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
     // Root mode's hosts file
     val hostsStatus: StateFlow<HostsStatus> = hostsManager.status
+
+    // Shizuku mode's Private DNS
+    val privateDns: StateFlow<PrivateDnsState> = privateDnsController.state
+
+    /** After the hostname or the switches of Shizuku mode were saved */
+    fun onPrivateDnsChanged() = privateDnsController.onFilterChanged()
+
+    fun replaceOwnPrivateDns() = privateDnsController.replaceOwn()
     
     private val _downloadState = MutableStateFlow<DownloadState?>(null)
     val downloadState: StateFlow<DownloadState?> = _downloadState

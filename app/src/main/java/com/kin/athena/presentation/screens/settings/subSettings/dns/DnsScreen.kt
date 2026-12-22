@@ -55,6 +55,7 @@ import androidx.work.WorkManager
 import com.kin.athena.R
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.constants.AppConstants
+import com.kin.athena.core.utils.constants.PrivateDnsPresets
 import com.kin.athena.presentation.config
 import com.kin.athena.presentation.screens.settings.components.IconType
 import com.kin.athena.presentation.screens.settings.components.ListDialog
@@ -68,11 +69,13 @@ import com.kin.athena.presentation.navigation.routes.SettingRoutes
 import com.kin.athena.presentation.screens.settings.subSettings.dns.components.CustomBlocklistDialog
 import com.kin.athena.presentation.screens.settings.subSettings.dns.components.DownloadDialog
 import com.kin.athena.presentation.screens.settings.subSettings.dns.components.DownloadState
+import com.kin.athena.presentation.screens.settings.subSettings.dns.components.PrivateDnsDialog
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.HostState
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.RuleDatabaseUpdateWorker
 import com.kin.athena.domain.model.HostsStatus
 import com.kin.athena.presentation.screens.settings.subSettings.dns.viewModel.BlockListViewModel
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
+import com.kin.athena.service.shizuku.PrivateDnsState
 import com.kin.athena.service.vpn.network.util.NetworkConstants
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -93,6 +96,28 @@ fun DnsScreen(
     val context = LocalContext.current
     val hostsStatus by blockListViewModel.hostsStatus.collectAsState()
     val isRootMode = settings.settings.value.useRootMode == true
+    // Shizuku mode filters through Android's Private DNS: a hostname of the user's own, or the preset the switches pick
+    val isShizukuMode = settings.settings.value.useShizukuMode == true
+    val privateDns by blockListViewModel.privateDns.collectAsState()
+    val shizukuCategories = PrivateDnsPresets.parse(settings.settings.value.privateDnsCategories)
+    val presetSwitches = PrivateDnsPresets.available() && settings.settings.value.privateDnsCustomHost.isBlank()
+
+    fun switchState(listKey: String, vpnState: Boolean): Boolean =
+        if (isShizukuMode) PrivateDnsPresets.Category.valueOf(listKey) in shizukuCategories else vpnState
+
+    fun filterSwitch(listKey: String, vpnAction: (Boolean) -> Unit): (Boolean) -> Unit = { on ->
+        if (isShizukuMode) {
+            val category = PrivateDnsPresets.Category.valueOf(listKey)
+            var categories = if (on) shizukuCategories + category else shizukuCategories - category
+            // Ads Extreme is part of Ad Protection
+            if (category == PrivateDnsPresets.Category.AD_PROTECTION && !on) categories = categories - PrivateDnsPresets.Category.ADS_EXTREME
+            settings.update(settings.settings.value.copy(privateDnsCategories = PrivateDnsPresets.format(categories))) {
+                blockListViewModel.onPrivateDnsChanged()
+            }
+        } else {
+            vpnAction(on)
+        }
+    }
     val isDomainsLoading by blockListViewModel.isLoading.collectAsState()
     val isDomainsInitialized by blockListViewModel.isInitialized.collectAsState()
     val showDownloadDialog by blockListViewModel.showDownloadDialog.collectAsState()
@@ -301,7 +326,12 @@ fun DnsScreen(
         title = stringResource(id = R.string.settings_dns),
         onBackNavClicked = { navController.navigateUp() }
     ) {
-        settingsContainer {
+        if (isShizukuMode) {
+            settingsContainer {
+                PrivateDnsRows(settings, privateDns, presetSwitches, onChanged = { blockListViewModel.onPrivateDnsChanged() },
+                    onReplace = { blockListViewModel.replaceOwnPrivateDns() })
+            }
+        } else settingsContainer {
             // Root mode uses the network's DNS: the server picker is for VPN mode
             SettingsBox(
                 title = stringResource(R.string.dns_set_custom),
@@ -418,10 +448,11 @@ fun DnsScreen(
                 description = stringResource(id = R.string.dns_malware_protection_desc),
                 icon = IconType.VectorIcon(Icons.Rounded.Security),
                 actionType = SettingType.SWITCH,
-                variable = localSwitchStates["MALWARE_PROTECTION"]
+                isUsable = !isShizukuMode || presetSwitches,
+                variable = switchState("MALWARE_PROTECTION", localSwitchStates["MALWARE_PROTECTION"]
                     ?: (AppConstants.DnsBlockLists.MALWARE_PROTECTION.any { it in doneNames.value }
-                        || AppConstants.DnsBlockLists.Legacy.MALWARE_PROTECTION in doneNames.value),
-                onSwitchEnabled = {
+                        || AppConstants.DnsBlockLists.Legacy.MALWARE_PROTECTION in doneNames.value)),
+                onSwitchEnabled = filterSwitch("MALWARE_PROTECTION") {
                     updateList(it, AppConstants.DnsBlockLists.MALWARE_PROTECTION, "MALWARE_PROTECTION")
                 }
             )
@@ -430,10 +461,11 @@ fun DnsScreen(
                 description = stringResource(id = R.string.dns_ad_blocker_desc),
                 icon = IconType.VectorIcon(Icons.Rounded.AdsClick),
                 actionType = SettingType.SWITCH,
-                variable = localSwitchStates["AD_PROTECTION"]
+                isUsable = !isShizukuMode || presetSwitches,
+                variable = switchState("AD_PROTECTION", localSwitchStates["AD_PROTECTION"]
                     ?: (AppConstants.DnsBlockLists.AD_PROTECTION.any { it in doneNames.value }
-                        || AppConstants.DnsBlockLists.Legacy.AD_PROTECTION in doneNames.value),
-                onSwitchEnabled = {
+                        || AppConstants.DnsBlockLists.Legacy.AD_PROTECTION in doneNames.value)),
+                onSwitchEnabled = filterSwitch("AD_PROTECTION") {
                     if (!it) {
                         // If disabling ads protection, also disable ads extreme
                         localSwitchStates["ADS_EXTREME"] = false
@@ -444,7 +476,7 @@ fun DnsScreen(
             )
             
             // Ads Extreme setting - only show when Ad Protection is enabled
-            val isAdProtectionEnabled = localSwitchStates["AD_PROTECTION"]
+            val isAdProtectionEnabled = if (isShizukuMode) PrivateDnsPresets.Category.AD_PROTECTION in shizukuCategories else localSwitchStates["AD_PROTECTION"]
                 ?: (AppConstants.DnsBlockLists.AD_PROTECTION.any { it in doneNames.value }
                     || AppConstants.DnsBlockLists.Legacy.AD_PROTECTION in doneNames.value)
             
@@ -454,9 +486,10 @@ fun DnsScreen(
                     description = stringResource(id = R.string.dns_ads_extreme_desc),
                     icon = IconType.VectorIcon(Icons.Rounded.Hardware),
                     actionType = SettingType.SWITCH,
-                    variable = localSwitchStates["ADS_EXTREME"]
-                        ?: (AppConstants.DnsBlockLists.ADS_EXTREME.any { it in doneNames.value }),
-                    onSwitchEnabled = {
+                    isUsable = !isShizukuMode || presetSwitches,
+                    variable = switchState("ADS_EXTREME", localSwitchStates["ADS_EXTREME"]
+                        ?: (AppConstants.DnsBlockLists.ADS_EXTREME.any { it in doneNames.value })),
+                    onSwitchEnabled = filterSwitch("ADS_EXTREME") {
                         updateList(it, AppConstants.DnsBlockLists.ADS_EXTREME, "ADS_EXTREME")
                     }
                 )
@@ -466,10 +499,11 @@ fun DnsScreen(
                 description = stringResource(id = R.string.dns_block_trackers_desc),
                 icon = IconType.VectorIcon(Icons.Rounded.RemoveRedEye),
                 actionType = SettingType.SWITCH,
-                variable = localSwitchStates["PRIVACY_PROTECTION"]
+                isUsable = !isShizukuMode || presetSwitches,
+                variable = switchState("PRIVACY_PROTECTION", localSwitchStates["PRIVACY_PROTECTION"]
                     ?: (AppConstants.DnsBlockLists.PRIVACY_PROTECTION.any { it in doneNames.value }
-                        || AppConstants.DnsBlockLists.Legacy.PRIVACY_PROTECTION in doneNames.value),
-                onSwitchEnabled = {
+                        || AppConstants.DnsBlockLists.Legacy.PRIVACY_PROTECTION in doneNames.value)),
+                onSwitchEnabled = filterSwitch("PRIVACY_PROTECTION") {
                     updateList(it, AppConstants.DnsBlockLists.PRIVACY_PROTECTION, "PRIVACY_PROTECTION")
                 }
             )
@@ -480,10 +514,11 @@ fun DnsScreen(
                 description = stringResource(id = R.string.dns_social_media_desc),
                 icon = IconType.VectorIcon(Icons.AutoMirrored.Rounded.Message),
                 actionType = SettingType.SWITCH,
-                variable = localSwitchStates["SOCIAL_PROTECTION"]
+                isUsable = !isShizukuMode || presetSwitches,
+                variable = switchState("SOCIAL_PROTECTION", localSwitchStates["SOCIAL_PROTECTION"]
                     ?: (AppConstants.DnsBlockLists.SOCIAL_PROTECTION.any { it in doneNames.value }
-                        || AppConstants.DnsBlockLists.Legacy.SOCIAL_PROTECTION in doneNames.value),
-                onSwitchEnabled = {
+                        || AppConstants.DnsBlockLists.Legacy.SOCIAL_PROTECTION in doneNames.value)),
+                onSwitchEnabled = filterSwitch("SOCIAL_PROTECTION") {
                     updateList(it, AppConstants.DnsBlockLists.SOCIAL_PROTECTION, "SOCIAL_PROTECTION")
                 }
             )
@@ -492,10 +527,11 @@ fun DnsScreen(
                 description = stringResource(id = R.string.dns_block_adult),
                 icon = IconType.VectorIcon(Icons.Rounded.Man),
                 actionType = SettingType.SWITCH,
-                variable = localSwitchStates["ADULT_PROTECTION"]
+                isUsable = !isShizukuMode || presetSwitches,
+                variable = switchState("ADULT_PROTECTION", localSwitchStates["ADULT_PROTECTION"]
                     ?: (AppConstants.DnsBlockLists.ADULT_PROTECTION.any { it in doneNames.value }
-                        || AppConstants.DnsBlockLists.Legacy.ADULT_PROTECTION in doneNames.value),
-                onSwitchEnabled = {
+                        || AppConstants.DnsBlockLists.Legacy.ADULT_PROTECTION in doneNames.value)),
+                onSwitchEnabled = filterSwitch("ADULT_PROTECTION") {
                     updateList(it, AppConstants.DnsBlockLists.ADULT_PROTECTION, "ADULT_PROTECTION")
                 }
             )
@@ -504,10 +540,11 @@ fun DnsScreen(
                 description = stringResource(id = R.string.dns_block_gambling),
                 icon = IconType.VectorIcon(Icons.Rounded.Games),
                 actionType = SettingType.SWITCH,
-                variable = localSwitchStates["GAMBLING_PROTECTION"]
+                isUsable = !isShizukuMode || presetSwitches,
+                variable = switchState("GAMBLING_PROTECTION", localSwitchStates["GAMBLING_PROTECTION"]
                     ?: (AppConstants.DnsBlockLists.GAMBLING_PROTECTION.any { it in doneNames.value }
-                        || AppConstants.DnsBlockLists.Legacy.GAMBLING_PROTECTION in doneNames.value),
-                onSwitchEnabled = {
+                        || AppConstants.DnsBlockLists.Legacy.GAMBLING_PROTECTION in doneNames.value)),
+                onSwitchEnabled = filterSwitch("GAMBLING_PROTECTION") {
                     updateList(it, AppConstants.DnsBlockLists.GAMBLING_PROTECTION, "GAMBLING_PROTECTION")
                 }
             )
@@ -519,8 +556,9 @@ fun DnsScreen(
             
             SettingsBox(
                 title = customBlocklistTitle + " " + stringResource(id = R.string.premium_feature_indicator),
-                description = customBlocklistDescription,
+                description = if (isShizukuMode) stringResource(R.string.dns_vpn_mode_only) else customBlocklistDescription,
                 icon = IconType.VectorIcon(Icons.Rounded.Add),
+                isUsable = !isShizukuMode,
                 actionType = SettingType.CUSTOM,
                 customAction = { onExit ->
                     Logger.debug { "[UI] Custom blocklist action composable called" }
@@ -535,8 +573,9 @@ fun DnsScreen(
             )
             SettingsBox(
                 title = stringResource(R.string.dns_domain_management_title),
-                description = stringResource(R.string.dns_domain_management_desc),
+                description = stringResource(if (isShizukuMode) R.string.dns_vpn_mode_only else R.string.dns_domain_management_desc),
                 icon = IconType.VectorIcon(Icons.AutoMirrored.Rounded.List),
+                isUsable = !isShizukuMode,
                 actionType = SettingType.CUSTOM,
                 customAction = { onExit ->
                     navController.navigate(SettingRoutes.DomainManagement.route)
@@ -563,6 +602,8 @@ fun DnsScreen(
                 },
                 icon = IconType.VectorIcon(Icons.Rounded.Numbers),
                 actionType = SettingType.TEXT,
+                // No DNS passes through Athena in Shizuku mode
+                isEnabled = !isShizukuMode
             )
         }
     }
@@ -628,6 +669,62 @@ fun DnsScreen(
             onDismiss = { showPremiumDialog = false }
         )
     }
+}
+
+/** Shizuku mode: the Private DNS hostname with its state, the user's own Private DNS if kept, and what needs VPN mode. */
+@Composable
+private fun PrivateDnsRows(
+    settings: SettingsViewModel,
+    state: PrivateDnsState,
+    presetSwitches: Boolean,
+    onChanged: () -> Unit,
+    onReplace: () -> Unit
+) {
+    val customHost = settings.settings.value.privateDnsCustomHost
+    val host = customHost.ifBlank {
+        PrivateDnsPresets.forCategories(PrivateDnsPresets.parse(settings.settings.value.privateDnsCategories))?.host.orEmpty()
+    }
+    val label = PrivateDnsPresets.forHost(host)?.let { stringResource(R.string.dns_private_dns_preset, host, it.provider.label) } ?: host
+    SettingsBox(
+        title = stringResource(R.string.dns_private_dns),
+        description = when {
+            host.isEmpty() -> stringResource(R.string.dns_private_dns_not_set)
+            state is PrivateDnsState.Managed -> stringResource(R.string.dns_private_dns_managed)
+            state is PrivateDnsState.NeedsShizuku -> stringResource(R.string.dns_private_dns_needs_shizuku, label)
+            state is PrivateDnsState.Checking -> stringResource(R.string.dns_private_dns_checking, label)
+            state is PrivateDnsState.Active -> stringResource(R.string.dns_private_dns_active, label)
+            state is PrivateDnsState.Paused -> stringResource(R.string.dns_private_dns_paused, label)
+            // The row below says whose Private DNS is in use
+            state is PrivateDnsState.OwnInUse -> label
+            else -> stringResource(R.string.dns_private_dns_off, label)
+        },
+        icon = IconType.VectorIcon(Icons.Rounded.Dns),
+        actionType = SettingType.CUSTOM,
+        customAction = { onExit ->
+            PrivateDnsDialog(host = customHost, onExit = onExit) { newHost ->
+                settings.update(settings.settings.value.copy(privateDnsCustomHost = newHost)) { onChanged() }
+            }
+        }
+    )
+    // Kept until the user taps: never replaced without asking
+    if (state is PrivateDnsState.OwnInUse) {
+        SettingsBox(
+            title = stringResource(if (state.host != null) R.string.dns_private_dns_own else R.string.dns_private_dns_changed),
+            description = if (state.host != null) stringResource(R.string.dns_private_dns_own_desc, state.host, state.athenaHost)
+                else stringResource(R.string.dns_private_dns_changed_desc, state.athenaHost),
+            icon = IconType.VectorIcon(Icons.Rounded.Security),
+            actionType = SettingType.CUSTOM,
+            customAction = { onExit ->
+                onReplace()
+                onExit()
+            }
+        )
+    }
+    SettingsBox(
+        title = stringResource(R.string.dns_shizuku_mode),
+        description = stringResource(if (presetSwitches) R.string.dns_shizuku_limits_presets else R.string.dns_shizuku_limits),
+        actionType = SettingType.TEXT
+    )
 }
 
 @Composable

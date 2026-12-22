@@ -499,6 +499,25 @@
         <item quantity="one">%1$s domain blocked</item>
         <item quantity="other">%1$s domains blocked</item>
     </plurals>
+    <string name="dns_private_dns">Private DNS</string>
+    <string name="dns_private_dns_host">Private DNS hostname</string>
+    <string name="dns_private_dns_host_hint">The DNS-over-TLS hostname of a filtering DNS service, such as your NextDNS, AdGuard DNS or Control D profile. Athena sets it while the firewall is on and puts your previous Private DNS back when filtering stops. If you uninstall Athena while it filters, set Private DNS back in Android\'s network settings. Leave empty to remove it.</string>
+    <string name="dns_private_dns_host_invalid">Enter a hostname such as dns.example.com, without https:// or a path</string>
+    <string name="dns_private_dns_not_set">Not set. Tap to enter the hostname of a filtering DNS service</string>
+    <string name="dns_private_dns_off">%1$s. Used while the firewall is on</string>
+    <string name="dns_private_dns_needs_shizuku">%1$s. Start Shizuku so Athena may change Private DNS (needed once)</string>
+    <string name="dns_private_dns_managed">Private DNS is managed by your organization</string>
+    <string name="dns_private_dns_checking">%1$s. Checking on this network…</string>
+    <string name="dns_private_dns_active">%1$s. Filtering on this network</string>
+    <string name="dns_private_dns_paused">%1$s can\'t be reached on this network. Private DNS is on Automatic until it answers again</string>
+    <string name="dns_private_dns_own">Your own Private DNS is in use</string>
+    <string name="dns_private_dns_own_desc">%1$s. Tap to filter with %2$s instead. Yours comes back when filtering stops</string>
+    <string name="dns_private_dns_changed">Private DNS was changed in Android\'s settings</string>
+    <string name="dns_private_dns_changed_desc">Tap to filter with %1$s again</string>
+    <string name="dns_shizuku_limits">Shizuku mode filters with Android\'s Private DNS: choose what to block at your DNS service. Athena\'s lists (the switches below), custom blocklists, Domain Management, per-app DNS rules and DNS logs need VPN mode.</string>
+    <string name="dns_shizuku_limits_presets">Shizuku mode filters with Android\'s Private DNS: the switches pick a filtering DNS service. Custom blocklists, Domain Management, per-app DNS rules and DNS logs need VPN mode.</string>
+    <string name="dns_shizuku_mode">In Shizuku mode</string>
+    <string name="dns_vpn_mode_only">Needs VPN mode</string>
     <string name="dns_domains_updating">Updating domains…</string>
     <string name="dns_domains_loading">Loading domains…</string>
     <string name="dns_domains_none_loaded">No domains loaded</string>
