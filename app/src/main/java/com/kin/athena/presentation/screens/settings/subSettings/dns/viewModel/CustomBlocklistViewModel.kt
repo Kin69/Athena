@@ -69,14 +69,6 @@ sealed class DialogState {
     object Hidden : DialogState()
     object AddingNew : DialogState()
     data class Editing(val entry: BlocklistEntry) : DialogState()
-    object ImportingFromFile : DialogState()
-    object ImportingFromUrl : DialogState()
-}
-
-sealed class ImportSource {
-    object File : ImportSource()
-    object Clipboard : ImportSource()
-    data class Url(val url: String) : ImportSource()
 }
 
 @HiltViewModel
@@ -93,29 +85,11 @@ class CustomBlocklistViewModel @Inject constructor(
     private val _validationState = MutableStateFlow(BlocklistValidationState())
     val validationState: StateFlow<BlocklistValidationState> = _validationState.asStateFlow()
 
-    private val _presetBlocklists = MutableStateFlow<List<BlocklistEntry>>(emptyList())
-    val presetBlocklists: StateFlow<List<BlocklistEntry>> = _presetBlocklists.asStateFlow()
-
-    private val _importResults = MutableStateFlow<List<String>>(emptyList())
-    val importResults: StateFlow<List<String>> = _importResults.asStateFlow()
-
-    private val _isImporting = MutableStateFlow(false)
-    val isImporting: StateFlow<Boolean> = _isImporting.asStateFlow()
-
     private var validationJob: Job? = null
 
     private val _deletingItems = MutableStateFlow<Set<String>>(emptySet())
     val deletingItems: StateFlow<Set<String>> = _deletingItems.asStateFlow()
     
-    // No caching - always fetch fresh validation data
-
-    private val _categories = MutableStateFlow<Map<String, List<BlocklistEntry>>>(emptyMap())
-    val categories: StateFlow<Map<String, List<BlocklistEntry>>> = _categories.asStateFlow()
-
-    init {
-        loadPresetBlocklists()
-    }
-
     fun showAddDialog() {
         _dialogState.value = DialogState.AddingNew
         _currentEntry.value = BlocklistEntry(url = "")
@@ -128,19 +102,10 @@ class CustomBlocklistViewModel @Inject constructor(
         _validationState.value = entry.validationState
     }
 
-    fun showImportDialog(source: ImportSource) {
-        _dialogState.value = when (source) {
-            is ImportSource.File -> DialogState.ImportingFromFile
-            is ImportSource.Clipboard -> DialogState.ImportingFromUrl
-            is ImportSource.Url -> DialogState.ImportingFromUrl
-        }
-    }
-
     fun hideDialog() {
         _dialogState.value = DialogState.Hidden
         _currentEntry.value = null
         _validationState.value = BlocklistValidationState()
-        _importResults.value = emptyList()
     }
 
     fun updateCurrentEntry(entry: BlocklistEntry) {
@@ -370,76 +335,6 @@ class CustomBlocklistViewModel @Inject constructor(
         }
     }
 
-    private fun loadPresetBlocklists() {
-        val presets = listOf(
-            BlocklistEntry(
-                url = "https://someonewhocares.org/hosts/zero/hosts",
-                name = "Dan Pollock's Hosts",
-                description = context.getString(R.string.blocklist_preset_dan_desc),
-                category = "Popular",
-                entryCount = 13000
-            ),
-            BlocklistEntry(
-                url = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
-                name = "StevenBlack's Hosts",
-                description = context.getString(R.string.blocklist_preset_stevenblack_desc),
-                category = "Popular",
-                entryCount = 80000
-            ),
-            BlocklistEntry(
-                url = "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext",
-                name = "Peter Lowe's List",
-                description = context.getString(R.string.blocklist_preset_peterlowe_desc),
-                category = "Popular",
-                entryCount = 3500
-            ),
-            BlocklistEntry(
-                url = "https://raw.githubusercontent.com/AdguardTeam/AdguardFilters/master/BaseFilter/sections/adservers.txt",
-                name = "AdGuard Base Filter",
-                description = context.getString(R.string.blocklist_preset_adguard_base_desc),
-                category = "AdGuard",
-                entryCount = 1200
-            ),
-            BlocklistEntry(
-                url = "https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt",
-                name = "AdGuard DNS filter",
-                description = context.getString(R.string.blocklist_preset_adguard_dns_desc),
-                category = "AdGuard",
-                entryCount = 200000
-            )
-        )
-        _presetBlocklists.value = presets
-    }
-
-    fun importFromText(text: String) {
-        _isImporting.value = true
-        
-        viewModelScope.launch {
-            try {
-                val results = withContext(Dispatchers.IO) {
-                    parseBlocklistUrls(text)
-                }
-                _importResults.value = results
-                Logger.debug { "[Blocklist] Import from text found ${results.size} URLs" }
-            } finally {
-                _isImporting.value = false
-            }
-        }
-    }
-
-    private fun parseBlocklistUrls(text: String): List<String> {
-        val urlRegex = Regex(
-            "https?://[\\w.-]+(?:\\.[\\w\\.-]+)+[\\w\\-\\._~:/?#\\[\\]@!\\$&'\\(\\)\\*\\+,;=.]+",
-            RegexOption.IGNORE_CASE
-        )
-        
-        return urlRegex.findAll(text)
-            .map { it.value }
-            .filter { isValidUrl(it) }
-            .distinct()
-            .toList()
-    }
-
     fun getFormattedFileSize(bytes: Long?): String {
         if (bytes == null) return "Unknown size"
         
@@ -462,52 +357,6 @@ class CustomBlocklistViewModel @Inject constructor(
         return context.getString(R.string.blocklist_entries, NumberFormat.getIntegerInstance().format(rounded))
     }
 
-    fun exportBlocklistUrls(blocklists: List<String>): String {
-        return buildString {
-            appendLine("# Custom Blocklists - Exported on ${java.util.Date()}")
-            appendLine("# Generated by Athena DNS Blocker")
-            appendLine()
-            
-            blocklists.forEachIndexed { index, url ->
-                appendLine("# Blocklist ${index + 1}")
-                appendLine(url)
-                appendLine()
-            }
-        }
-    }
-
-    fun validateMultipleBlocklists(urls: List<String>) {
-        viewModelScope.launch {
-            urls.forEach { url ->
-                try {
-                    validateBlocklistUrl(url)
-                } catch (e: Exception) {
-                    // Log error but continue with other URLs
-                    Logger.debug(e) { "[Blocklist] Validation of $url failed" }
-                }
-            }
-        }
-    }
-
-    fun preloadBlocklistPreview(url: String, callback: (BlocklistValidationState) -> Unit) {
-        viewModelScope.launch {
-            try {
-                val result = withContext(Dispatchers.IO) {
-                    validateBlocklistUrl(url)
-                }
-                callback(result)
-            } catch (e: Exception) {
-                Logger.debug(e) { "[Blocklist] Preview of $url failed" }
-                callback(
-                    BlocklistValidationState(
-                        isValid = false,
-                        errorMessage = context.getString(R.string.blocklist_error_preview, e.message ?: "")
-                    )
-                )
-            }
-        }
-    }
-
     fun startDeletion(url: String) {
         Logger.debug { "[Blocklist] Deleting url=$url" }
         val current = _deletingItems.value.toMutableSet()
@@ -520,15 +369,6 @@ class CustomBlocklistViewModel @Inject constructor(
         val current = _deletingItems.value.toMutableSet()
         current.remove(url)
         _deletingItems.value = current
-    }
-
-    fun updateCategories(blocklists: List<BlocklistEntry>) {
-        val categorized = blocklists.groupBy { it.category }
-        _categories.value = categorized
-    }
-
-    fun getBlocklistByUrl(url: String, blocklists: List<BlocklistEntry>): BlocklistEntry? {
-        return blocklists.find { it.url == url }
     }
 
     fun createBlocklistEntry(url: String, name: String, category: String = "Custom"): BlocklistEntry {
@@ -565,12 +405,5 @@ class CustomBlocklistViewModel @Inject constructor(
         private const val ESTIMATE_SAMPLE_CHARS = 16 * 1024
         private val CONNECT_TIMEOUT_MILLIS = TimeUnit.SECONDS.toMillis(10).toInt()
         private val READ_TIMEOUT_MILLIS = TimeUnit.SECONDS.toMillis(30).toInt()
-
-        const val CATEGORY_POPULAR = "Popular"
-        const val CATEGORY_PRIVACY = "Privacy"
-        const val CATEGORY_SECURITY = "Security"
-        const val CATEGORY_ADBLOCK = "Ad Blocking"
-        const val CATEGORY_SOCIAL = "Social Media"
-        const val CATEGORY_CUSTOM = "Custom"
     }
 }

@@ -65,7 +65,6 @@ import com.kin.athena.presentation.screens.settings.components.SettingsScaffold
 import com.kin.athena.presentation.components.PremiumFeatureChoiceDialog
 import com.kin.athena.presentation.screens.settings.components.settingsContainer
 import com.kin.athena.presentation.navigation.routes.SettingRoutes
-import com.kin.athena.presentation.screens.settings.subSettings.dns.components.CustomBlocklistDialog
 import com.kin.athena.presentation.screens.settings.subSettings.dns.components.DownloadDialog
 import com.kin.athena.presentation.screens.settings.subSettings.dns.components.DownloadState
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.HostState

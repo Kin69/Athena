@@ -169,17 +169,9 @@
     <string name="blocklist_delete_confirm">¿Estás segurx de que quieres eliminar esta lista de bloqueo?</string>
     <string name="blocklist_add">Añadir lista de bloqueo</string>
     <string name="blocklist_edit">Editar lista de bloqueo</string>
-    <string name="blocklist_import_file">Importar desde archivo</string>
     <string name="blocklist_category">Categoría</string>
     <string name="blocklist_enter_url">Introduzca la URL para validar</string>
-    <string name="blocklist_import_title">Importar múltiples listas de bloqueo</string>
-    <string name="blocklist_paste_urls">Pegar las URL</string>
-    <string name="blocklist_paste_placeholder">Pegue las URL de la lista de bloqueo aquí…</string>
-    <string name="blocklist_parsing">Analizando URLs…</string>
-    <string name="blocklist_found_urls">Se encontraron %d URLs válidas</string>
-    <string name="blocklist_import_presets">Importar ajustes preestablecidos seleccionados</string>
     <string name="blocklist_entries">%1$s entradas</string>
-    <string name="blocklist_imported_category">Importada</string>
     <string name="download_processing">Procesando reglas…</string>
     <string name="download_please_wait">Porfavor, espere…</string>
     <string name="download_rules_downloaded">Reglas descargadas exitosamente</string>
@@ -247,10 +239,6 @@
     <string name="onboarding_tap_security">Toque el icono de seguridad para continuar</string>
     <string name="notification_network_speed_channel">Monitor de velocidad de red</string>
     <string name="notification_network_speed_channel_desc">Muestra la velocidad de la red en tiempo real</string>
-    <string name="blocklist_select_all">Seleccionar todo</string>
-    <string name="blocklist_deselect_all">Deseleccionar todo</string>
-    <string name="blocklist_import_multiple">Importar varias</string>
-    <string name="blocklist_import_selected">Importar seleccionadas (%1$d)</string>
     <string name="common_confirm">Confirmar</string>
     <string name="dns_blocking_title">Bloqueo DNS</string>
     <string name="dns_status_disabled">Bloqueo DNS Inhabilitado</string>
@@ -296,7 +284,6 @@
     <string name="permissions_grant_shizuku">Por favor, conceda el permiso de Shizuku en el diálogo del sistema</string>
     <string name="network_bypass_vpn">Bypassar el servidor de red virtual</string>
     <string name="vpn_service_running">Aplicar reglas</string>
-    <string name="blocklist_popular_presets">Listas populares de configuraciones predeterminadas</string>
     <string name="error_dns_toggle_failed">Falló al activar la bloqueo de DNS</string>
     <string name="behavior_root_disabled_message">Por favor, desactiva el Firewall primero para cambiar las configuraciones de raíz.</string>
     <string name="home_preparing_commands">Preparando comandos de firewall…</string>

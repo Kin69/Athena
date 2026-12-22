@@ -68,11 +68,6 @@
     <string name="dns_adult_content">بالغوں کے لئے مواد</string>
     <string name="dns_gambling">جوا</string>
     <string name="dns_blocked_domains">رد کردہ ڈومینز</string>
-    <string name="blocklist_import_multiple">متعدد در آمد کریں</string>
-    <string name="blocklist_popular_presets">پہلے سے بنی ہوئی مشہور فہرستیں</string>
-    <string name="blocklist_import_selected">‫منتخب کردہ در آمد کریں (%1$d)</string>
-    <string name="blocklist_select_all">سب منتخب کریں</string>
-    <string name="blocklist_deselect_all">سب غیر منتخب کریں</string>
     <string name="blocklist_name_placeholder">رد شدہ فہرست میں نام (اختیاری)</string>
     <string name="blocklist_validating">تصدیق جاری…</string>
     <string name="blocklist_valid">درست رد فہرست</string>

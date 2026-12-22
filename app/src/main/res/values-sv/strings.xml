@@ -60,11 +60,6 @@
     <string name="dns_adult_content">Vuxeninnehåll</string>
     <string name="dns_gambling">Hasardspel</string>
     <string name="dns_blocked_domains">Blockerade domäner</string>
-    <string name="blocklist_import_multiple">Importera flera</string>
-    <string name="blocklist_popular_presets">Populära förinställda listor</string>
-    <string name="blocklist_import_selected">Importera markerade (%1$d)</string>
-    <string name="blocklist_select_all">Markera alla</string>
-    <string name="blocklist_deselect_all">Avmarkera alla</string>
     <string name="blocklist_name_placeholder">Blocklistans namn (valfritt)</string>
     <string name="blocklist_validating">Validerar…</string>
     <string name="blocklist_valid">Giltig blocklista</string>
@@ -228,17 +223,9 @@
     <string name="blocklist_delete_confirm">Vill du verkligen ta bort den här blocklistan?</string>
     <string name="blocklist_add">Lägg till egen blocklista</string>
     <string name="blocklist_edit">Redigera blocklista</string>
-    <string name="blocklist_import_file">Importera från fil</string>
     <string name="blocklist_category">Kategori</string>
     <string name="blocklist_enter_url">Ange webbadress för validering</string>
-    <string name="blocklist_import_title">Importera flera blocklistor</string>
-    <string name="blocklist_paste_urls">Klistra in webbadresser</string>
-    <string name="blocklist_paste_placeholder">Klistra in blocklistornas webbadresser här…</string>
-    <string name="blocklist_parsing">Tolkar webbadresser…</string>
-    <string name="blocklist_found_urls">Hittade %d giltiga webbadresser</string>
-    <string name="blocklist_import_presets">Importera markerade förinställningar</string>
     <string name="blocklist_entries">%1$s poster</string>
-    <string name="blocklist_imported_category">Importerad</string>
     <string name="download_processing">Bearbetar regler…</string>
     <string name="download_please_wait">Vänta…</string>
     <string name="download_rules_downloaded">Reglerna har hämtats</string>
@@ -461,7 +448,6 @@
     <string name="notification_stop">Stoppa brandväggen</string>
     <string name="blocklist_validate_url">Kontrollera adressen</string>
     <string name="blocklist_select_category">Välj en kategori</string>
-    <string name="blocklist_paste">Klistra in</string>
     <string name="colors_swatch">Färg %1$d av %2$d</string>
     <string name="blocklist_entries_unknown">Okänt antal poster</string>
     <string name="logs_delete_all">Ta bort alla loggar</string>
@@ -503,15 +489,9 @@
     <string name="dns_domains_none_loaded">Inga domäner har lästs in</string>
     <string name="dns_downloading_rules">Hämtar regler</string>
     <string name="dns_custom_rules">Egna regler</string>
-    <string name="blocklist_preset_dan_desc">Omfattande lista för blockering av reklam och skadlig kod</string>
-    <string name="blocklist_preset_stevenblack_desc">Enhetlig värdfil med grundläggande skydd mot annonsprogram och skadlig kod</string>
-    <string name="blocklist_preset_peterlowe_desc">Blocklista för annonsservrar</string>
-    <string name="blocklist_preset_adguard_base_desc">AdGuards grundläggande filtreringsregler</string>
-    <string name="blocklist_preset_adguard_dns_desc">AdGuards filter för reklam och spårare, avsedda för DNS-blockering</string>
     <string name="blocklist_error_invalid_url">Ogiltigt format på webbadressen</string>
     <string name="blocklist_error_validation_failed">Valideringen misslyckades: %1$s</string>
     <string name="blocklist_error_too_large">Blocklistan är för stor (över 100 MB)</string>
     <string name="blocklist_error_network">Nätverksfel: %1$s</string>
     <string name="blocklist_error_validation">Valideringsfel: %1$s</string>
-    <string name="blocklist_error_preview">Förhandsgranskningen misslyckades: %1$s</string>
 </resources>

@@ -56,11 +56,6 @@
     <string name="dns_adult_content">成人内容</string>
     <string name="dns_gambling">赌博相关</string>
     <string name="dns_blocked_domains">已屏蔽的域名</string>
-    <string name="blocklist_import_multiple">批量导入</string>
-    <string name="blocklist_popular_presets">热门预设列表</string>
-    <string name="blocklist_import_selected">导入所选内容（%1$d）</string>
-    <string name="blocklist_select_all">全选</string>
-    <string name="blocklist_deselect_all">取消全选</string>
     <string name="blocklist_name_placeholder">屏蔽列表名称（选填）</string>
     <string name="blocklist_validating">正在验证…</string>
     <string name="blocklist_valid">有效的屏蔽列表</string>
@@ -229,17 +224,9 @@
     <string name="blocklist_delete_confirm">确定要删除此屏蔽列表吗？</string>
     <string name="blocklist_add">添加自定义屏蔽列表</string>
     <string name="blocklist_edit">编辑屏蔽列表</string>
-    <string name="blocklist_import_file">从文件导入</string>
     <string name="blocklist_category">类别</string>
     <string name="blocklist_enter_url">输入要验证的 URL</string>
-    <string name="blocklist_import_title">批量导入屏蔽列表</string>
-    <string name="blocklist_paste_urls">粘贴 URL</string>
-    <string name="blocklist_paste_placeholder">在此处粘贴屏蔽列表 URL…</string>
-    <string name="blocklist_parsing">正在解析 URL…</string>
-    <string name="blocklist_found_urls">找到 %d 个有效 URL</string>
-    <string name="blocklist_import_presets">导入所选预设</string>
     <string name="blocklist_entries">%1$s 个条目</string>
-    <string name="blocklist_imported_category">已导入</string>
     <string name="download_processing">正在处理规则…</string>
     <string name="download_please_wait">请稍候…</string>
     <string name="download_rules_downloaded">规则下载成功</string>
@@ -446,7 +433,6 @@
     <string name="notification_stop">停止防火墙</string>
     <string name="blocklist_validate_url">检查地址</string>
     <string name="blocklist_select_category">选择类别</string>
-    <string name="blocklist_paste">粘贴</string>
     <string name="colors_swatch">颜色 %1$d / %2$d</string>
     <string name="blocklist_entries_unknown">条目数量未知</string>
     <string name="lock_pin_wrong">PIN 码错误</string>
@@ -503,15 +489,9 @@
     <string name="dns_domains_none_loaded">未加载任何域名</string>
     <string name="dns_downloading_rules">正在下载规则</string>
     <string name="dns_custom_rules">自定义规则</string>
-    <string name="blocklist_preset_dan_desc">全面的广告和恶意软件屏蔽列表</string>
-    <string name="blocklist_preset_stevenblack_desc">包含基础广告软件和恶意软件的统一 hosts 文件</string>
-    <string name="blocklist_preset_peterlowe_desc">广告服务器屏蔽列表</string>
-    <string name="blocklist_preset_adguard_base_desc">AdGuard 基础过滤规则</string>
-    <string name="blocklist_preset_adguard_dns_desc">AdGuard 的广告和跟踪器过滤规则，专为 DNS 拦截设计</string>
     <string name="blocklist_error_invalid_url">无效的 URL 格式</string>
     <string name="blocklist_error_validation_failed">验证失败：%1$s</string>
     <string name="blocklist_error_too_large">屏蔽列表过大（超过 100 MB）</string>
     <string name="blocklist_error_network">网络错误：%1$s</string>
     <string name="blocklist_error_validation">验证错误：%1$s</string>
-    <string name="blocklist_error_preview">预览失败：%1$s</string>
 </resources>
