@@ -65,7 +65,7 @@ void log_android(int prio, const char *fmt, ...) {
     }
 }
 
-int is_event(int fd, short event) {
+static int is_event(int fd, short event) {
     struct pollfd p;
     p.fd = fd;
     p.events = event;

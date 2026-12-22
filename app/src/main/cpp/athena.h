@@ -545,9 +545,8 @@ void clear_sessions(const struct arguments *args, long long requested);
 void reset_uid_sessions(const struct arguments *args, const jint *uids, int count, long long requested);
 void reset_sessions_before(const struct arguments *args, long long before, long long requested);
 
-int check_icmp_session(const struct arguments *args, struct ng_session *s);
+int check_icmp_session(struct ng_session *s);
 
-uint16_t get_mtu();
 
 uint16_t get_default_mss(int version);
 
@@ -618,7 +617,7 @@ void nat_event(const struct arguments *args, const struct epoll_event *ev, int e
 int nat_check(const struct arguments *args, int epoll_fd);
 int nat_reset(const struct arguments *args, const jint *uids, int count, long long before, int all);
 void nat_finish(struct nat_table *t, struct nat_entry *e, int abort, int epoll_fd, const char *why);
-int nat_set_events(struct nat_table *t, struct nat_entry *e, int i, uint32_t events, int epoll_fd);
+int nat_set_events(struct nat_entry *e, int i, uint32_t events, int epoll_fd);
 int nat_dns_start(const struct arguments *args, struct nat_entry *e);
 int nat_dns_pump(const struct arguments *args, struct nat_table *t, struct nat_entry *e, int epoll_fd);
 uint32_t nat_dns_waiting(const struct nat_entry *e, int i);

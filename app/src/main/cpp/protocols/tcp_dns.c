@@ -386,7 +386,7 @@ int nat_dns_pump(const struct arguments *args, struct nat_table *t, struct nat_e
             events |= EPOLLIN;
         if (nat_dns_waiting(e, i) > 0)
             events |= EPOLLOUT;
-        if (nat_set_events(t, e, i, events, epoll_fd)) {
+        if (nat_set_events(e, i, events, epoll_fd)) {
             nat_finish(t, e, 1, epoll_fd, "epoll");
             return 0;
         }

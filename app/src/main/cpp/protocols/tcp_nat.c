@@ -433,7 +433,7 @@ static void nat_refuse(const struct arguments *args, const uint8_t *pkt, size_t 
     }
 }
 
-int nat_set_events(struct nat_table *t, struct nat_entry *e, int i, uint32_t events, int epoll_fd) {
+int nat_set_events(struct nat_entry *e, int i, uint32_t events, int epoll_fd) {
     if (e->fd[i] < 0 || e->hup[i])
         return 0;
     if (e->registered[i] && e->events[i] == events)
@@ -711,7 +711,7 @@ static void nat_from_app(const struct arguments *args, struct nat_table *t, stru
             return;
         }
 
-        if (nat_set_events(t, e, NAT_UP, EPOLLOUT | EPOLLERR, epoll_fd)) {
+        if (nat_set_events(e, NAT_UP, EPOLLOUT | EPOLLERR, epoll_fd)) {
             nat_free(t, e, epoll_fd);
             return;
         }
@@ -838,7 +838,7 @@ static void nat_connected(const struct arguments *args, struct nat_table *t, str
     // Upstream is connected: the held SYN goes to the kernel listener. The upstream socket is not read until the
     // listener accepted, its errors still come (EPOLLERR and EPOLLHUP are always reported).
     e->state = NAT_FORWARDED;
-    if (nat_set_events(t, e, NAT_UP, 0, epoll_fd)) {
+    if (nat_set_events(e, NAT_UP, 0, epoll_fd)) {
         nat_finish(t, e, 1, epoll_fd, "epoll");
         return;
     }
@@ -1031,7 +1031,7 @@ static void nat_pump(const struct arguments *args, struct nat_table *t, struct n
         // Peeked bytes stay readable: only new ones wake the sniff (edge-triggered), and a half-close ends it
         if (i == NAT_APP && e->sniff && (events & EPOLLIN))
             events |= EPOLLET | EPOLLRDHUP;
-        if (nat_set_events(t, e, i, events, epoll_fd)) {
+        if (nat_set_events(e, i, events, epoll_fd)) {
             nat_finish(t, e, 1, epoll_fd, "epoll");
             return;
         }
@@ -1051,7 +1051,7 @@ static void nat_early_connect(const struct arguments *args, struct nat_table *t,
     e->state = NAT_UPCONNECT;
     e->time = time(NULL);
     // The app's socket is not read while upstream connects, its errors still come
-    if (nat_set_events(t, e, NAT_UP, EPOLLOUT | EPOLLERR, epoll_fd) || nat_set_events(t, e, NAT_APP, EPOLLERR, epoll_fd))
+    if (nat_set_events(e, NAT_UP, EPOLLOUT | EPOLLERR, epoll_fd) || nat_set_events(e, NAT_APP, EPOLLERR, epoll_fd))
         nat_finish(t, e, 1, epoll_fd, "epoll");
 }
 
@@ -1067,7 +1067,7 @@ static void nat_early_sniff(const struct arguments *args, struct nat_table *t, s
         return;
     }
     if (v == SNI_MORE) {
-        if (nat_set_events(t, e, NAT_APP, EPOLLIN | EPOLLET | EPOLLRDHUP | EPOLLERR, epoll_fd))
+        if (nat_set_events(e, NAT_APP, EPOLLIN | EPOLLET | EPOLLRDHUP | EPOLLERR, epoll_fd))
             nat_finish(t, e, 1, epoll_fd, "epoll");
         return;
     }
