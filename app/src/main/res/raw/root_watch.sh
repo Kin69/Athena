@@ -51,6 +51,10 @@ clean_raw() {
     } | $t-restore --noflush -w
 }
 
+# The source of the top mount on the hosts file in mountinfo $1; Athena's, also once its file is deleted
+top() { grep -F " $HOSTS " "$1" 2>/dev/null | tail -n 1 | cut -d' ' -f4; }
+athena() { case "$1" in */athena/hosts | */athena/hosts//deleted) return 0 ;; esac; return 1; }
+
 clean() {
     log "$PKG ($APPID, user $USR) gone, removing its rules"
     for i in 1 2 3; do
@@ -62,12 +66,14 @@ clean() {
           /system/bin/iptables-save -t raw; /system/bin/ip6tables-save -t raw; } 2>/dev/null | grep -q EasyApps || break
         sleep $i
     done
-    # Only when the top mount on the hosts file in init's namespace is Athena's
+    # Only while the top mount on the hosts file is Athena's: first in this namespace (RootShell's, where Athena
+    # mounted it), then in init's. Android 14's toybox nsenter ignores -t (it opens /proc/0/ns/mnt), so the file is named
     for i in 1 2 3; do
-        case "$(grep -F " $HOSTS " /proc/1/mountinfo | tail -n 1 | cut -d' ' -f4)" in
-            */athena/hosts) nsenter -t 1 -m -- umount $HOSTS 2>/dev/null || nsenter -t 1 -m -- umount -l $HOSTS ;;
-            *) break ;;
-        esac
+        athena "$(top /proc/1/mountinfo)" || break
+        if athena "$(top /proc/self/mountinfo)"; then umount $HOSTS 2>/dev/null || umount -l $HOSTS 2>/dev/null; fi
+        athena "$(top /proc/1/mountinfo)" || break
+        nsenter --mount=/proc/1/ns/mnt -- umount $HOSTS 2>/dev/null ||
+            nsenter --mount=/proc/1/ns/mnt -- umount -l $HOSTS 2>/dev/null
     done
     for p in /proc/[0-9]*; do
         case "$(tr '\000' ' ' < $p/cmdline 2>/dev/null)" in
