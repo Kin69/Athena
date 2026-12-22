@@ -38,9 +38,9 @@ sealed class BlocklistRule {
 
 /**
  * Parser for multiple blocklist formats:
- * - Hosts file format (127.0.0.1 example.com, 0.0.0.0 example.com)
+ * - Hosts file format (127.0.0.1 example.com, 0.0.0.0 example.com, 0.0.0.0 a.example.com b.example.com)
  * - ABP format (||example.com^, @@||example.com^)
- * - DNSmasq format (address=/example.com/, local=/example.com/, server=/example.com/)
+ * - DNSmasq format (address=/example.com/, local=/example.com/, server=/example.com/, address=/a.com/b.com/0.0.0.0)
  * - Wildcard domains (*.example.com, ads*.example.com)
  * - Regex patterns (/pattern/)
  */
@@ -48,6 +48,7 @@ object BlocklistParser {
     private const val IPV4_LOOPBACK = "127.0.0.1"
     private const val IPV6_LOOPBACK = "::1"
     private const val NO_ROUTE = "0.0.0.0"
+    private const val IPV6_NO_ROUTE = "::"
     private const val REGEX_CHARS = "^$[]()\\+?|"
     // The character after '#' in the element hiding rules of browser lists: "##", "#@#", "#?#", "#$#", "#%#"
     private const val COSMETIC_MARKERS = "#@?$%"
@@ -57,11 +58,80 @@ object BlocklistParser {
         "~media", "~font", "~websocket", "~ping", "~other",
     )
 
+    /** Hosts-format lists list these too. They name the device itself and are never blocked. */
+    val LOCAL_NAMES = setOf("localhost", "localhost.localdomain", "local", "broadcasthost", "0.0.0.0")
+
+    // What firstListedName() and nextListedName() give when there is no name at a position of the line
+    @PublishedApi internal const val NO_MORE_NAMES = -1
+    @PublishedApi internal const val NOT_A_NAME_LIST = -2
+
     /**
-     * Parse a single line from a blocklist file
+     * Calls [action] with every rule of a blocklist [line]. A hosts line lists one or more names after its address, as
+     * in "0.0.0.0 a.com b.com c.com" of HaGeZi's compressed hosts lists, and a dnsmasq line between its slashes, as in
+     * "address=/a.com/b.com/0.0.0.0". Each name is a rule of its own. Any other line has at most one rule.
+     * Inline, so reading a list of a million lines makes no lambda or list per line.
+     */
+    inline fun forEachRule(line: String, action: (BlocklistRule) -> Unit) {
+        var name = firstListedName(line)
+        if (name == NOT_A_NAME_LIST) {
+            parseLine(line)?.let(action)
+            return
+        }
+        while (name != NO_MORE_NAMES) {
+            val end = listedNameEnd(line, name)
+            listedName(line, name, end)?.let(action)
+            name = nextListedName(line, end)
+        }
+    }
+
+    /**
+     * Where the first name of a hosts or dnsmasq [line] starts, [NO_MORE_NAMES] when the line blocks no name, or
+     * [NOT_A_NAME_LIST] for any other line.
+     */
+    @PublishedApi
+    internal fun firstListedName(line: String): Int {
+        if (isDNSmasqLine(line)) {
+            // local=/x/ and server=/x/ answer x locally, server=/x/1.2.3.4 sends it to another server
+            if (!line.startsWith("address=/") && line[trimmedEnd(line) - 1] != '/') return NO_MORE_NAMES
+            return line.indexOf('/') + 1
+        }
+        val end = addressEnd(line)
+        if (end == -1) return NOT_A_NAME_LIST
+        // Lists block a name with these addresses. Any other one sends the names to a server, which a blocklist can't.
+        if (!isBlockingAddress(line, end)) return NO_MORE_NAMES
+        return nameAfter(line, end)
+    }
+
+    /** Where the name at [start] of a hosts or dnsmasq [line] ends */
+    @PublishedApi
+    internal fun listedNameEnd(line: String, start: Int): Int {
+        if (!isDNSmasqLine(line)) return tokenEnd(line, start)
+        val slash = line.indexOf('/', start)
+        return if (slash == -1) trimmedEnd(line) else slash
+    }
+
+    /** The rule for the name from [start] to [end] of a hosts or dnsmasq [line], or null when it is no name to block */
+    @PublishedApi
+    internal fun listedName(line: String, start: Int, end: Int): BlocklistRule? {
+        if (!isDNSmasqLine(line)) return hostName(line, start, end)
+        val domain = line.substring(start, end).trim().lowercase()
+        return if (isValidDomainOrPattern(domain)) BlocklistRule.SuffixDomain(domain) else null
+    }
+
+    /** Where the name after the one that ends at [end] of a hosts or dnsmasq [line] starts, or [NO_MORE_NAMES] */
+    @PublishedApi
+    internal fun nextListedName(line: String, end: Int): Int {
+        if (!isDNSmasqLine(line)) return nameAfter(line, end)
+        // The names end at the last '/'. What follows it is the address.
+        return if (end == line.length || line[end] != '/' || line.indexOf('/', end + 1) == -1) NO_MORE_NAMES else end + 1
+    }
+
+    /**
+     * Parse a single line that is neither a hosts nor a dnsmasq line, see [forEachRule]
      * Returns a BlocklistRule if the line is valid, null otherwise
      */
-    fun parseLine(line: String): BlocklistRule? {
+    @PublishedApi
+    internal fun parseLine(line: String): BlocklistRule? {
         if (line.isEmpty()) {
             return null
         }
@@ -81,9 +151,8 @@ object BlocklistParser {
         return when (firstChar) {
             '|' -> parseABPFormat(trimmedLine)
             '@' -> parseABPFormat(trimmedLine)
-            'a', 'l', 's' -> if (isDNSmasqLine(trimmedLine)) parseDNSmasqFormat(trimmedLine) else parseDomainFormat(trimmedLine)
             '/' -> parseRegexFormat(trimmedLine)
-            '0', '1', '2', ':', '*' -> parseHostsFormat(trimmedLine)
+            '0', '1', '2', ':', '*' -> parsePlainDomain(trimmedLine)
             else -> parseDomainFormat(trimmedLine)
         }
     }
@@ -95,7 +164,7 @@ object BlocklistParser {
         } else if (line.contains('*')) {
             parseWildcardFormat(line)
         } else {
-            parseHostsFormat(line)
+            parsePlainDomain(line)
         }
 
     /**
@@ -169,8 +238,8 @@ object BlocklistParser {
         return null
     }
 
-    private fun isDNSmasqLine(line: String) =
-        line.startsWith("address=/") || line.startsWith("local=/") || line.startsWith("server=/")
+    private fun isDNSmasqLine(line: String) = line.isNotEmpty() && line[0].let { it == 'a' || it == 'l' || it == 's' } &&
+        (line.startsWith("address=/") || line.startsWith("local=/") || line.startsWith("server=/"))
 
     /**
      * [rule] with the ABP modifiers that follow [start] in [line], or null when one of them makes the rule about
@@ -198,46 +267,6 @@ object BlocklistParser {
             else -> if (badFilter) return null else rule
         }
         return if (badFilter) BlocklistRule.BadFilter(result) else result
-    }
-
-    /**
-     * Parse DNSmasq format, which blocks the domain and its subdomains
-     * Examples:
-     * - address=/example.com/
-     * - address=/ads.example.com/0.0.0.0
-     * - address=/ads.example.com/127.0.0.1
-     * - address=/ads.example.com/::
-     * - local=/ads.example.com/ and server=/ads.example.com/ (answered locally, so blocked)
-     * server=/example.com/1.2.3.4 sends the domain to another server and blocks nothing.
-     */
-    private fun parseDNSmasqFormat(line: String): BlocklistRule? {
-        val start = line.indexOf('/') + 1
-        if (!line.startsWith("address=/") && line.lastIndexOf('/') != line.length - 1) {
-            return null
-        }
-
-        // Split the rest after the first "/"
-        val parts = line.substring(start).split("/", limit = 2)
-        if (parts.isEmpty()) {
-            return null
-        }
-
-        val domain = parts[0].lowercase().trim()
-
-        if (domain.isEmpty()) {
-            return null
-        }
-
-        val isValid = isValidDomainOrPattern(domain)
-        if (!isValid) {
-            return null
-        }
-
-        // Check if it contains wildcards
-        if (domain.contains('*')) {
-            return BlocklistRule.WildcardDomain(domain)
-        }
-        return BlocklistRule.SuffixDomain(domain)
     }
 
     /**
@@ -312,44 +341,22 @@ object BlocklistParser {
     }
 
     /**
-     * Parse traditional hosts file format
+     * Parse a domain list line, the first name of it
      * Examples:
-     * - 127.0.0.1 example.com
-     * - 0.0.0.0 ads.example.com
-     * - ::1 tracker.example.com
-     * - example.com (plain domain)
+     * - example.com
+     * - example.com # comment
      */
-    private fun parseHostsFormat(line: String): BlocklistRule? {
-        val commentIndex = line.indexOf('#')
-        var cleanLine = if (commentIndex != -1) {
-            line.substring(0, commentIndex).trim().lowercase()
-        } else {
-            line.trim().lowercase()
-        }
+    private fun parsePlainDomain(line: String): BlocklistRule? = hostName(line, 0, tokenEnd(line, 0))
 
-        if (cleanLine.isEmpty()) {
-            return null
-        }
-
-        var startOfHost = 0
-
-        // Fast path: check first chars for IP addresses
-        if (cleanLine.startsWith("127.0.0.1")) {
-            startOfHost = 9 // length of "127.0.0.1"
-        } else if (cleanLine.startsWith("0.0.0.0")) {
-            startOfHost = 7 // length of "0.0.0.0"
-        } else if (cleanLine.startsWith("::1")) {
-            startOfHost = 3 // length of "::1"
-        }
-
-        if (startOfHost >= cleanLine.length) {
-            return null
-        }
-
-        // Extract the domain (take first token after IP or entire line)
-        val domain = firstToken(if (startOfHost > 0) cleanLine.substring(startOfHost).trim() else cleanLine)
-
-        if (domain.isEmpty()) {
+    /**
+     * The name from [start] to [end] of a hosts or domain list [line]
+     * Examples:
+     * - example.com
+     * - *.example.com
+     */
+    private fun hostName(line: String, start: Int, end: Int): BlocklistRule? {
+        val domain = line.substring(start, end).lowercase()
+        if (domain in LOCAL_NAMES || isIpAddress(domain, 0, domain.length)) {
             return null
         }
 
@@ -379,18 +386,77 @@ object BlocklistParser {
         return if (isValidDomainWithWildcard(domain)) BlocklistRule.WildcardDomain(domain) else null
     }
 
-    /**
-     * The text before the first whitespace, as split(Regex("\\s+"))[0] gave it on Android, where ICU's \s is
-     * tab, line feed, form feed, carriage return and the Unicode space separators. No Regex per line.
-     */
-    private fun firstToken(text: String): String {
-        for (i in text.indices) {
-            val c = text[i]
-            if (c == '\t' || c == '\n' || c == '\u000C' || c == '\r' || Character.isSpaceChar(c)) {
-                return text.substring(0, i)
+    /** Where the name at [start] of [line] ends: at whitespace or a '#' comment. No Regex or substring per line. */
+    private fun tokenEnd(line: String, start: Int): Int {
+        for (i in start until line.length) {
+            val c = line[i]
+            if (c == '#' || isSpace(c)) return i
+        }
+        return line.length
+    }
+
+    /** Where the next name of a hosts [line] starts after [end], or [NO_MORE_NAMES] at its end or comment */
+    private fun nameAfter(line: String, end: Int): Int {
+        var i = end
+        while (i < line.length && isSpace(line[i])) i++
+        return if (i == line.length || line[i] == '#') NO_MORE_NAMES else i
+    }
+
+    // The length of [line] without whitespace at its end
+    private fun trimmedEnd(line: String): Int {
+        var end = line.length
+        while (end > 0 && isSpace(line[end - 1])) end--
+        return end
+    }
+
+    // Char.isWhitespace(), which asks Character twice, only for the characters that can be whitespace
+    private fun isSpace(c: Char): Boolean = if (c < '\u0080') c <= ' ' && c.isWhitespace() else c.isWhitespace()
+
+    /** Where an IP address at the start of [line] ends, or -1 when the line does not start with one */
+    private fun addressEnd(line: String): Int {
+        for (i in line.indices) {
+            val c = line[i]
+            when {
+                c == '#' || isSpace(c) -> return if (isIpAddress(line, 0, i)) i else -1
+                // An IPv6 zone such as "%lo0" can hold any letter
+                c == '%' -> return tokenEnd(line, i).takeIf { isIpAddress(line, 0, it) } ?: -1
+                // Most lines are no hosts lines and stop here at their first characters
+                !(c in '0'..'9' || c == '.' || c == ':' || c in 'a'..'f' || c in 'A'..'F') -> return -1
             }
         }
-        return text
+        return if (isIpAddress(line, 0, line.length)) line.length else -1
+    }
+
+    /**
+     * Whether [line] from [start] to [end] is an IPv4 address such as "0.0.0.0" or an IPv6 one such as "::1" or
+     * "fe80::1%lo0". A name of digits and dots is never a host name, as no top-level domain is a number.
+     */
+    private fun isIpAddress(line: String, start: Int, end: Int): Boolean {
+        if (start == end) return false
+        var colons = false
+        var dots = 0
+        var hex = false
+        for (i in start until end) {
+            when (line[i]) {
+                ':' -> colons = true
+                '.' -> dots++
+                // An IPv6 zone such as "%lo0"
+                '%' -> return colons
+                in '0'..'9' -> {}
+                in 'a'..'f', in 'A'..'F' -> hex = true
+                else -> return false
+            }
+        }
+        return colons || (!hex && dots == 3)
+    }
+
+    // The address before the names of a hosts line at the start of [line], [end] long
+    private fun isBlockingAddress(line: String, end: Int): Boolean = when (end) {
+        NO_ROUTE.length -> line.startsWith(NO_ROUTE)
+        IPV4_LOOPBACK.length -> line.startsWith(IPV4_LOOPBACK)
+        IPV6_LOOPBACK.length -> line.startsWith(IPV6_LOOPBACK)
+        IPV6_NO_ROUTE.length -> line.startsWith(IPV6_NO_ROUTE)
+        else -> false
     }
 
     /**
