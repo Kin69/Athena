@@ -132,7 +132,6 @@
     <string name="settings_all_premium">Alle Premium-Funktionen</string>
     <string name="settings_colors_option_theme">Thema</string>
     <string name="settings_behavior_option_system">System-Apps</string>
-    <string name="settings_behavior_option_rules">Standard-Regeln</string>
     <string name="settings_notifications_install_alerts">App-Installierungen</string>
     <string name="settings_notifications_activity">Aktivitäts-Berechtigungen</string>
     <string name="settings_network_option_lockdown">IPs blockieren</string>
@@ -190,7 +189,6 @@
     <string name="dns_auto_update_description_template">Aktualisiere Blocklisten alle %1$s</string>
     <string name="dns_domain_management_title">Domain-Verwaltung</string>
     <string name="dns_domain_management_desc">Benutzerdefinierte Domain-Regeln verwalten</string>
-    <string name="dns_domain_management_disabled_message">Bitte deaktiviere zuerst die Firewall, um auf die Domain-Verwaltung zugreifen zu können.</string>
     <string name="dns_allowlist_title">Zulassungsliste</string>
     <string name="dns_blocklist_title">Blockliste</string>
     <string name="dns_add_domain">Domain hinzufügen</string>
@@ -239,8 +237,6 @@
     <string name="network_always_allow_desc">IPs, die die Firewall umgehen</string>
     <string name="network_interface_ipv4">Schnittstelle IPv4</string>
     <string name="network_interface_ipv4_desc">IPv4-Netzwerkschnittstelle</string>
-    <string name="network_interface_ipv6">Schnittstelle IPv6</string>
-    <string name="network_interface_ipv6_desc">IPv6-Netzwerkschnittstelle</string>
     <string name="network_block_wifi_screen_off">WLAN Blockieren, Wenn Bildschirm Aus</string>
     <string name="network_block_wifi_screen_off_desc">WLAN deaktivieren, wenn sich der Bildschirm ausschaltet</string>
     <string name="network_block_cellular_screen_off">Mobilfunk Blockieren, Wenn Bildschirm Aus</string>

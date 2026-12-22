@@ -239,7 +239,6 @@
     <string name="settings_all_premium">All Premium Features</string>
     <string name="settings_colors_option_theme">Theme</string>
     <string name="settings_behavior_option_system">System apps</string>
-    <string name="settings_behavior_option_rules">Default rules</string>
     <string name="settings_notifications_install_alerts">App Installs</string>
     <string name="settings_notifications_activity">Activity Notifications</string>
     <string name="settings_network_option_lockdown">Block IPs</string>
@@ -307,7 +306,6 @@
     <string name="dns_auto_update_description_template">Update blocklists every %1$s</string>
     <string name="dns_domain_management_title">Domain Management</string>
     <string name="dns_domain_management_desc">Manage custom domain rules</string>
-    <string name="dns_domain_management_disabled_message">Please disable the Firewall first to access Domain Management.</string>
     <string name="dns_allowlist_title">Allowlist</string>
     <string name="dns_blocklist_title">Blocklist</string>
     <string name="dns_add_domain">Add Domain</string>
@@ -388,8 +386,6 @@
     <string name="network_always_allow_desc">IPs that bypass firewall</string>
     <string name="network_interface_ipv4">Interface IPv4</string>
     <string name="network_interface_ipv4_desc">IPv4 network interface</string>
-    <string name="network_interface_ipv6">Interface IPv6</string>
-    <string name="network_interface_ipv6_desc">IPv6 network interface</string>
     <string name="network_ipv6">IPv6</string>
     <string name="network_ipv6_desc">Let apps use IPv6, with the same rules</string>
     <string name="network_block_wifi_screen_off">Block WiFi When Screen Off</string>

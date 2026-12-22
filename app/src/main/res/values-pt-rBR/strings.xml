@@ -132,7 +132,6 @@
     <string name="settings_all_premium">Todos os recursos Premium</string>
     <string name="settings_colors_option_theme">Tema</string>
     <string name="settings_behavior_option_system">Aplicativos do sistema</string>
-    <string name="settings_behavior_option_rules">Regras padrão</string>
     <string name="settings_notifications_install_alerts">Instalações de aplicativos</string>
     <string name="settings_notifications_activity">Notificações de atividade</string>
     <string name="settings_network_option_lockdown">Bloquear IPs</string>
@@ -190,7 +189,6 @@
     <string name="dns_auto_update_description_template">Atualizar listas de bloqueio a cada %1$s</string>
     <string name="dns_domain_management_title">Gestão de Domínios</string>
     <string name="dns_domain_management_desc">Gerenciar regras de domínio personalizadas</string>
-    <string name="dns_domain_management_disabled_message">Por favor, desative o Firewall primeiro para acessar o Gerenciamento de Domínio.</string>
     <string name="dns_allowlist_title">Lista de permissões</string>
     <string name="dns_blocklist_title">Lista de bloqueio</string>
     <string name="dns_add_domain">Adicionar domínio</string>
@@ -239,8 +237,6 @@
     <string name="network_always_allow_desc">IPs que ignoram o firewall</string>
     <string name="network_interface_ipv4">Interface IPv4</string>
     <string name="network_interface_ipv4_desc">Interface de rede IPv4</string>
-    <string name="network_interface_ipv6">Interface IPv6</string>
-    <string name="network_interface_ipv6_desc">Interface de rede IPv6</string>
     <string name="network_block_wifi_screen_off">Bloquear Wi-Fi quando a tela estiver desligada</string>
     <string name="network_block_wifi_screen_off_desc">Desativar o Wi-Fi quando a tela desligar</string>
     <string name="network_block_cellular_screen_off">Bloquear dados móveis quando a tela estiver desligada</string>

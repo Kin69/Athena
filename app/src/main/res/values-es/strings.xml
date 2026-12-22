@@ -101,7 +101,6 @@
     <string name="settings_all_premium">Todas las funciones premium</string>
     <string name="settings_colors_option_theme">Tema</string>
     <string name="settings_behavior_option_system">Aplicaciones del sistema</string>
-    <string name="settings_behavior_option_rules">Reglas por defecto</string>
     <string name="settings_notifications_activity">Notificaciones de actividad</string>
     <string name="settings_network_option_lockdown">Bloquear IP\'s</string>
     <string name="settings_dns_option_block">AdBlock</string>
@@ -150,7 +149,6 @@
     <string name="dns_auto_update_description_template">Actualizar las listas de bloqueo cada %1$s</string>
     <string name="dns_domain_management_title">Gestión de dominios</string>
     <string name="dns_domain_management_desc">Administrar reglas de dominio personalizadas</string>
-    <string name="dns_domain_management_disabled_message">Primero desactive el Firewall para acceder a la Gestión de Dominios.</string>
     <string name="dns_allowlist_title">Lista de permitidos</string>
     <string name="dns_blocklist_title">Lista de bloqueados</string>
     <string name="dns_add_domain">Añadir dominio</string>
@@ -196,8 +194,6 @@
     <string name="network_always_allow_desc">IPs que eluden el firewall</string>
     <string name="network_interface_ipv4">Interfaz IPv4</string>
     <string name="network_interface_ipv4_desc">Interfaz de red IPv4</string>
-    <string name="network_interface_ipv6">Interfaz IPv6</string>
-    <string name="network_interface_ipv6_desc">Interfaz de red IPv6</string>
     <string name="network_block_wifi_screen_off">Bloquear WiFi cuando la pantalla esté apagada</string>
     <string name="network_block_wifi_screen_off_desc">Deshabilitar WiFi cuando la pantalla se apague</string>
     <string name="network_block_cellular_screen_off">Bloquear datos móviles cuando la pantalla esté apagada</string>

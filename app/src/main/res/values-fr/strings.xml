@@ -137,7 +137,6 @@
     <string name="settings_all_premium">Toutes les fonctionnalités premium</string>
     <string name="settings_colors_option_theme">Thème</string>
     <string name="settings_behavior_option_system">Applications système</string>
-    <string name="settings_behavior_option_rules">Règles par défaut</string>
     <string name="settings_notifications_install_alerts">Installations d\'applications</string>
     <string name="settings_notifications_activity">Notifications d\'activité</string>
     <string name="settings_network_option_lockdown">Bloquer les IP</string>
@@ -202,7 +201,6 @@
     <string name="dns_auto_update_description_template">Mettre à jour les listes de blocage toutes les %1$s</string>
     <string name="dns_domain_management_title">Gestion des domaines</string>
     <string name="dns_domain_management_desc">Gérer les règles de domaines personnalisées</string>
-    <string name="dns_domain_management_disabled_message">Veuillez désactiver le pare-feu en premier pour accéder à la gestion des domaines.</string>
     <string name="dns_allowlist_title">Liste blanche</string>
     <string name="dns_blocklist_title">Liste noire</string>
     <string name="dns_add_domain">Ajouter un domaine</string>
@@ -251,8 +249,6 @@
     <string name="network_always_allow_desc">IP contournant le pare-feu</string>
     <string name="network_interface_ipv4">Interface IPv4</string>
     <string name="network_interface_ipv4_desc">Interface réseau IPv4</string>
-    <string name="network_interface_ipv6">Interface réseau IPv6</string>
-    <string name="network_interface_ipv6_desc">Interface réseau IPv6</string>
     <string name="network_block_wifi_screen_off">Bloquer le WiFi quand l\'écran est éteint</string>
     <string name="network_block_wifi_screen_off_desc">Bloquer le WiFi quand l\'écran est éteint</string>
     <string name="network_block_cellular_screen_off">Bloquer les données cellulaires quand l\'écran est éteint</string>

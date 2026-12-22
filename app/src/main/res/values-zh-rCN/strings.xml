@@ -137,7 +137,6 @@
     <string name="settings_all_premium">所有高级功能</string>
     <string name="settings_colors_option_theme">主题</string>
     <string name="settings_behavior_option_system">系统应用</string>
-    <string name="settings_behavior_option_rules">默认规则</string>
     <string name="settings_notifications_install_alerts">应用安装</string>
     <string name="settings_notifications_activity">活动通知</string>
     <string name="settings_network_option_lockdown">阻止 IP</string>
@@ -202,7 +201,6 @@
     <string name="dns_auto_update_description_template">每 %1$s更新一次屏蔽列表</string>
     <string name="dns_domain_management_title">域名管理</string>
     <string name="dns_domain_management_desc">管理自定义域名规则</string>
-    <string name="dns_domain_management_disabled_message">请先禁用防火墙以访问域名管理。</string>
     <string name="dns_allowlist_title">允许列表</string>
     <string name="dns_blocklist_title">屏蔽列表</string>
     <string name="dns_add_domain">添加域名</string>
@@ -251,8 +249,6 @@
     <string name="network_always_allow_desc">绕过防火墙的 IP</string>
     <string name="network_interface_ipv4">IPv4 接口</string>
     <string name="network_interface_ipv4_desc">IPv4 网络接口</string>
-    <string name="network_interface_ipv6">IPv6 接口</string>
-    <string name="network_interface_ipv6_desc">IPv6 网络接口</string>
     <string name="network_block_wifi_screen_off">屏幕关闭时阻止 Wi-Fi</string>
     <string name="network_block_wifi_screen_off_desc">屏幕关闭时禁用 Wi-Fi</string>
     <string name="network_block_cellular_screen_off">屏幕关闭时阻止移动网络</string>

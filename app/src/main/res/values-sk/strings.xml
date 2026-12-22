@@ -256,7 +256,6 @@
     <string name="settings_all_premium">Všetky prémiové funkcie</string>
     <string name="settings_colors_option_theme">Motív</string>
     <string name="settings_behavior_option_system">Systémové aplikácie</string>
-    <string name="settings_behavior_option_rules">Predvolené pravidlá</string>
     <string name="settings_notifications_install_alerts">Inštalácie aplikácií</string>
     <string name="settings_notifications_activity">Upozornenia na aktivitu</string>
     <string name="settings_network_option_lockdown">Blokovať IP</string>
@@ -324,7 +323,6 @@
     <string name="dns_auto_update_description_template">Aktualizovať zoznamy blokovaných každých %1$s</string>
     <string name="dns_domain_management_title">Správa domén</string>
     <string name="dns_domain_management_desc">Spravovať vlastné pravidlá pre domény</string>
-    <string name="dns_domain_management_disabled_message">Ak chcete otvoriť správu domén, najprv vypnite firewall.</string>
     <string name="dns_allowlist_title">Zoznam povolených</string>
     <string name="dns_blocklist_title">Zoznam blokovaných</string>
     <string name="dns_add_domain">Pridať doménu</string>
@@ -405,8 +403,6 @@
     <string name="network_always_allow_desc">IP adresy, ktoré obchádzajú firewall</string>
     <string name="network_interface_ipv4">Rozhranie IPv4</string>
     <string name="network_interface_ipv4_desc">Sieťové rozhranie IPv4</string>
-    <string name="network_interface_ipv6">Rozhranie IPv6</string>
-    <string name="network_interface_ipv6_desc">Sieťové rozhranie IPv6</string>
     <string name="network_ipv6">IPv6</string>
     <string name="network_ipv6_desc">Aplikácie môžu používať IPv6 s rovnakými pravidlami</string>
     <string name="network_block_wifi_screen_off">Blokovať Wi-Fi pri vypnutej obrazovke</string>

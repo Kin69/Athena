@@ -136,7 +136,6 @@
     <string name="settings_all_premium">Alla premiumfunktioner</string>
     <string name="settings_colors_option_theme">Tema</string>
     <string name="settings_behavior_option_system">Systemappar</string>
-    <string name="settings_behavior_option_rules">Standardregler</string>
     <string name="settings_notifications_install_alerts">Appinstallationer</string>
     <string name="settings_notifications_activity">Aktivitetsaviseringar</string>
     <string name="settings_network_option_lockdown">Blockera IP-adresser</string>
@@ -201,7 +200,6 @@
     <string name="dns_auto_update_description_template">Uppdatera blocklistorna var %1$s</string>
     <string name="dns_domain_management_title">Domänhantering</string>
     <string name="dns_domain_management_desc">Hantera egna domänregler</string>
-    <string name="dns_domain_management_disabled_message">Inaktivera först brandväggen för att öppna domänhanteringen.</string>
     <string name="dns_allowlist_title">Tillåtelselista</string>
     <string name="dns_blocklist_title">Blocklista</string>
     <string name="dns_add_domain">Lägg till domän</string>
@@ -250,8 +248,6 @@
     <string name="network_always_allow_desc">IP-adresser som kringgår brandväggen</string>
     <string name="network_interface_ipv4">Gränssnitt för IPv4</string>
     <string name="network_interface_ipv4_desc">Nätverksgränssnitt för IPv4</string>
-    <string name="network_interface_ipv6">Gränssnitt för IPv6</string>
-    <string name="network_interface_ipv6_desc">Nätverksgränssnitt för IPv6</string>
     <string name="network_block_wifi_screen_off">Blockera Wi-Fi när skärmen är avstängd</string>
     <string name="network_block_wifi_screen_off_desc">Inaktivera Wi-Fi när skärmen stängs av</string>
     <string name="network_block_cellular_screen_off">Blockera mobildata när skärmen är avstängd</string>
