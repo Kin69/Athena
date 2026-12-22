@@ -127,7 +127,6 @@ dependencies {
     // Hilt
     implementation(libs.hilt.android)
     implementation(libs.androidx.work.runtime)
-    implementation(libs.androidx.hilt.common)
     ksp(libs.hilt.android.compiler)
     ksp(libs.hilt.compile)
     implementation(libs.hilt.navigation.compose)
