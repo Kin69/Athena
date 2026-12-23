@@ -46,6 +46,8 @@ import com.kin.athena.service.root.RootFirewall
 import com.kin.athena.service.shizuku.ShizukuFirewallController
 import com.kin.athena.service.utils.manager.FirewallManager
 import com.kin.athena.service.utils.manager.FirewallMode
+import com.kin.athena.service.utils.manager.VpnBlock
+import com.kin.athena.service.utils.manager.VpnManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -256,6 +258,37 @@ class HomeViewModel @Inject constructor(
 
     fun updateVpnPermissionStatus(isRequested: Boolean) {
         _vpnPermissionRequested.value = isRequested
+    }
+
+    val vpnBlock: StateFlow<VpnBlock?> = firewallManager.vpnBlock
+
+    /** Before Android's VPN dialog: false when it cannot give consent now, and the reason shows instead. */
+    fun mayAskVpnConsent(): Boolean {
+        val block = firewallManager.vpnBlockBeforeConsent()
+        firewallManager.setVpnBlock(block)
+        return block == null
+    }
+
+    /** Before the setup sheet: a reason known now shows in it at once. One the user saw before stays otherwise. */
+    fun findVpnBlock() {
+        firewallManager.vpnBlockBeforeConsent()?.let { firewallManager.setVpnBlock(it) }
+    }
+
+    /** Android's VPN dialog came back without consent; [unseen]: it closed before anyone could answer it. */
+    fun onVpnConsentRefused(unseen: Boolean) {
+        firewallManager.setVpnBlock(firewallManager.vpnBlockAfterRefusal(unseen))
+    }
+
+    fun onVpnDialogMissing() {
+        firewallManager.setVpnBlock(VpnBlock.NoDialog)
+    }
+
+    /** Back on Home: a reason that no longer holds goes (consent given meanwhile, Always-on turned off up to 11). */
+    fun recheckVpnBlock() {
+        val block = vpnBlock.value ?: return
+        if (VpnManager.permissionChecker(context) || (block is VpnBlock.AlwaysOn && firewallManager.vpnBlockBeforeConsent() == null && firewallManager.isAlwaysOnApp() != null)) {
+            firewallManager.setVpnBlock(null)
+        }
     }
 
     /** Reads the list again with the current filters and search. A read still running is replaced. */

@@ -39,6 +39,7 @@ import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.RuleDatabase
 import com.kin.athena.service.utils.manager.FirewallManager
 import com.kin.athena.service.utils.manager.StartSource
+import com.kin.athena.service.utils.manager.VpnBlock
 import com.kin.athena.service.utils.manager.VpnManager
 import com.kin.athena.service.utils.notifications.startForegroundForStart
 import dagger.hilt.android.AndroidEntryPoint
@@ -222,9 +223,14 @@ class VpnConnectionClient : VpnService(), CoroutineScope by MainScope(), Connect
             Logger.debug { "[Vpn] start source=${source.tag} result=started fd=$fd" }
             runningSince = source
             firewallManager.setRunning(true)
+            firewallManager.setVpnBlock(null)
             return START_STICKY
         }
         Logger.warn("VPN start failed (source=${source.tag}): $error")
+        // The user's tap: Home says why instead of only a red shield (no VPN permission, or another Always-on VPN app)
+        if (source == StartSource.USER && !VpnManager.permissionChecker(this)) {
+            firewallManager.setVpnBlock(firewallManager.vpnBlockBeforeConsent() ?: VpnBlock.Refused)
+        }
         Logger.debug { "[Vpn] start source=${source.tag} result=failed ($error)" }
         // Closes a half-made interface and stops this service, so it is not left started without a VPN
         stopVpn()

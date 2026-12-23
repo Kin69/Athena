@@ -18,8 +18,13 @@
 package com.kin.athena.presentation.components
 
 import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.os.Build
+import android.os.SystemClock
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -37,10 +42,14 @@ import androidx.compose.ui.unit.dp
 import com.kin.athena.R
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.extensions.requestDisableBatteryOptimization
+import com.kin.athena.core.utils.extensions.startActivityOrToast
 import com.kin.athena.core.utils.isDeviceRooted
 import com.kin.athena.core.utils.grantRootAccess
 import com.kin.athena.core.utils.RootShell
 import com.kin.athena.presentation.screens.home.components.message
+import com.kin.athena.presentation.screens.home.components.text
+import com.kin.athena.service.utils.manager.VpnBlock
+import com.kin.athena.service.utils.manager.VpnManager
 import com.kin.athena.core.utils.ShizukuUtils
 import rikka.shizuku.Shizuku
 import kotlinx.coroutines.launch
@@ -50,6 +59,10 @@ import kotlinx.coroutines.launch
 fun ComprehensivePermissionModal(
     context: Context,
     sheetState: SheetState,
+    vpnBlock: VpnBlock?,
+    mayAskVpnConsent: () -> Boolean,
+    onVpnConsentRefused: (unseen: Boolean) -> Unit,
+    onVpnDialogMissing: () -> Unit,
     onPermissionsComplete: (useVpn: Boolean?, useShizuku: Boolean?) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -58,6 +71,8 @@ fun ComprehensivePermissionModal(
     var currentStep by rememberSaveable { mutableStateOf(PermissionStep.VPN_METHOD) }
     var selectedMethod by rememberSaveable { mutableStateOf<String?>(null) } // "vpn", "root", "shizuku"
     var rootMessage by rememberSaveable { mutableStateOf<Int?>(null) }
+    // When Android's VPN dialog was opened, to tell a dialog nobody saw from a cancelled one
+    var vpnAskedAt by rememberSaveable { mutableLongStateOf(0L) }
     
     val notificationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -97,9 +112,32 @@ fun ComprehensivePermissionModal(
         }
     }
 
+    // Only consent goes on. Cancel, or a dialog Android closed at once (another app is the Always-on VPN), ends the setup
+    // here: back to the methods with the reason, nothing asked or turned on, the first run not done
     val vpnLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
-    ) { continueAfterVpnPermission() }
+    ) { result ->
+        val granted = result.resultCode == Activity.RESULT_OK || VpnManager.permissionChecker(context)
+        val shownFor = SystemClock.elapsedRealtime() - vpnAskedAt
+        Logger.debug { "[Vpn] Setup: VPN dialog result=${result.resultCode} granted=$granted after $shownFor ms" }
+        if (granted) {
+            continueAfterVpnPermission()
+        } else {
+            onVpnConsentRefused(shownFor < VPN_DIALOG_UNSEEN_MS)
+            currentStep = PermissionStep.VPN_METHOD
+        }
+    }
+
+    fun askVpnConsent(intent: Intent) {
+        vpnAskedAt = SystemClock.elapsedRealtime()
+        try {
+            vpnLauncher.launch(intent)
+        } catch (e: ActivityNotFoundException) {
+            Logger.warn("No VPN dialog on this system: ${e.message}")
+            onVpnDialogMissing()
+            currentStep = PermissionStep.VPN_METHOD
+        }
+    }
     
     // Shizuku permission listener
     val shizukuPermissionListener = object : Shizuku.OnRequestPermissionResultListener {
@@ -150,9 +188,13 @@ fun ComprehensivePermissionModal(
                         VpnMethodSelection(
                             context = context,
                             rootMessage = rootMessage,
+                            vpnBlock = vpnBlock,
                             onVpnSelected = { 
                                 selectedMethod = "vpn"
-                                currentStep = PermissionStep.VPN_PERMISSION
+                                // Without consent yet: a reason known beforehand shows instead of the dialog
+                                if (VpnManager.permissionChecker(context) || mayAskVpnConsent()) {
+                                    currentStep = PermissionStep.VPN_PERMISSION
+                                }
                             },
                             onRootSelected = {
                                 selectedMethod = "root"
@@ -167,8 +209,12 @@ fun ComprehensivePermissionModal(
                     PermissionStep.VPN_PERMISSION -> {
                         VpnPermissionRequest(
                             context = context,
-                            vpnLauncher = vpnLauncher,
-                            onAlreadyGranted = { continueAfterVpnPermission() }
+                            askVpnConsent = { askVpnConsent(it) },
+                            onAlreadyGranted = { continueAfterVpnPermission() },
+                            onUnavailable = {
+                                onVpnConsentRefused(true)
+                                currentStep = PermissionStep.VPN_METHOD
+                            }
                         )
                     }
                     PermissionStep.ROOT_PERMISSION -> {
@@ -211,6 +257,7 @@ fun ComprehensivePermissionModal(
 private fun VpnMethodSelection(
     context: Context,
     rootMessage: Int?,
+    vpnBlock: VpnBlock?,
     onVpnSelected: () -> Unit,
     onRootSelected: () -> Unit,
     onShizukuSelected: () -> Unit
@@ -246,6 +293,24 @@ private fun VpnMethodSelection(
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        vpnBlock?.let {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = it.text(),
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.error
+            )
+            if (it is VpnBlock.AlwaysOn && (isRooted || isShizukuAvailable)) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.vpn_block_other_modes),
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
         rootMessage?.let {
             Spacer(modifier = Modifier.height(8.dp))
             Text(
@@ -257,14 +322,40 @@ private fun VpnMethodSelection(
         }
         Spacer(modifier = Modifier.height(16.dp))
         
-        Button(
-            onClick = onVpnSelected,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = stringResource(R.string.method_use_vpn),
-                fontWeight = FontWeight.Bold
-            )
+        if (vpnBlock is VpnBlock.AlwaysOn) {
+            Button(
+                onClick = { context.startActivityOrToast(Intent(Settings.ACTION_VPN_SETTINGS)) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = stringResource(R.string.vpn_block_open_settings),
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
+                onClick = onVpnSelected,
+                colors = ButtonDefaults.buttonColors().copy(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    contentColor = MaterialTheme.colorScheme.outline
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = stringResource(R.string.vpn_block_try_again),
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        } else {
+            Button(
+                onClick = onVpnSelected,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = stringResource(if (vpnBlock != null) R.string.vpn_block_try_again else R.string.method_use_vpn),
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
 
         if (isRooted) {
@@ -310,17 +401,25 @@ private fun VpnMethodSelection(
 @Composable
 private fun VpnPermissionRequest(
     context: Context,
-    vpnLauncher: androidx.activity.result.ActivityResultLauncher<android.content.Intent>,
-    onAlreadyGranted: () -> Unit
+    askVpnConsent: (Intent) -> Unit,
+    onAlreadyGranted: () -> Unit,
+    onUnavailable: () -> Unit
 ) {
     // Once per setup: after a rotation the dialog Android already shows answers the re-created screen
     var asked by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (asked) return@LaunchedEffect
         asked = true
-        val intent = android.net.VpnService.prepare(context)
+        val intent = try {
+            android.net.VpnService.prepare(context)
+        } catch (e: IllegalStateException) {
+            // Thrown while a VPN of Android's own settings is the Always-on VPN with lockdown
+            Logger.warn("VPN permission unavailable: ${e.message}")
+            onUnavailable()
+            return@LaunchedEffect
+        }
         if (intent != null) {
-            vpnLauncher.launch(intent)
+            askVpnConsent(intent)
         } else {
             // Already granted: Android has no dialog to show, so its result callback never comes
             onAlreadyGranted()
@@ -454,6 +553,9 @@ private fun ShizukuPermissionRequest(onPermissionGranted: () -> Unit) {
         Spacer(modifier = Modifier.height(24.dp))
     }
 }
+
+// Android's VPN dialog answered faster than this was never seen: Android closed it itself
+private const val VPN_DIALOG_UNSEEN_MS = 1500L
 
 private enum class PermissionStep {
     VPN_METHOD,
