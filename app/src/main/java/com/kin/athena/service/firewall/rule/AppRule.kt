@@ -17,16 +17,20 @@
 
 package com.kin.athena.service.firewall.rule
 
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Process
 import android.os.SystemClock
 import com.kin.athena.core.logging.Logger
-import com.kin.athena.core.utils.extensions.installedPackageUids
+import com.kin.athena.core.utils.extensions.blockedWithoutRow
+import com.kin.athena.core.utils.extensions.packageUids
 import com.kin.athena.data.service.ConnectionStateManager
 import com.kin.athena.data.service.NetworkManager
+import com.kin.athena.domain.model.AccessRow
 import com.kin.athena.domain.model.Application
 import com.kin.athena.domain.usecase.application.ApplicationUseCases
 import com.kin.athena.domain.usecase.log.LogUseCases
+import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
 import com.kin.athena.service.firewall.model.FireWallModel
 import com.kin.athena.service.firewall.model.FirewallResult
 import com.kin.athena.service.firewall.utils.ConnectivityUtils
@@ -40,6 +44,7 @@ import javax.inject.Inject
 
 class AppRule @Inject constructor(
     private val applicationUseCases: ApplicationUseCases,
+    private val preferencesUseCases: PreferencesUseCases,
     private val networkConnectionStateManager: ConnectionStateManager,
     private val connectionUtils: ConnectivityUtils,
     private val packageManager: PackageManager,
@@ -65,25 +70,36 @@ class AppRule @Inject constructor(
                 ifSuccess = { applications ->
                     // A stored uid can belong to an app that is gone, and after a reboot Android gives a freed uid to
                     // the next app installed. So only installed apps are enforced, each at the uid it has now.
-                    val installed = packageManager.installedPackageUids()
+                    val packages = installedApplications()
+                    val installed = packages?.packageUids()
                     val enforced = if (installed == null) {
-                        applications.filter { it.uid >= 0 }
+                        applications.filter { it.uid >= 0 }.map { AccessRow(it.packageID, it.uid, it.internetAccess, it.cellularAccess) }
                     } else {
-                        applications.mapNotNull { app -> installed[app.packageID]?.let { app.copy(uid = it) } }
+                        applications.mapNotNull { app -> installed[app.packageID]?.let { AccessRow(app.packageID, it, app.internetAccess, app.cellularAccess) } }
                     }
+                    // An app without a row yet (installed while Athena was not listening) gets the defaults as they are
+                    // now, as in root mode. Without the package list the defaults cannot be applied to anyone.
+                    val settings = preferencesUseCases.loadSettings.execute().fold(ifSuccess = { it }, ifFailure = { null })
+                    val withoutRow = if (packages == null || installed == null || settings == null) emptyList() else {
+                        packages.blockedWithoutRow(applications.mapTo(HashSet()) { it.packageID }, settings)
+                    }
+                    val rules = enforced + withoutRow
                     // A uid shared by several apps is blocked when any of its installed apps is blocked
-                    val wifiBlocked = enforced.filter { !it.internetAccess }.map { it.uid }.distinct().toIntArray()
-                    val cellularBlocked = enforced.filter { !it.cellularAccess }.map { it.uid }.distinct().toIntArray()
+                    val wifiBlocked = rules.filter { !it.internetAccess }.map { it.uid }.distinct().toIntArray()
+                    val cellularBlocked = rules.filter { !it.cellularAccess }.map { it.uid }.distinct().toIntArray()
 
                     wifiBlockedUids = wifiBlocked
                     cellularBlockedUids = cellularBlocked
-                    uidByPackage = enforced.associate { it.packageID to it.uid }
+                    uidByPackage = rules.associate { it.packageID to it.uid }
                     Logger.debug {
                         val stored = applications.associate { it.packageID to it.uid }
                         val remapped = enforced.filter { stored[it.packageID] != it.uid }
                         "[Rules] App rules loaded in ${SystemClock.uptimeMillis() - startedAt} ms: apps=${applications.size} " +
                             "enforced=${enforced.size} notInstalled=${applications.size - enforced.size} remapped=${remapped.size}" +
                             (if (remapped.isEmpty()) "" else remapped.take(5).joinToString(prefix = " [", postfix = "]") { "${it.packageID}:${stored[it.packageID]}->${it.uid}" }) +
+                            " withoutRow=${withoutRow.size}" +
+                            (if (withoutRow.isEmpty()) "" else withoutRow.take(5).joinToString(prefix = " [", postfix = "]") { "${it.packageID}:${it.uid} wifi=${it.internetAccess} cell=${it.cellularAccess}" }) +
+                            " defaults=wifi:${settings?.wiFiDefault} cell:${settings?.cellularDefault}" +
                             " wifiBlocked=${wifiBlocked.size} cellBlocked=${cellularBlocked.size} net=${networkConnectionStateManager.getCurrentConnectionType()}" +
                             (if (installed == null) " packages=unknown" else "") +
                             (updatedApplication?.let { app ->
@@ -96,6 +112,14 @@ class AppRule @Inject constructor(
                 ifFailure = { Logger.error("Failed to load the app rules: ${it.message}") }
             )
         }
+    }
+
+    // Every package installed for this user, null if Android's answer is unreadable
+    private fun installedApplications(): List<ApplicationInfo>? = try {
+        packageManager.getInstalledApplications(0)
+    } catch (e: Exception) {
+        Logger.error("Failed to read the installed packages: ${e.message}", e)
+        null
     }
 
     /** The uid that owns the connection of [packet], or [Process.INVALID_UID]. */

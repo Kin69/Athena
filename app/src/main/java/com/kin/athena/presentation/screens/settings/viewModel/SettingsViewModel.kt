@@ -262,6 +262,13 @@ class SettingsViewModel @Inject constructor(
                         // After the save: root mode reads the logs setting back from Settings
                         if (oldSettings.logs != newSettings.logs) firewallManager.updateLogs(newSettings.logs)
 
+                        // After the save, as every mode reads the defaults back from Settings: apps without a row
+                        // follow them at once (new installs read them when they are saved)
+                        if (oldSettings.wiFiDefault != newSettings.wiFiDefault || oldSettings.cellularDefault != newSettings.cellularDefault) {
+                            Logger.debug { "[Settings] New app defaults wifi=${newSettings.wiFiDefault} cell=${newSettings.cellularDefault}, updating the rules" }
+                            firewallManager.updateFirewallRules(null)
+                        }
+
                         // Check if blockPort80 setting changed
                         if (oldSettings.blockPort80 != newSettings.blockPort80) {
                             Logger.debug { "[Settings] blockPort80 changed, updating the HTTP rule" }

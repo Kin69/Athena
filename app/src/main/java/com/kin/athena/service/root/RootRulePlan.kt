@@ -18,6 +18,7 @@
 package com.kin.athena.service.root
 
 import android.content.pm.ApplicationInfo
+import com.kin.athena.core.utils.extensions.accessWithoutRow
 import com.kin.athena.core.utils.extensions.packageUids
 import com.kin.athena.domain.model.AccessRow
 import com.kin.athena.domain.model.Settings
@@ -51,12 +52,9 @@ class RootRulePlan(
                 val appId = FirewallChain.appIdOf(info.uid)
                 val row = byPackage[info.packageName]
                 // No row: system apps and apps of other profiles pass, the rest get the defaults
-                val (w, m) = when {
-                    row != null -> !row.internetAccess to !row.cellularAccess
-                    info.flags and ApplicationInfo.FLAG_SYSTEM != 0 -> false to false
-                    info.flags and ApplicationInfo.FLAG_INSTALLED == 0 -> false to false
-                    else -> !settings.wiFiDefault to !settings.cellularDefault
-                }
+                val (wifiAllowed, dataAllowed) = row?.let { it.internetAccess to it.cellularAccess } ?: info.accessWithoutRow(settings)
+                val w = !wifiAllowed
+                val m = !dataAllowed
                 if (appId < FirewallChain.FIRST_APPLICATION_UID || appId == ownAppId) {
                     if (w || m) notBlockable += info.packageName
                     continue

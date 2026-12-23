@@ -147,7 +147,7 @@ data class StoredShizukuState(
 
 /** The app list, Android's packages and the Settings the controller reads and writes. */
 interface ShizukuRuleStore {
-    /** Null if the database could not be read */
+    /** The app list's rows and the apps without a row that the defaults block; null if either could not be read */
     suspend fun accessRows(): List<AccessRow>?
     fun observeAccessRows(): Flow<List<AccessRow>>
     /** Package -> uid as Android has it now, null if the list looks incomplete */
