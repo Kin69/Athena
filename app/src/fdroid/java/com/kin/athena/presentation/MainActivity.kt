@@ -31,7 +31,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -46,10 +45,7 @@ import androidx.navigation.NavController
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import com.kin.athena.core.logging.Logger
-import com.kin.athena.data.service.billing.BillingProvider
 import com.kin.athena.domain.manager.AppLockManager
-import com.kin.athena.data.service.billing.FDroidBillingManager
-import com.kin.athena.presentation.components.KofiFallbackDialog
 import com.kin.athena.presentation.theme.EasyWallTheme
 import com.kin.athena.presentation.navigation.AppNavHost
 import com.kin.athena.presentation.navigation.routes.HomeRoutes
@@ -62,8 +58,6 @@ import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
 import com.kin.athena.service.utils.manager.NetworkSpeedManager
 import com.kin.athena.exitIfRestrictedBackup
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.runBlocking
-import javax.inject.Inject
 
 
 var config = Configuration.load()
@@ -73,9 +67,6 @@ class MainActivity : AppCompatActivity() {
     private val settings: SettingsViewModel by viewModels()
     private lateinit var navController: NavHostController
     
-    @Inject
-    lateinit var billingProvider: BillingProvider
-
     @Inject
     lateinit var appLock: AppLockManager
 
@@ -263,22 +254,6 @@ class MainActivity : AppCompatActivity() {
                             homeViewModel = homeViewModel,
                             navController = navController
                         )
-                        
-                        // Show Ko-fi fallback dialog (F-Droid specific)
-                        billingProvider.getBillingInterface().let { billingInterface ->
-                            if (billingInterface is FDroidBillingManager) {
-                                if (billingInterface.showKofiDialog) {
-                                    KofiFallbackDialog(
-                                        onKofiClick = { 
-                                            billingInterface.handleKofiClick(this@MainActivity)
-                                        },
-                                        onDismiss = { 
-                                            billingInterface.dismissKofiDialog()
-                                        }
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
             }

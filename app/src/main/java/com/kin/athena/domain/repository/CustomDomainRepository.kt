@@ -30,31 +30,11 @@ interface CustomDomainRepository {
     
     fun getEnabledBlocklistDomains(): Flow<List<CustomDomain>>
     
-    fun getAllDomains(): Flow<List<CustomDomain>>
-    
-    suspend fun getDomainById(id: Long): CustomDomain?
-    
     suspend fun isDomainExists(domain: String, isAllowlist: Boolean): Boolean
     
     suspend fun insertDomain(domain: CustomDomain): Long
     
-    suspend fun insertDomains(domains: List<CustomDomain>)
-    
-    suspend fun updateDomain(domain: CustomDomain)
-    
     suspend fun deleteDomain(domain: CustomDomain)
     
-    suspend fun deleteDomainById(id: Long)
-    
-    suspend fun deleteAllDomainsByType(isAllowlist: Boolean)
-    
     suspend fun updateDomainEnabled(id: Long, isEnabled: Boolean)
-    
-    suspend fun getAllowlistCount(): Int
-    
-    suspend fun getBlocklistCount(): Int
-    
-    suspend fun getEnabledAllowlistCount(): Int
-    
-    suspend fun getEnabledBlocklistCount(): Int
 }

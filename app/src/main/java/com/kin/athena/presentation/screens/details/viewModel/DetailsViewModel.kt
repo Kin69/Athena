@@ -46,7 +46,6 @@ import javax.inject.Inject
 sealed class DetailsUiState {
     data object Loading : DetailsUiState()
     data class Success(val application: Application) : DetailsUiState()
-    data class Error(val message: String) : DetailsUiState()
 }
 
 @HiltViewModel
@@ -111,10 +110,6 @@ class DetailsViewModel @Inject constructor(
                 firewallManager.updateFirewallRules(packageEntity)
             }
         }
-    }
-
-    fun isVpnMode(): Boolean {
-        return firewallManager.rulesLoaded.value == FirewallStatus.ONLINE
     }
 
     private companion object {

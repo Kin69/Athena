@@ -42,7 +42,6 @@ import androidx.core.app.NotificationCompat
 import com.kin.athena.R
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.core.utils.NotificationUtils
-import com.kin.athena.core.utils.NumberFormatter
 import java.util.LinkedList
 import java.util.Queue
 

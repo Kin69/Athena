@@ -19,7 +19,6 @@ package com.kin.athena.service.firewall.utils
 
 import android.content.Context
 import android.net.ConnectivityManager
-import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Process.INVALID_UID
 import android.os.SystemClock
@@ -29,10 +28,7 @@ import com.kin.athena.core.logging.Logger
 import com.kin.athena.service.firewall.model.FireWallModel
 import java.io.File
 import java.lang.reflect.InvocationTargetException
-import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.UnknownHostException
-import java.nio.ByteOrder
 import javax.inject.Inject
 
 /** The private, link-local and loopback addresses, IPv6's unique local ones among them. */

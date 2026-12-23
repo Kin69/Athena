@@ -19,7 +19,7 @@
 
 #include "ip6.h"
 
-int check_icmp_session(const struct arguments *args, struct ng_session *s) {
+int check_icmp_session(struct ng_session *s) {
     time_t now = time(NULL);
 
     if (s->icmp.stop || s->icmp.time + ICMP_TIMEOUT < now) {

@@ -21,9 +21,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
-import androidx.room.TypeConverter
 import com.kin.athena.service.firewall.model.FirewallResult
-import com.kin.athena.service.firewall.utils.FirewallStatus
 
 @Entity(
     tableName = "logs",

@@ -26,17 +26,8 @@ android {
         versionCode = 306
         versionName = "1.80"
 
-        vectorDrawables {
-            useSupportLibrary = true
-        }
         androidResources {
             localeFilters += listOf("en", "de", "es", "fr", "pt-rBR", "sk", "sv", "zh-rCN")
-        }
-        externalNativeBuild {
-            cmake {
-                cppFlags += ""
-                abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
-            }
         }
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
@@ -75,10 +66,6 @@ android {
             applicationIdSuffix = ".debug"
             isMinifyEnabled = false
             isShrinkResources = false
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
             signingConfig = signingConfigs.getByName("debug")
             isDebuggable = true
         }
@@ -106,6 +93,8 @@ android {
                 "/META-INF/INDEX.LIST"
             )
         }
+        // Extracted to nativeLibraryDir, so root mode can run libnflog.so (an executable) from there
+        jniLibs.useLegacyPackaging = true
     }
     ksp {
         arg("dagger.fastInit", "enabled")
@@ -123,10 +112,6 @@ android {
                4.4.3, so the requirement is still satisfied. */
         }
     }
-    packaging {
-        // Extracted to nativeLibraryDir, so root mode can run libnflog.so (an executable) from there
-        jniLibs.useLegacyPackaging = true
-    }
 }
 
 baselineProfile {
@@ -139,8 +124,7 @@ baselineProfile {
 dependencies {
     // Hilt
     implementation(libs.hilt.android)
-    implementation(libs.androidx.work.runtime.ktx)
-    implementation(libs.androidx.hilt.common)
+    implementation(libs.androidx.work.runtime)
     ksp(libs.hilt.android.compiler)
     ksp(libs.hilt.compile)
     implementation(libs.hilt.navigation.compose)
@@ -149,7 +133,6 @@ dependencies {
     // Room
     implementation(libs.androidx.room.runtime)
     ksp(libs.androidx.room.compiler)
-    implementation(libs.androidx.room.ktx)
 
     // Compose
     implementation(platform(libs.androidx.compose.bom))
@@ -164,7 +147,6 @@ dependencies {
 
     // AndroidX
     implementation(libs.androidx.appcompat)
-    implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.datastore.preferences)
 
@@ -175,10 +157,7 @@ dependencies {
     implementation(libs.androidx.biometric)
 
     // DNS Blocking
-    implementation(libs.atomicfu)
     implementation(libs.kotlinx.serialization.json)
-    implementation(libs.androidx.work.runtime.ktx)
-    implementation(libs.dnsjava)
 
     //Billing (Play Store only)
     "playstoreImplementation"(libs.billing)

@@ -145,20 +145,8 @@ class HomeViewModel @Inject constructor(
     private val _menuStatus: MutableState<Boolean> = mutableStateOf(false)
     val menuStatus: State<Boolean> = _menuStatus
 
-    private val _notificationPermissionRequested = mutableStateOf(false)
-    val notificationPermissionRequested: State<Boolean> = _notificationPermissionRequested
-
-    private val _rootPermissionRequested = mutableStateOf(false)
-    val rootPermissionRequested: State<Boolean> = _rootPermissionRequested
-
     private val _vpnPermissionRequested = mutableStateOf(false)
     val vpnPermissionRequested: State<Boolean> = _vpnPermissionRequested
-
-    private val _isInitialLoad = mutableStateOf(true)
-    val isInitialLoad: State<Boolean> = _isInitialLoad
-
-    private val _showSplashScreen = mutableStateOf(true)
-    val showSplashScreen: State<Boolean> = _showSplashScreen
 
     private var appChangeReceiver: AppChangeReceiver? = null
 
@@ -242,19 +230,11 @@ class HomeViewModel @Inject constructor(
     fun updateFirewallStatus(value: FirewallStatus, serviceType: FirewallMode) {
         Logger.debug { "[UI] Firewall ${value.name()} requested mode=$serviceType current=${firewallManager.rulesLoaded.value.name()} by=${Logger.caller()}" }
         firewallManager.setFirewallMode(serviceType)
-        value?.let {
+        value.let {
             if (it.name() == FirewallStatus.ONLINE.name()) firewallManager.startFirewall() else if (it.name() == FirewallStatus.OFFLINE.name()) firewallManager.stopFirewall()
         }
     }
 
-
-    fun updateNotificationPermissionStatus(isRequested: Boolean) {
-        _notificationPermissionRequested.value = isRequested
-    }
-
-    fun updateRootPermissionStatus(isRequested: Boolean) {
-        _rootPermissionRequested.value = isRequested
-    }
 
     fun updateVpnPermissionStatus(isRequested: Boolean) {
         _vpnPermissionRequested.value = isRequested
@@ -420,11 +400,6 @@ class HomeViewModel @Inject constructor(
                 listJob?.join()
             } while (rescanRequested)
         }
-    }
-
-    // Removed pagination - no longer needed
-    fun loadMoreApplications(settingsViewModel: SettingsViewModel) {
-        // No-op - pagination removed
     }
 
     fun updatePackage(packageEntity: Application, updateUI: Boolean = true) {
@@ -616,13 +591,6 @@ class HomeViewModel @Inject constructor(
                     refreshList(debounceMillis = PACKAGE_EVENT_DEBOUNCE_MS)
                 }
             }
-        }
-    }
-
-    fun deleteApplication(application: Application) {
-        Logger.debug { "[UI] Delete application pkg=${application.packageID}" }
-        viewModelScope.launch {
-            applicationUseCases.deleteApplication.execute(application)
         }
     }
 

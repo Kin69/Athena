@@ -20,53 +20,18 @@ package com.kin.athena.data.service.billing
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import com.kin.athena.BuildConfig
 import com.kin.athena.core.logging.Logger
 
 class FDroidBillingManager : BillingInterface {
-
-    var showKofiDialog by mutableStateOf(false)
-        private set
-    private var currentOnSuccess: (() -> Unit)? = null
 
     override fun showPurchaseDialog(activity: Activity, productId: String, onSuccess: () -> Unit) {
         Logger.info("F-Droid: Opening Ko-fi directly for $productId")
         openKofiPage(activity)
     }
 
-    override fun isReady(): Boolean = true
-
     override fun getProductPrice(productId: String): String? {
         return "4.99"
-    }
-
-    override fun getAllProductPrices(): Map<String, String> {
-        val prices = mapOf(
-            "all_features" to "4.99",
-            "packet_logs" to "4.99",
-            "notify_on_install" to "4.99",
-            "custom_blocklist" to "4.99"
-        )
-        Logger.info("F-Droid: All product prices: $prices")
-        return prices
-    }
-
-    private fun showKofiFallbackDialog(productId: String, onSuccess: () -> Unit) {
-        currentOnSuccess = onSuccess
-        showKofiDialog = true
-    }
-
-    fun dismissKofiDialog() {
-        showKofiDialog = false
-        currentOnSuccess = null
-    }
-
-    fun handleKofiClick(activity: Activity) {
-        openKofiPage(activity)
-        dismissKofiDialog()
     }
 
     private fun openKofiPage(activity: Activity) {

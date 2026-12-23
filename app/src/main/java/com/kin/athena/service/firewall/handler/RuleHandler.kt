@@ -29,7 +29,6 @@ import com.kin.athena.core.utils.extensions.nat64IPv4
 import com.kin.athena.core.utils.extensions.toIp
 import com.kin.athena.data.service.ConnectionStateManager
 import com.kin.athena.data.service.NetworkManager
-import com.kin.athena.data.service.ScreenStateManager
 import com.kin.athena.data.service.ScreenStateReceiver
 import com.kin.athena.domain.model.Application
 import com.kin.athena.domain.usecase.log.LogUseCases
@@ -48,14 +47,12 @@ import com.kin.athena.service.firewall.stats.BlockCounter
 import com.kin.athena.service.firewall.stats.PauseController
 import com.kin.athena.service.firewall.utils.isLocalIp
 import com.kin.athena.service.vpn.network.transport.dns.DNSModel
-import com.kin.athena.service.vpn.service.VpnConnectionServer
 import com.kin.athena.service.vpn.network.util.NetworkConstants
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import java.io.Serializable
 import javax.inject.Inject
 
 class RuleHandler @Inject constructor(
@@ -130,17 +127,6 @@ class RuleHandler @Inject constructor(
         return rules.filterIsInstance<DNSRule>().firstOrNull()?.isDnsBlockingEnabled() ?: false
     }
 
-    fun setCustomDomainRules(enabled: Boolean) {
-        Logger.debug { "[Rules] Custom domain rules enabled=$enabled" }
-        rules.filterIsInstance<CustomDomainRule>().forEach { customDomainRule ->
-            if (enabled) {
-                customDomainRule.enableCustomDomainRules()
-            } else {
-                customDomainRule.disableCustomDomainRules()
-            }
-        }
-    }
-    
     /**
      * While the underlying network is a captive portal that answers DNS itself ([active]), the DNS blocklists and
      * "Block port 80" are skipped: the sign-in page may need a listed domain, and portals redirect plain HTTP to it.
@@ -150,10 +136,6 @@ class RuleHandler @Inject constructor(
         if (captiveSignIn == active) return
         captiveSignIn = active
         Logger.debug { "[Rules] Wi-Fi sign-in: DNS blocklists and port 80 blocking ${if (active) "skipped" else "apply again"}" }
-    }
-
-    fun isCustomDomainRulesEnabled(): Boolean {
-        return rules.filterIsInstance<CustomDomainRule>().firstOrNull()?.isCustomDomainRulesEnabled() ?: false
     }
 
     fun updateScreenSetting() {

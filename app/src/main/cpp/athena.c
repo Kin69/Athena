@@ -215,13 +215,13 @@ JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni
     wake_event_thread(ctx, "IPv6");
 }
 
-// The TLS server name checks: SNI_CHECK, SNI_EARLY and SNI_QUIC bits, 0 = none. Any thread; new connections follow it.
+// The TLS server name checks: SNI_CHECK, SNI_QUIC and SNI_ADDRESSES bits, 0 = none. Any thread; new connections follow it.
 JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni_1set_1server_1names(JNIEnv *env, jobject instance, jlong context, jint mode) {
     if (context == 0) return;
     struct context *ctx = (struct context *) context;
     __atomic_store_n(&ctx->server_names, (int) mode, __ATOMIC_RELEASE);
-    log_android(ANDROID_LOG_INFO, "TLS server names: check %d, before connecting %d, QUIC refused %d, addresses of blocked names %d",
-                (mode & SNI_CHECK) != 0, (mode & SNI_EARLY) != 0, (mode & SNI_QUIC) != 0, (mode & SNI_ADDRESSES) != 0);
+    log_android(ANDROID_LOG_INFO, "TLS server names: check %d, QUIC refused %d, addresses of blocked names %d",
+                (mode & SNI_CHECK) != 0, (mode & SNI_QUIC) != 0, (mode & SNI_ADDRESSES) != 0);
 }
 
 // A DNS query of an app that got the blocked answer (query, without the TCP length): the event thread looks its name up
@@ -388,35 +388,6 @@ JNIEXPORT void JNICALL Java_com_kin_athena_service_vpn_service_TunnelManager_jni
     (*env)->ReleaseByteArrayElements(env, packetData, packet_bytes, JNI_ABORT);
 }
 
-void ng_delete_alloc(void *ptr, const char *file, int line) {
-#ifdef PROFILE_MEMORY
-    if (ptr == NULL)
-        return;
-
-    if (pthread_mutex_lock(alock))
-        log_android(ANDROID_LOG_ERROR, "pthread_mutex_lock failed");
-
-    int found = 0;
-    for (int c = 0; c < allocs; c++)
-        if (alloc[c].ptr == ptr) {
-            found = 1;
-            alloc[c].tag = "[free]";
-            alloc[c].ptr = NULL;
-            break;
-        }
-
-    if (found == 1)
-        balance--;
-
-    log_android(found ? ANDROID_LOG_DEBUG : ANDROID_LOG_ERROR,
-                "alloc/free balance %d records %d found %d", balance, allocs, found);
-    if (found == 0)
-        log_android(ANDROID_LOG_ERROR, "Not found at %s:%d", file, line);
-
-    if (pthread_mutex_unlock(alock))
-        log_android(ANDROID_LOG_ERROR, "pthread_mutex_unlock failed");
-#endif
-}
 
 // Asks one of TunnelManager's filter callbacks. One that cannot be called or throws gives drop: without a verdict nothing
 // leaves the device

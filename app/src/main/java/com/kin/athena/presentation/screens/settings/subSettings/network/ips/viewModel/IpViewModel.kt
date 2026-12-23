@@ -42,9 +42,6 @@ class IpViewModel @Inject constructor(
     private val _dialogTextField: MutableState<TextFieldValue> = mutableStateOf(TextFieldValue(""))
     val dialogTextField: State<TextFieldValue> = _dialogTextField
 
-    private val _addDialogEnabled: MutableState<Boolean> = mutableStateOf(false)
-    val addDialogEnabled: State<Boolean> = _addDialogEnabled
-
 
     private val _query: MutableState<String> = mutableStateOf("")
     val query: State<String> = _query
@@ -55,10 +52,6 @@ class IpViewModel @Inject constructor(
 
     fun updateDialogText(text: TextFieldValue) {
         _dialogTextField.value = text
-    }
-
-    fun setAddDialog(enabled: Boolean) {
-        _addDialogEnabled.value = enabled
     }
 
     fun clearQuery() {
@@ -84,10 +77,8 @@ class IpViewModel @Inject constructor(
             try {
                 networkFilterUseCases.getIps.execute().fold(
                     ifSuccess = { flow ->
-                        flow?.collect { newIps ->
-                            if (newIps != null) {
-                                _ips.value = newIps
-                            }
+                        flow.collect { newIps ->
+                            _ips.value = newIps
                         }
                     }
                 )
@@ -104,7 +95,6 @@ class IpViewModel @Inject constructor(
             loadBlockedIps()
             updateDialogText(TextFieldValue(""))
             clearQuery()
-            setAddDialog(false)
         }
     }
 

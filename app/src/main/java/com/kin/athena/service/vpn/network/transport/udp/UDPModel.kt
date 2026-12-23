@@ -17,11 +17,10 @@
 
 package com.kin.athena.service.vpn.network.transport.udp
 
-import com.kin.athena.service.vpn.network.transport.ITransportHeader
 
 data class UDPModel(
-    override var sourcePort: Int,
-    override var destinationPort: Int,
+    var sourcePort: Int,
+    var destinationPort: Int,
     var length: Int,
     var checksum: Int,
-) : ITransportHeader
+)

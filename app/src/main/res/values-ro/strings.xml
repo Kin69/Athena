@@ -49,7 +49,6 @@
     <string name="about_instagram">Instagram - Sprijin Rapid</string>
     <string name="about_rate_app">Evaluează aplicația</string>
     <string name="about_your_name">Vexzire99</string>
-    <string name="root_permission_description">Permite accesul nerestricționat pentru gestionarea traficului în rețea folosind iptables. Aceasta permite aplicației să controleze ce alte aplicații pot accesa rețeaua de internet</string>
     <string name="language_description">Schimbă limba</string>
     <string name="logs_search_packets">Filtrează (aplicație, ip, domeniu)</string>
     <string name="notification_install_message">A fost instalat</string>

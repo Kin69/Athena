@@ -33,12 +33,9 @@ import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.rounded.ArrowDropUp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.kin.athena.R
 import com.kin.athena.core.utils.extensions.safeNavigate
@@ -51,12 +48,7 @@ import com.kin.athena.presentation.screens.settings.components.SettingsScaffold
 import com.kin.athena.presentation.screens.settings.components.settingsContainer
 import com.kin.athena.presentation.screens.settings.subSettings.network.viewModel.IpDialogViewModel
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
-import com.kin.athena.service.utils.manager.FirewallManager
 import com.kin.athena.service.utils.manager.NetworkSpeedManager
-import com.kin.athena.core.utils.isDeviceRooted
-import com.kin.athena.core.utils.ShizukuUtils
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.AdminPanelSettings
 import kotlinx.coroutines.runBlocking
 import com.kin.athena.core.utils.extensions.startActivityOrToast
 
@@ -67,7 +59,7 @@ fun NetworkScreen(
 ) {
     val context = LocalContext.current
     val networkViewModel = hiltViewModel<IpDialogViewModel>().apply {
-        updateIpv4DialogText(TextFieldValue(settings.settings.value.ipv4 ?: ""))
+        updateIpv4DialogText(TextFieldValue(settings.settings.value.ipv4))
     }
 
     SettingsScaffold(
@@ -144,13 +136,13 @@ fun NetworkScreen(
                     LaunchedEffect(Unit) {
                         networkViewModel.updateIpv4DialogText(
                             TextFieldValue(
-                                settings.settings.value.ipv4 ?: ""
+                                settings.settings.value.ipv4
                             )
                         )
                     }
                     IpDialog(
                         onExit = {
-                            networkViewModel.updateIpv4DialogText(TextFieldValue(settings.settings.value.ipv4?: ""))
+                            networkViewModel.updateIpv4DialogText(TextFieldValue(settings.settings.value.ipv4))
                             onExit()
                         },
                         textFieldValue = networkViewModel.dialogIpv4TextField.value,

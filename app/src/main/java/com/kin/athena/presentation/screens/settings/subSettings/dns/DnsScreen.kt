@@ -24,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Message
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdsClick
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Games
 import androidx.compose.material.icons.rounded.Man
@@ -33,11 +32,7 @@ import androidx.compose.material.icons.rounded.RemoveRedEye
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.rounded.Hardware
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -66,7 +61,6 @@ import com.kin.athena.presentation.screens.settings.components.SettingsScaffold
 import com.kin.athena.presentation.components.PremiumFeatureChoiceDialog
 import com.kin.athena.presentation.screens.settings.components.settingsContainer
 import com.kin.athena.presentation.navigation.routes.SettingRoutes
-import com.kin.athena.presentation.screens.settings.subSettings.dns.components.CustomBlocklistDialog
 import com.kin.athena.presentation.screens.settings.subSettings.dns.components.DownloadDialog
 import com.kin.athena.presentation.screens.settings.subSettings.dns.components.DownloadState
 import com.kin.athena.presentation.screens.settings.subSettings.dns.components.PrivateDnsDialog
@@ -811,9 +805,3 @@ private fun OnDNSClicked(settings: SettingsViewModel, onExit: () -> Unit) {
         }
     )
 }
-
-// Data class for auto-update options
-data class AutoUpdateOption(
-    val interval: Long,
-    val label: String
-)

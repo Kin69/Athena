@@ -19,18 +19,12 @@ package com.kin.athena.presentation.screens.settings.subSettings.network.viewMod
 
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewModelScope
 import com.kin.athena.core.logging.Logger
-import com.kin.athena.domain.model.Ip
-import com.kin.athena.domain.usecase.networkFilter.NetworkFilterUseCases
 import com.kin.athena.service.utils.manager.FirewallManager
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 

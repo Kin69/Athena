@@ -47,7 +47,6 @@
     <string name="about_discord">ڈسکورڈ</string>
     <string name="about_instagram">انسٹاگرام - تیز ترین سپورٹ</string>
     <string name="about_rate_app">ایپ کو ریٹ کریں</string>
-    <string name="root_permission_description">‫‫‫iptables کا استعمال کرتے ہوئے نیٹ ورک ٹریفک کو منظم کرنے کے لیے روٹ (root) رسائی فراہم کریں۔ اس سے ایپ کو یہ قابو کرنے کی سہولت ملتی ہے کہ کون سی ایپس انٹرنیٹ تک رسائی حاصل کر سکتی ہیں</string>
     <string name="language_description">زبان تبدیل کریں</string>
     <string name="logs_search_packets">‫‫فلٹر (ایپ، آئی پی، ڈومینز)</string>
     <string name="notification_install_message">نصب ہو چکا ہے</string>
@@ -62,17 +61,11 @@
     <string name="dns_captive_portal_desc">وائی فائی کا اپنا ڈی این ایس استعمال کریں جب تک کہ آپ دوسرے نیٹ ورک (ہوٹل، ہوائی اڈے) میں سائن ان نہیں کرتے، تاکہ سائن ان صفحہ لوڈ ہو سکے۔</string>
     <string name="dns_set_custom">اپنا خود کا ڈی این ایس سرور رکھیں</string>
     <string name="dns_invalid">نا جائز ڈی این ایس</string>
-    <string name="dns_rebind_protection">ڈی این ایس ری بائنڈنگ سے تحفظ</string>
     <string name="dns_malware_protection">مالویئر سے تحفظ</string>
     <string name="dns_social_media">سوشل میڈیا</string>
     <string name="dns_adult_content">بالغوں کے لئے مواد</string>
     <string name="dns_gambling">جوا</string>
     <string name="dns_blocked_domains">رد کردہ ڈومینز</string>
-    <string name="blocklist_import_multiple">متعدد در آمد کریں</string>
-    <string name="blocklist_popular_presets">پہلے سے بنی ہوئی مشہور فہرستیں</string>
-    <string name="blocklist_import_selected">‫منتخب کردہ در آمد کریں (%1$d)</string>
-    <string name="blocklist_select_all">سب منتخب کریں</string>
-    <string name="blocklist_deselect_all">سب غیر منتخب کریں</string>
     <string name="blocklist_name_placeholder">رد شدہ فہرست میں نام (اختیاری)</string>
     <string name="blocklist_validating">تصدیق جاری…</string>
     <string name="blocklist_valid">درست رد فہرست</string>
@@ -86,7 +79,6 @@
     <string name="error_dns_toggle_failed">ڈی این ایس بلاکنگ چلنے میں ناکامی</string>
     <string name="premium_code">پریمییم کوڈ</string>
     <string name="premium_invalid_license">نا جائز اجازه</string>
-    <string name="premium_purchase_title">پریمیم فیچرز</string>
     <string name="premium_activation_success">‫پریمیم کامیابی سے فعال ہو گیا!</string>
     <string name="premium_feature_indicator">(پریمیم)</string>
     <string name="premium_unlock_feature">‫%s کو کھو لیں</string>

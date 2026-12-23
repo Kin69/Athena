@@ -19,5 +19,4 @@ package com.kin.athena.core.utils
 
 sealed class Error : Throwable() {
     data class ServerError(override val message: String) : Error()
-    data class PackageError(override val message: String) : Error()
 }

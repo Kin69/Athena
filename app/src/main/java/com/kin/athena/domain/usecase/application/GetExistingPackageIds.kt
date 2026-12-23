@@ -19,8 +19,6 @@ package com.kin.athena.domain.usecase.application
 
 import com.kin.athena.domain.repository.ApplicationRepository
 import javax.inject.Inject
-import com.kin.athena.core.utils.Result
-import com.kin.athena.core.utils.Error
 
 class GetExistingPackageIds @Inject constructor(
     private val applicationRepository: ApplicationRepository

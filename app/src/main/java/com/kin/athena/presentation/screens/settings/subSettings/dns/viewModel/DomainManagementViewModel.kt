@@ -58,15 +58,8 @@ class DomainManagementViewModel @Inject constructor(
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
-    private val _allowlistCount = MutableStateFlow(0)
-    val allowlistCount: StateFlow<Int> = _allowlistCount.asStateFlow()
-
-    private val _blocklistCount = MutableStateFlow(0)
-    val blocklistCount: StateFlow<Int> = _blocklistCount.asStateFlow()
-
     init {
         loadDomains()
-        loadCounts()
     }
 
     private fun loadDomains() {
@@ -95,17 +88,6 @@ class DomainManagementViewModel @Inject constructor(
                 .collect { domains ->
                     _blocklistDomains.value = domains
                 }
-        }
-    }
-
-    private fun loadCounts() {
-        viewModelScope.launch {
-            try {
-                _allowlistCount.value = customDomainRepository.getAllowlistCount()
-                _blocklistCount.value = customDomainRepository.getBlocklistCount()
-            } catch (e: Exception) {
-                Logger.error("Failed to load domain counts: ${e.message}", e)
-            }
         }
     }
 
@@ -153,7 +135,6 @@ class DomainManagementViewModel @Inject constructor(
 
                 customDomainRepository.insertDomain(customDomain)
                 updateHosts()
-                loadCounts() // Update counts after adding
                 _errorMessage.value = null
                 Logger.debug { "[UI] Added custom domain $domain to ${if (isAllowlist) "allowlist" else "blocklist"}" }
                 onAdded()
@@ -171,7 +152,6 @@ class DomainManagementViewModel @Inject constructor(
             try {
                 customDomainRepository.deleteDomain(domain)
                 updateHosts()
-                loadCounts() // Update counts after removing
                 Logger.info("Removed domain: ${domain.domain} from ${if (domain.isAllowlist) "allowlist" else "blocklist"}")
                 
             } catch (e: Exception) {
@@ -260,21 +240,6 @@ class DomainManagementViewModel @Inject constructor(
             IDN.toASCII(domain, IDN.ALLOW_UNASSIGNED).lowercase()
         } catch (e: IllegalArgumentException) {
             domain
-        }
-    }
-
-    fun deleteAllDomainsByType(isAllowlist: Boolean) {
-        viewModelScope.launch {
-            try {
-                customDomainRepository.deleteAllDomainsByType(isAllowlist)
-                updateHosts()
-                loadCounts()
-                Logger.info("Deleted all ${if (isAllowlist) "allowlist" else "blocklist"} domains")
-                
-            } catch (e: Exception) {
-                Logger.error("Failed to delete all domains: ${e.message}", e)
-                _errorMessage.value = context.getString(R.string.domains_error_delete, e.message ?: "")
-            }
         }
     }
 

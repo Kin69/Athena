@@ -20,7 +20,6 @@ package com.kin.athena.domain.usecase.log
 
 import com.kin.athena.core.utils.Error
 import com.kin.athena.core.utils.Result
-import com.kin.athena.domain.model.Log
 import com.kin.athena.domain.repository.LogRepository
 import javax.inject.Inject
 

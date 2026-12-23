@@ -67,10 +67,6 @@ class LogRepositoryImpl @Inject constructor(
         if (queued) wake.trySend(Unit) else synchronized(pending) { dropped++ }
     }
 
-    override suspend fun deleteLogById(id: Int) {
-        provider.logDao().deleteLogById(id)
-    }
-
     override suspend fun deleteLogs() {
         writeLock.withLock {
             synchronized(pending) { pending.clear() }

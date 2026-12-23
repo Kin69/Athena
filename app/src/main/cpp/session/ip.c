@@ -19,7 +19,7 @@
 
 #include "../protocols/ip6.h"
 
-uint16_t get_mtu() {
+static uint16_t get_mtu(void) {
     return 10000;
 }
 

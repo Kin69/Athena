@@ -19,8 +19,6 @@ package com.kin.athena.di.firewall
 
 import android.content.Context
 import android.os.Build
-import com.kin.athena.data.service.ConnectionStateManager
-import com.kin.athena.data.service.NetworkManager
 import com.kin.athena.domain.usecase.application.ApplicationUseCases
 import com.kin.athena.domain.usecase.networkFilter.NetworkFilterUseCases
 import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
@@ -38,7 +36,6 @@ import com.kin.athena.service.shizuku.ShizukuConnectionService
 import com.kin.athena.service.shizuku.ShizukuFirewallController
 import com.kin.athena.service.utils.manager.FirewallManager
 import com.kin.athena.service.utils.manager.FirewallStateManager
-import com.kin.athena.service.vpn.service.VpnConnectionClient
 import com.kin.athena.service.vpn.service.VpnConnectionServer
 import dagger.Module
 import dagger.Provides

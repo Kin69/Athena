@@ -19,6 +19,5 @@ package com.kin.athena.domain.usecase.preferences
 
 data class PreferencesUseCases(
     val loadSettings: LoadPreferences,
-    val saveSettings: SavePreferences,
     val updateSettings: UpdatePreferences
 )

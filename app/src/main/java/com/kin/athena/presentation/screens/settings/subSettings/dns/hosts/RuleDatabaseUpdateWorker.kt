@@ -23,23 +23,21 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import androidx.work.Data
 import androidx.work.workDataOf
 import com.kin.athena.core.logging.Logger
 import com.kin.athena.presentation.config
 import com.kin.athena.service.utils.manager.FirewallManager
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
-import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 
 @HiltWorker
 class RuleDatabaseUpdateWorker @AssistedInject constructor(
@@ -49,7 +47,10 @@ class RuleDatabaseUpdateWorker @AssistedInject constructor(
 ) : CoroutineWorker(context, params) {
 
     companion object {
-        var lastErrors by atomic<MutableList<String>?>(null)
+        private val lastErrorsRef = AtomicReference<MutableList<String>?>(null)
+        var lastErrors: MutableList<String>?
+            get() = lastErrorsRef.get()
+            set(value) = lastErrorsRef.set(value)
 
         private const val DATABASE_UPDATE_TIMEOUT = 3600000L
 

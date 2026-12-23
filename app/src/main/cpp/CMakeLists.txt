@@ -26,14 +26,7 @@ target_link_libraries(${CMAKE_PROJECT_NAME}
         android
         log)
 
-# Add 16KB page alignment for Android 15+ compatibility
-if(ANDROID_PLATFORM_LEVEL GREATER_EQUAL 35)
-    target_link_options(${CMAKE_PROJECT_NAME} PRIVATE
-        -Wl,-z,max-page-size=16384
-    )
-endif()
-
-# Always add 16KB alignment for future compatibility
+# 16 KB page alignment (Android 15+ devices with 16 KB pages)
 target_link_options(${CMAKE_PROJECT_NAME} PRIVATE
     -Wl,-z,max-page-size=16384
 )

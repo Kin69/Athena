@@ -22,11 +22,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
-import androidx.compose.material.icons.filled.Carpenter
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.RemoveRedEye
 import androidx.compose.material.icons.filled.Report
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.DoDisturbAlt
 import androidx.compose.material.icons.rounded.LockReset
@@ -35,7 +33,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.AlertDialog
-import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,7 +61,6 @@ import com.kin.athena.domain.manager.BackupManager
 import com.kin.athena.domain.manager.BackupReadException
 import com.kin.athena.di.BackupManagerEntryPoint
 import dagger.hilt.android.EntryPointAccessors
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -231,18 +227,6 @@ fun PrivacyScreen(
                 actionType = SettingType.SWITCH,
                 variable = settings.settings.value.blockPort80,
                 onSwitchEnabled = { settings.update(settings.settings.value.copy(blockPort80 = it)) },
-            )
-            SettingsBox(
-                title = stringResource(id = R.string.privacy_arp_spoofing),
-                description = stringResource(id = R.string.privacy_in_development),
-                icon = IconType.VectorIcon(Icons.Filled.Carpenter),
-                actionType = SettingType.TEXT,
-            )
-            SettingsBox(
-                title = stringResource(id = R.string.dns_rebind_protection),
-                description = stringResource(id = R.string.privacy_in_development),
-                icon = IconType.VectorIcon(Icons.Filled.Security),
-                actionType = SettingType.TEXT,
             )
         }
         settingsContainer {

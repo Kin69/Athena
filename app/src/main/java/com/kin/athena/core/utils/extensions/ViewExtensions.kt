@@ -33,8 +33,6 @@ import com.kin.athena.presentation.components.slideScreenEnterAnimation
 import com.kin.athena.presentation.components.slideScreenExitAnimation
 import com.kin.athena.presentation.components.fastScreenEnterAnimation
 import com.kin.athena.presentation.components.fastScreenExitAnimation
-import com.kin.athena.presentation.navigation.routes.HomeRoutes
-import com.kin.athena.presentation.navigation.routes.SettingRoutes
 
 fun NavController.safeNavigate(route: String) {
     val currentDestinationRoute = currentBackStackEntry?.destination?.route?.split("/")?.firstOrNull()

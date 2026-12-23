@@ -62,7 +62,6 @@ import com.kin.athena.data.cache.AppIcon
 import com.kin.athena.presentation.components.rememberAppIcon
 import com.kin.athena.presentation.components.rememberIconRequest
 import com.kin.athena.presentation.components.rememberImage
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight

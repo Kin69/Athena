@@ -54,7 +54,6 @@ object RootShell {
             val su = open() ?: return@withLock failed(command)
             val result = su.run(command) {
                 timeout = Shell.Timeout(timeoutSeconds, TimeUnit.SECONDS)
-                notify = false
             }
             if (result.exitCode == Shell.Command.Status.TIMEOUT || result.exitCode == Shell.Command.Status.TERMINATED) {
                 // Its output would mix into the next command
@@ -92,7 +91,6 @@ object RootShell {
         }
         val result = su.run("id -u") {
             timeout = Shell.Timeout(GRANT_TIMEOUT_S, TimeUnit.SECONDS)
-            notify = false
         }
         _access.value = when {
             result.isSuccess && result.stdout().trim() == "0" -> RootAccess.GRANTED

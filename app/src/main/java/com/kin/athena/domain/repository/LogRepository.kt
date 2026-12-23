@@ -26,8 +26,6 @@ interface LogRepository {
 
     suspend fun insertLog(log: Log)
 
-    suspend fun deleteLogById(id: Int)
-
     suspend fun deleteLogs()
 
     suspend fun getLogById(id: Int): Log?

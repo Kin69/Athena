@@ -17,31 +17,21 @@
 
 package com.kin.athena.presentation.screens.settings.subSettings.dns.components
 
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.kin.athena.R
 import com.kin.athena.presentation.components.material.MaterialTextField
@@ -50,10 +40,6 @@ import com.kin.athena.presentation.screens.settings.subSettings.dns.viewModel.Bl
 import com.kin.athena.presentation.screens.settings.subSettings.dns.viewModel.BlocklistValidationState
 import com.kin.athena.presentation.screens.settings.subSettings.dns.viewModel.CustomBlocklistViewModel
 import com.kin.athena.presentation.screens.settings.subSettings.dns.viewModel.DialogState
-import com.kin.athena.presentation.components.material.Chip
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.Role
-import java.text.NumberFormat
 
 @Composable
 fun AdvancedCustomBlocklistDialog(
@@ -61,13 +47,9 @@ fun AdvancedCustomBlocklistDialog(
     onDone: (entry: BlocklistEntry) -> Unit,
     viewModel: CustomBlocklistViewModel = hiltViewModel()
 ) {
-    val importedCategoryLabel = stringResource(R.string.blocklist_imported_category)
     val dialogState by viewModel.dialogState.collectAsState()
     val currentEntry by viewModel.currentEntry.collectAsState()
     val validationState by viewModel.validationState.collectAsState()
-    val presetBlocklists by viewModel.presetBlocklists.collectAsState()
-    val importResults by viewModel.importResults.collectAsState()
-    val isImporting by viewModel.isImporting.collectAsState()
 
     LaunchedEffect(Unit) {
         if (dialogState is DialogState.Hidden) {
@@ -80,8 +62,6 @@ fun AdvancedCustomBlocklistDialog(
             text = when (dialogState) {
                 is DialogState.AddingNew -> stringResource(R.string.blocklist_add)
                 is DialogState.Editing -> stringResource(R.string.blocklist_edit)
-                is DialogState.ImportingFromFile -> stringResource(R.string.blocklist_import_file)
-                is DialogState.ImportingFromUrl -> stringResource(R.string.blocklist_import_multiple)
                 else -> stringResource(R.string.blocklist_custom)
             },
             onExit = {
@@ -99,26 +79,6 @@ fun AdvancedCustomBlocklistDialog(
                         viewModel = viewModel,
                         onSave = { entry ->
                             onDone(entry)
-                            viewModel.hideDialog()
-                            onExit()
-                        }
-                    )
-                }
-                is DialogState.ImportingFromFile, is DialogState.ImportingFromUrl -> {
-                    ImportBlocklistContent(
-                        importResults = importResults,
-                        isImporting = isImporting,
-                        presetBlocklists = presetBlocklists,
-                        viewModel = viewModel,
-                        onImportSelected = { urls ->
-                            urls.forEach { url -> 
-                                onDone(BlocklistEntry(
-                                    url = url,
-                                    name = url.substringAfterLast("/").substringBefore("?").take(30),
-                                    description = url,
-                                    category = importedCategoryLabel
-                                ))
-                            }
                             viewModel.hideDialog()
                             onExit()
                         }
@@ -409,288 +369,6 @@ private fun ValidationStatusCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ImportBlocklistContent(
-    importResults: List<String>,
-    isImporting: Boolean,
-    presetBlocklists: List<BlocklistEntry>,
-    viewModel: CustomBlocklistViewModel,
-    onImportSelected: (List<String>) -> Unit
-) {
-    var selectedUrls by remember { mutableStateOf(setOf<String>()) }
-    var importText by remember { mutableStateOf(TextFieldValue("")) }
-    val context = LocalContext.current
-    
-    LazyColumn(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Text(
-                text = stringResource(R.string.blocklist_import_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-        }
-
-        item {
-            // Import from text/clipboard
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.blocklist_paste_urls),
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        
-                        IconButton(
-                            onClick = {
-                                val clipboardManager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                val clipData = clipboardManager.primaryClip
-                                val clipText = clipData?.getItemAt(0)?.text?.toString() ?: ""
-                                if (clipText.isNotEmpty()) {
-                                    importText = TextFieldValue(clipText)
-                                    viewModel.importFromText(clipText)
-                                }
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ContentPaste,
-                                contentDescription = stringResource(R.string.blocklist_paste)
-                            )
-                        }
-                    }
-
-                    MaterialTextField(
-                        modifier = Modifier.fillMaxWidth(),
-                        value = importText,
-                        onValueChange = { 
-                            importText = it
-                            if (it.text.isNotEmpty()) {
-                                viewModel.importFromText(it.text)
-                            }
-                        },
-                        placeholder = stringResource(R.string.blocklist_paste_placeholder),
-                        singleLine = false
-                    )
-                }
-            }
-        }
-
-        if (isImporting) {
-            item {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.blocklist_parsing))
-                }
-            }
-        }
-
-        if (importResults.isNotEmpty()) {
-            item {
-                Text(
-                    text = stringResource(R.string.blocklist_found_urls, importResults.size),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-
-            items(importResults) { url ->
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        // One checkbox control for screen readers: the address, "checkbox" and whether it is checked
-                        .toggleable(value = selectedUrls.contains(url), role = Role.Checkbox) { checked ->
-                            selectedUrls = if (checked) selectedUrls + url else selectedUrls - url
-                        },
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (selectedUrls.contains(url)) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        }
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = selectedUrls.contains(url),
-                            onCheckedChange = null
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        SelectionContainer {
-                            Text(
-                                text = url,
-                                style = MaterialTheme.typography.bodySmall,
-                                overflow = TextOverflow.Ellipsis,
-                                maxLines = 2
-                            )
-                        }
-                    }
-                }
-            }
-
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { 
-                            selectedUrls = if (selectedUrls.size == importResults.size) {
-                                emptySet()
-                            } else {
-                                importResults.toSet()
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            if (selectedUrls.size == importResults.size) stringResource(R.string.blocklist_deselect_all) else stringResource(R.string.blocklist_select_all)
-                        )
-                    }
-                    
-                    Button(
-                        onClick = { onImportSelected(selectedUrls.toList()) },
-                        enabled = selectedUrls.isNotEmpty(),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(stringResource(R.string.blocklist_import_selected, selectedUrls.size))
-                    }
-                }
-            }
-        }
-
-        item {
-            Text(
-                text = stringResource(R.string.blocklist_popular_presets),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Medium
-            )
-        }
-
-        items(presetBlocklists) { preset ->
-            PresetBlocklistCard(
-                preset = preset,
-                isSelected = selectedUrls.contains(preset.url),
-                onSelectionChanged = { selected ->
-                    selectedUrls = if (selected) {
-                        selectedUrls + preset.url
-                    } else {
-                        selectedUrls - preset.url
-                    }
-                }
-            )
-        }
-
-        if (selectedUrls.isNotEmpty() && importResults.isEmpty()) {
-            item {
-                Button(
-                    onClick = { onImportSelected(selectedUrls.toList()) },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(stringResource(R.string.blocklist_import_presets, selectedUrls.size))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PresetBlocklistCard(
-    preset: BlocklistEntry,
-    isSelected: Boolean,
-    onSelectionChanged: (Boolean) -> Unit
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            // One checkbox control for screen readers: the card's text, "checkbox" and whether it is checked
-            .toggleable(value = isSelected, role = Role.Checkbox) { onSelectionChanged(it) },
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant
-            }
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Checkbox(
-                checked = isSelected,
-                onCheckedChange = null
-            )
-            
-            Spacer(modifier = Modifier.width(12.dp))
-            
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = preset.name,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium
-                )
-                
-                Text(
-                    text = preset.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                
-                Row {
-                    Chip(
-                        onClick = { },
-                        label = { 
-                            Text(
-                                text = preset.category,
-                                fontSize = 10.sp
-                            ) 
-                        },
-                        modifier = Modifier.height(24.dp)
-                    )
-                    
-                    Spacer(modifier = Modifier.width(4.dp))
-                    
-                    preset.entryCount?.let { count ->
-                        Chip(
-                            onClick = { },
-                            label = { 
-                                Text(
-                                    text = stringResource(R.string.blocklist_entries, NumberFormat.getIntegerInstance().format(count)),
-                                    fontSize = 10.sp
-                                ) 
-                            },
-                            modifier = Modifier.height(24.dp)
-                        )
-                    }
                 }
             }
         }

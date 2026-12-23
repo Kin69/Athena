@@ -63,7 +63,6 @@ data class Settings(
 
     //Network
     val ipv4: String = NetworkConstants.VPN_ADDRESS,
-    val ipv6: String = NetworkConstants.VPN6_ADDRESS,
     val allowIpv6: Boolean = false,
     val allowLocal: Boolean = true,
     val blockWifiWhenScreenOff: Boolean = false,
@@ -119,14 +118,9 @@ data class Settings(
     val PID: Int = 0,
 
     // DNS Blocking
-    val malwareProtection: Boolean = false,
-    val adBlocker: Boolean = false,
-    val trackerProtection: Boolean = false,
     val autoUpdateEnabled: Boolean = true,
     val autoUpdateInterval: Long = 24 * 60 * 60 * 1000L,
     val premiumUnlocked: Boolean = false,
-
-    val dontShowHelp: Boolean = false
 )
 
 /** A passcode, pattern or fingerprint locks the app. */

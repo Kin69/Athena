@@ -18,13 +18,9 @@ package com.kin.athena.domain.usecase.application
 
 data class ApplicationUseCases(
     val getApplications: GetApplications,
-    val deleteApplication: DeleteApplication,
-    val addApplication: AddApplication,
     val addApplications: AddApplications,
     val updateApplication: UpdateApplication,
-    val getApplication: GetApplication,
     val observeApplication: ObserveApplication,
-    val checkApplicationExists: CheckApplicationExists,
     val getExistingPackageIds: GetExistingPackageIds,
     val getFilteredApplications: GetFilteredApplications,
     val updatePinnedStatus: UpdatePinnedStatus,

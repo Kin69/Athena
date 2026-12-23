@@ -45,20 +45,12 @@ class ApplicationRepositoryImpl @Inject constructor(
         provider.applicationDao().update(application)
     }
 
-    override suspend fun deleteApplication(application: Application) {
-        provider.applicationDao().delete(application)
-    }
-
     override suspend fun getApplicationByID(packageId: String): Application? {
         return provider.applicationDao().getApplicationByID(packageId)
     }
 
     override fun observeApplicationByID(packageId: String): Flow<Application?> {
         return provider.applicationDao().observeApplicationByID(packageId)
-    }
-
-    override suspend fun isPackageIdExists(packageId: String): Boolean {
-        return provider.applicationDao().isPackageIdExists(packageId)
     }
 
     override suspend fun getAllPackageIds(): List<String> {

@@ -59,7 +59,6 @@ object Logger {
 
     fun info(message: String) = log(LogLevel.INFO, message)
     fun warn(message: String) = log(LogLevel.WARN, message)
-    fun warning(message: String) = log(LogLevel.WARN, message)
     fun error(message: String, throwable: Throwable? = null) = log(LogLevel.ERROR, message, throwable)
 
     /**

@@ -17,6 +17,7 @@
 
 package com.kin.athena.presentation.navigation
 
+import com.kin.athena.BuildConfig
 import androidx.compose.runtime.Composable
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -34,7 +35,6 @@ import com.kin.athena.presentation.screens.home.HomeScreen
 import com.kin.athena.presentation.screens.home.viewModel.HomeViewModel
 import com.kin.athena.presentation.screens.packet.PacketScreen
 import com.kin.athena.presentation.screens.settings.subSettings.logs.LogsScreen
-import com.kin.athena.presentation.screens.settings.SettingsScreen
 import com.kin.athena.presentation.screens.settings.subSettings.lock.LockScreen
 import com.kin.athena.presentation.screens.settings.subSettings.lock.components.ActionType
 import com.kin.athena.presentation.screens.settings.subSettings.network.ips.IpScreen
@@ -96,15 +96,10 @@ fun AppNavHost(
             )
         }
 
-        slideInComposable(SettingRoutes.Settings.route) {
-            SettingsScreen(
-                navController = navController,
-                settings = settings,
-            )
-        }
-
-        animatedComposable(HomeRoutes.Debug.route) {
-            DebugScreen(navController, settings)
+        if (BuildConfig.DEBUG) {
+            animatedComposable(HomeRoutes.Debug.route) {
+                DebugScreen(navController, settings)
+            }
         }
 
         animatedComposable(LogRoutes.Ips.route) {

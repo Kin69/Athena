@@ -39,8 +39,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
-import android.widget.Toast
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -170,13 +168,5 @@ class BlockListViewModel @Inject constructor(
                 message.contains("unreachable")
             }
         }
-    }
-    
-    fun showRootDisabledMessage() {
-        Toast.makeText(
-            context, 
-            context.getString(com.kin.athena.R.string.behavior_root_disabled_message), 
-            Toast.LENGTH_LONG
-        ).show()
     }
 }
