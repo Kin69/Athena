@@ -315,7 +315,7 @@ class CustomBlocklistViewModel @Inject constructor(
                     if (firstContent == '<') break
                 }
                 if (text.length < ESTIMATE_SAMPLE_CHARS) text.append(line).append('\n')
-                if (BlocklistParser.parseLine(line) != null) ruleCount++
+                BlocklistParser.forEachRule(line) { ruleCount++ }
                 if (ruleCount > 0 && bytesRead >= ESTIMATE_SAMPLE_CHARS) break
             }
         }

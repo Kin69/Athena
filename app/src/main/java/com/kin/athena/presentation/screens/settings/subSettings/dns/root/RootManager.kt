@@ -54,7 +54,8 @@ class HostsManager @Inject constructor(
 
     companion object {
         private const val HOSTS_PATH = "/system/etc/hosts"
-        private const val DIR = "/data/adb/athena"
+        // Root mode's own directory, also RootWatch's
+        const val DIR = "/data/adb/athena"
         private const val FILE = "$DIR/hosts"
         // What /system/etc/hosts held before Athena's mount: localhost and the user's own lines
         private const val BASE = "$DIR/hosts.base"

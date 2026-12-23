@@ -310,7 +310,7 @@ class RuleDatabaseItemUpdate(
             var line = reader.readLine()
             while (line != null) {
                 if (head != null && head.length < HTML_SNIFF_CHARS) head.append(line).append('\n')
-                if (BlocklistParser.parseLine(line) != null) rules++
+                BlocklistParser.forEachRule(line) { rules++ }
                 line = reader.readLine()
             }
         }

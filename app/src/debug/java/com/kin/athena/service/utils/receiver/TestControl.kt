@@ -567,10 +567,12 @@ class TestControl @Inject constructor(
             BufferedReader(reader, 65536).use { lines ->
                 var line = lines.readLine()
                 while (line != null) {
-                    when (val rule = BlocklistParser.parseLine(line)) {
-                        is BlocklistRule.PlainDomain -> if (rule.domain in names) exact.getOrPut(rule.domain) { HashSet() } += key
-                        is BlocklistRule.SuffixDomain -> if (rule.domain in suffixes) withSubdomains.getOrPut(rule.domain) { HashSet() } += key
-                        else -> {}
+                    BlocklistParser.forEachRule(line) { rule ->
+                        when (rule) {
+                            is BlocklistRule.PlainDomain -> if (rule.domain in names) exact.getOrPut(rule.domain) { HashSet() } += key
+                            is BlocklistRule.SuffixDomain -> if (rule.domain in suffixes) withSubdomains.getOrPut(rule.domain) { HashSet() } += key
+                            else -> {}
+                        }
                     }
                     line = lines.readLine()
                 }
