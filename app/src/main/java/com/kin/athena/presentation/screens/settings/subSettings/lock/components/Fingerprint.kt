@@ -94,7 +94,6 @@ fun FingerprintLock(
                 settingsViewModel.update(
                     settingsViewModel.settings.value.copy(fingerprint = false, defaultRoute = HomeRoutes.Home.route)
                 )
-                settingsViewModel.loadDefaultRoute()
                 navController.navigate(HomeRoutes.Home.route) { popUpToTop(navController) }
             } else {
                 error = activity.getString(R.string.lock_fingerprint_unavailable)

@@ -23,6 +23,7 @@ import android.net.VpnService
 import android.os.Build
 import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import com.kin.athena.core.logging.Logger
@@ -34,8 +35,13 @@ import kotlinx.coroutines.flow.map
 import java.lang.reflect.Modifier
 import kotlin.math.abs
 
+// A settings file that cannot be read starts over with the defaults instead of failing every start of the app
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
     AppConstants.DatabaseConstants.SETTINGS_DATABASE_NAME,
+    corruptionHandler = ReplaceFileCorruptionHandler { e ->
+        Logger.error("Settings file unreadable, starting over with the defaults", e)
+        emptyPreferences()
+    },
     produceMigrations = { context -> listOf(KeepFixedDnsMigration, FirewallRunningMigration(context)) }
 )
 
