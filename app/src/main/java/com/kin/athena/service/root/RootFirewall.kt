@@ -136,6 +136,7 @@ class RootFirewall(
         context.stopService(Intent(context, RootConnectionService::class.java))
     }
 
+    // The switch is read back from Settings, so it is saved before this is called (SettingsViewModel.update)
     override fun updateLogs(enabled: Boolean) = request("logs", 0)
 
     override fun updateScreen(value: Boolean) {}

@@ -37,14 +37,6 @@ class BehaviorViewModel @Inject constructor(
     private val applicationUseCases: ApplicationUseCases,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
-    fun updateLogs(enabled: Boolean) {
-        Logger.debug { "[UI] Packet logs enabled=$enabled" }
-        viewModelScope.launch {
-            firewallManager.updateLogs(enabled)
-        }
-    }
-
-
     fun updateApp(wifi: Boolean, cellular: Boolean, updateSystemApps: Boolean) {
         Logger.debug { "[UI] Bulk app rule change wifi=$wifi cell=$cellular includeSystemApps=$updateSystemApps" }
         viewModelScope.launch {
