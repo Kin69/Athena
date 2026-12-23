@@ -58,6 +58,7 @@ import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
 import com.kin.athena.service.utils.manager.NetworkSpeedManager
 import com.kin.athena.exitIfRestrictedBackup
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 
 var config = Configuration.load()
