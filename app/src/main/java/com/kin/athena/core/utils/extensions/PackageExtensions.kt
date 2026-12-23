@@ -114,15 +114,14 @@ fun Application.getApplicationIcon(
         val appInfo = toApplicationInfo(packageManager) ?: return null
         val icon = packageManager.getApplicationIcon(appInfo)
 
-        // Process the icon based on type and preferences
+        if (!useDynamicIcon) return icon.toIconBitmap(sizePx)
+        // The app's own monochrome layer, else one made from its icon as Launcher3 does
+        val monochrome = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && icon is AdaptiveIconDrawable) icon.monochrome else null)
+            ?: MonochromeIconFactory.create(icon, (sizePx * THEMED_ICON_ZOOM).roundToInt())?.let { BitmapDrawable(null, it) }
         when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    icon is AdaptiveIconDrawable &&
-                    useDynamicIcon -> {
-                icon.monochrome?.let { monochrome ->
-                    applyTint(monochrome, tintColor).toIconBitmap(sizePx)
-                } ?: icon.foreground?.toIconBitmap(sizePx) ?: icon.toIconBitmap(sizePx, cutToCircle = false)
-            }
+            monochrome != null -> applyTint(monochrome, tintColor).toIconBitmap(sizePx, zoom = THEMED_ICON_ZOOM)
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && icon is AdaptiveIconDrawable ->
+                icon.foreground?.toIconBitmap(sizePx) ?: icon.toIconBitmap(sizePx, cutToCircle = false)
             else -> icon.toIconBitmap(sizePx)
         }
     } catch (e: NameNotFoundException) {
@@ -141,20 +140,24 @@ fun Application.getApplicationIcon(
  * Draws this into a new [size] x [size] bitmap: scaled so its shorter side fills it, centred, and cut to a circle unless
  * it is round already.
  */
-private fun Drawable.toIconBitmap(size: Int, cutToCircle: Boolean = true): Bitmap {
+/** A themed icon's symbol sits in the middle of a mostly empty layer: drawn this much larger it fills its circle better */
+private const val THEMED_ICON_ZOOM = 1.4f
+
+private fun Drawable.toIconBitmap(size: Int, cutToCircle: Boolean = true, zoom: Float = 1f): Bitmap {
     val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(output)
     val width = intrinsicWidth
     val height = intrinsicHeight
     if (width > 0 && height > 0) {
-        val scale = size.toFloat() / minOf(width, height)
+        val scale = size.toFloat() * zoom / minOf(width, height)
         val scaledWidth = (width * scale).roundToInt()
         val scaledHeight = (height * scale).roundToInt()
         val left = (size - scaledWidth) / 2
         val top = (size - scaledHeight) / 2
         setBounds(left, top, left + scaledWidth, top + scaledHeight)
     } else {
-        setBounds(0, 0, size, size)
+        val inset = ((size - size * zoom) / 2).roundToInt()
+        setBounds(inset, inset, size - inset, size - inset)
     }
     draw(canvas)
 
