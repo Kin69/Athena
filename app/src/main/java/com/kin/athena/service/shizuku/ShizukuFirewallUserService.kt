@@ -31,7 +31,7 @@ import java.lang.reflect.Method
  * Runs in its own process that Shizuku starts as the shell user (or root), where hidden framework APIs can be called
  * directly. The firewall work is binder calls to ConnectivityService, one AIDL call per batch.
  */
-class ShizukuFirewallUserService(context: Context?) : IShizukuFirewallService.Stub() {
+class ShizukuFirewallUserService(private val context: Context?) : IShizukuFirewallService.Stub() {
 
     // Shizuku servers before 13 call the no-argument constructor: no Context, so no network split
     constructor() : this(null)
@@ -69,8 +69,13 @@ class ShizukuFirewallUserService(context: Context?) : IShizukuFirewallService.St
     // A new split holds nothing yet: bits on OEM_DENY_3 of an earlier process are released before its first update
     private var firstSync = true
 
+    // Strict Private DNS and its fallback, created by the first watchPrivateDns (needs the Context of Shizuku 13+)
+    @Volatile
+    private var privateDns: PrivateDnsWatchdog? = null
+
     override fun destroy() {
         Logger.info("ShizukuFirewallUserService: destroy() called")
+        privateDns?.restoreIfRemoved()
         try {
             split?.stop()
         } catch (e: Exception) {
@@ -149,6 +154,13 @@ class ShizukuFirewallUserService(context: Context?) : IShizukuFirewallService.St
         chain.setChainEnabled(enabled)
     }
 
+    override fun watchPrivateDns(packageName: String, host: String?, previousMode: String?, previousHost: String?, writtenMode: String?): String {
+        val watchdog = privateDns ?: synchronized(lock) {
+            privateDns ?: context?.let { c -> PrivateDnsWatchdog(c) { run(it)?.first } }.also { privateDns = it }
+        } ?: return NO_WATCHDOG
+        return watchdog.watch(packageName, host, previousMode, previousHost, writtenMode)
+    }
+
     override fun executeCommand(command: String): String {
         return try {
             val parts = command.trim().split(Regex("\\s+"))
@@ -188,6 +200,7 @@ class ShizukuFirewallUserService(context: Context?) : IShizukuFirewallService.St
 
     companion object {
         private const val STALE_DELAY_MS = 1_500L
+        const val NO_WATCHDOG = "auto:unsupported"
 
         const val KEY_USERS = "users"
         const val KEY_CHAIN_BEFORE = "chainBefore"

@@ -6,5 +6,6 @@
     <string name="blocklist_url_placeholder">https://example.com/blocklist.txt</string>
     <string name="app_name">Athena</string>
     <string name="details_uid">UID</string>
+    <string name="dns_private_dns_preset">%1$s (%2$s)</string>
 
 </resources>

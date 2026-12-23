@@ -395,7 +395,8 @@ class NetworkSplit(
     }
 
     // ConnectivityService checks that the package belongs to the caller: the shell's (or root's), not Athena's
-    private class ShellContext(base: Context) : ContextWrapper(base) {
+    /** Calls system services as the shell (or root) package, not as Athena */
+    class ShellContext(base: Context) : ContextWrapper(base) {
         private val pkg = if (Process.myUid() == 0) "root" else "com.android.shell"
         override fun getPackageName(): String = pkg
         override fun getOpPackageName(): String = pkg

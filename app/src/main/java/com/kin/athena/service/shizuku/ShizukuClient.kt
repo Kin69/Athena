@@ -184,7 +184,7 @@ class ShizukuClient(private val context: Context) : ShizukuLink {
     private companion object {
         const val SERVICE_TAG = "athena-firewall"
         // Raise when ShizukuFirewallUserService changes within one version code
-        const val SERVICE_REVISION = 2
+        const val SERVICE_REVISION = 3
         const val PERMISSION_REQUEST = 7301
     }
 }
@@ -238,6 +238,9 @@ private class UserServiceBackend(private val service: IShizukuFirewallService) :
     override fun setChainEnabled(enabled: Boolean): String? = callNullable { service.setChainEnabled(enabled) }
 
     override fun executeCommand(command: String): String = callNullable { service.executeCommand(command) } ?: ""
+
+    override fun watchPrivateDns(packageName: String, host: String?, previousMode: String?, previousHost: String?, writtenMode: String?): String =
+        callNullable { service.watchPrivateDns(packageName, host, previousMode, previousHost, writtenMode) } ?: ShizukuFirewallUserService.NO_WATCHDOG
 
     /** A null answer comes from a user service that does not know the call: an older Athena's, still running */
     private fun call(block: () -> Bundle?): Bundle =

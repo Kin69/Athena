@@ -34,6 +34,7 @@ import com.kin.athena.di.firewall.RulesModule
 import com.kin.athena.domain.usecase.preferences.PreferencesUseCases
 import com.kin.athena.presentation.screens.settings.subSettings.dns.AutoUpdateManager
 import com.kin.athena.service.root.RootFirewall
+import com.kin.athena.service.shizuku.PrivateDnsController
 import com.kin.athena.service.shizuku.ShizukuFirewallController
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
@@ -55,6 +56,9 @@ class App : Application(), Configuration.Provider {
 
     @Inject
     lateinit var shizukuController: ShizukuFirewallController
+
+    @Inject
+    lateinit var privateDnsController: PrivateDnsController
 
     @Inject
     lateinit var rootFirewall: RootFirewall
@@ -91,6 +95,7 @@ class App : Application(), Configuration.Provider {
         // mode: the rules a killed process left are kept or removed, as Settings say
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || getProcessName() == packageName) {
             shizukuController.attach()
+            privateDnsController.attach()
             rootFirewall.attach()
             // Also after an app update, and for work an older version queued with another interval
             scheduleAutoUpdate()

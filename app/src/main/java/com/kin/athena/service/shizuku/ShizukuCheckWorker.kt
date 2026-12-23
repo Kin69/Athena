@@ -29,13 +29,15 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Every 15 minutes while the Shizuku firewall is wanted: reads the chain back and applies the app list again if the
- * kernel lost it (a system_server restart clears it without restarting Athena) or another app turned the chain off.
+ * kernel lost it (a system_server restart clears it without restarting Athena) or another app turned the chain off,
+ * and checks Private DNS filtering.
  */
 @HiltWorker
 class ShizukuCheckWorker @AssistedInject constructor(
     @Assisted context: Context,
     @Assisted params: WorkerParameters,
-    private val controller: ShizukuFirewallController
+    private val controller: ShizukuFirewallController,
+    private val privateDns: PrivateDnsController
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
@@ -46,6 +48,10 @@ class ShizukuCheckWorker @AssistedInject constructor(
         val ticket = controller.requestReconcile(ShizukuFirewallController.REASON_PERIODIC)
         withTimeoutOrNull(RECONCILE_WAIT_MS) { controller.awaitReconcile(ticket) }
             ?: Logger.warn("[Shizuku] periodic check did not finish within $RECONCILE_WAIT_MS ms")
+        // With the user service bound or not by now: without it a strict Private DNS hostname goes to Automatic. Awaited,
+        // as the process may be frozen right after the work ends
+        withTimeoutOrNull(RECONCILE_WAIT_MS) { privateDns.runNow(PrivateDnsController.REASON_PERIODIC) }
+            ?: Logger.warn("[PrivateDns] periodic check did not finish within $RECONCILE_WAIT_MS ms")
         return Result.success()
     }
 

@@ -91,6 +91,17 @@ data class Settings(
     // The app ids it put on the metered deny (blocked on mobile data only) and handed to the Wi-Fi watcher
     val shizukuMeteredAppIds: String? = null,
     val shizukuWifiAppIds: String? = null,
+    // Filtering in Shizuku mode goes through Android's Private DNS: the DNS-over-TLS hostname the user entered, else the
+    // preset of the Filtering switches that are on (comma separated PrivateDnsPresets.Category names)
+    val privateDnsCustomHost: String = "",
+    val privateDnsCategories: String = "",
+    // Written by the Private DNS filter: the hostname Athena set (null while it manages none), the user's Private DNS
+    // mode and hostname from before (restored when filtering ends), and whether the user changed Private DNS in
+    // Android's settings since
+    val privateDnsApplied: String? = null,
+    val privateDnsPreviousMode: String? = null,
+    val privateDnsPreviousHost: String? = null,
+    val privateDnsOverridden: Boolean = false,
 
     // Themes
     val automaticTheme: Boolean = true,

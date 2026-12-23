@@ -18,4 +18,8 @@ interface IShizukuFirewallService {
 
     // Null on success, else the error
     String setChainEnabled(boolean enabled) = 9;
+
+    // Watches Athena's Private DNS hostname (null: stop) and is the only writer of strict mode; previousMode/Host go back
+    // if packageName is uninstalled, writtenMode is the mode Athena last wrote. Returns the watchdog's status
+    String watchPrivateDns(String packageName, String host, String previousMode, String previousHost, String writtenMode) = 12;
 }

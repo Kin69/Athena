@@ -124,6 +124,8 @@ interface FirewallBackend {
     fun snapshot(appIds: IntArray, meteredAppIds: IntArray, listAll: Boolean): ChainSnapshot
     fun setChainEnabled(enabled: Boolean): String?
     fun executeCommand(command: String): String
+    /** See PrivateDnsWatchdog.watch: null [host] stops it. Returns its status */
+    fun watchPrivateDns(packageName: String, host: String?, previousMode: String?, previousHost: String?, writtenMode: String?): String
 }
 
 /** [dead]: the user service process is gone */
@@ -277,7 +279,10 @@ class ShizukuFirewallController(
         done.first { it >= ticket }
     }
 
-    /** The bound user service, for the connection log */
+    /** Waits until [wanted] holds what Settings say, after a process start. */
+    suspend fun awaitLoaded() = loaded.await()
+
+    /** The bound user service, for the connection log and the Private DNS permission */
     fun userService(): FirewallBackend? = link.connected()
 
     /** Asks Shizuku for its permission, the status line's action */

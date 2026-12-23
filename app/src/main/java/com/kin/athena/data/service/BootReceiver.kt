@@ -36,6 +36,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import com.kin.athena.service.shizuku.PrivateDnsController
 import javax.inject.Inject
 
 /**
@@ -52,6 +53,9 @@ class BootReceiver : BroadcastReceiver() {
 
     @Inject
     lateinit var preferencesUseCases: PreferencesUseCases
+
+    @Inject
+    lateinit var privateDnsController: PrivateDnsController
 
     @Inject
     @ApplicationContext
@@ -81,6 +85,9 @@ class BootReceiver : BroadcastReceiver() {
                     Logger.warn("Firewall not started on ${source.tag}: settings could not be read")
                     return@launch
                 }
+                // Shizuku does not survive a reboot: a strict Private DNS hostname of Athena's goes to Automatic until
+                // the watchdog in Shizuku's user service runs again
+                if (source == StartSource.BOOT) withTimeoutOrNull(PRIVATE_DNS_TIMEOUT_MS) { privateDnsController.runNow(PrivateDnsController.REASON_BOOT) }
                 start(settings, source)
                 // The run state is saved before the broadcast ends and the process may be frozen
                 firewallManager.awaitRunningSaved()
@@ -160,5 +167,6 @@ class BootReceiver : BroadcastReceiver() {
     private companion object {
         // Within the broadcast's window: the start must be sent while the boot or update exemption lasts
         const val SETTINGS_TIMEOUT_MS = 8_000L
+        const val PRIVATE_DNS_TIMEOUT_MS = 3_000L
     }
 }

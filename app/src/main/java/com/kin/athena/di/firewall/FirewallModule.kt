@@ -32,6 +32,7 @@ import com.kin.athena.service.root.RootWatch
 import com.kin.athena.service.root.dns.RootDnsFilter
 import com.kin.athena.service.shizuku.AndroidShizukuPlatform
 import com.kin.athena.service.shizuku.AppShizukuRuleStore
+import com.kin.athena.service.shizuku.PrivateDnsController
 import com.kin.athena.service.shizuku.ShizukuClient
 import com.kin.athena.service.shizuku.ShizukuConnectionService
 import com.kin.athena.service.shizuku.ShizukuFirewallController
@@ -111,6 +112,17 @@ object FirewallModule {
         platform.onPackageChanged = { controller.requestReconcile("package-$it") }
         platform.onWifiChanged = { controller.onWifiChanged() }
         return controller
+    }
+
+    @Provides
+    @Singleton
+    fun providePrivateDnsController(
+        @ApplicationContext context: Context,
+        preferencesUseCases: PreferencesUseCases,
+        shizukuController: ShizukuFirewallController,
+        @RulesModule.ApplicationScope scope: CoroutineScope
+    ): PrivateDnsController {
+        return PrivateDnsController(context, preferencesUseCases, shizukuController, scope, Dispatchers.IO)
     }
 
     @Provides
