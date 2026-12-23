@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The splash colours of the 12 accent presets (PALETTE_COLORS in Color.kt): generatePalette(colour, isDark = false) surfaceContainer (the light page) and primary. Recompute them when the palette or generatePalette changes -->
+<resources>
+    <!-- PALETTE_COLORS[0] #FBD9D4 -->
+    <color name="splash_accent1_bg">#FFF4ECEB</color>
+    <color name="splash_accent1_icon">#FF725855</color>
+    <!-- PALETTE_COLORS[1] #FCE38A -->
+    <color name="splash_accent2_bg">#FFF3EDE3</color>
+    <color name="splash_accent2_icon">#FF6F5D11</color>
+    <!-- PALETTE_COLORS[2] #FBFFB1 -->
+    <color name="splash_accent3_bg">#FFF1EEE5</color>
+    <color name="splash_accent3_icon">#FF5E6225</color>
+    <!-- PALETTE_COLORS[3] #F08A5D -->
+    <color name="splash_accent4_bg">#FFFCEAE4</color>
+    <color name="splash_accent4_icon">#FF99461F</color>
+    <!-- PALETTE_COLORS[4] #EA5455 -->
+    <color name="splash_accent5_bg">#FFFFE9E7</color>
+    <color name="splash_accent5_icon">#FFAE282E</color>
+    <!-- PALETTE_COLORS[5] #FF2E63 -->
+    <color name="splash_accent6_bg">#FFFFE9EA</color>
+    <color name="splash_accent6_icon">#FFB9003F</color>
+    <!-- PALETTE_COLORS[6] #609966 -->
+    <color name="splash_accent7_bg">#FFECEFE8</color>
+    <color name="splash_accent7_icon">#FF306739</color>
+    <!-- PALETTE_COLORS[7] #557153 -->
+    <color name="splash_accent8_bg">#FFEEEEE9</color>
+    <color name="splash_accent8_icon">#FF3D583C</color>
+    <!-- PALETTE_COLORS[8] #00ADB5 -->
+    <color name="splash_accent9_bg">#FFE9EFEF</color>
+    <color name="splash_accent9_icon">#FF00696E</color>
+    <!-- PALETTE_COLORS[9] #3F72AF -->
+    <color name="splash_accent10_bg">#FFEDEDF3</color>
+    <color name="splash_accent10_icon">#FF215995</color>
+    <!-- PALETTE_COLORS[10] #950101 -->
+    <color name="splash_accent11_bg">#FFFFE9E6</color>
+    <color name="splash_accent11_icon">#FF6B0000</color>
+    <!-- PALETTE_COLORS[11] #222831 -->
+    <color name="splash_accent12_bg">#FFF0EDEE</color>
+    <color name="splash_accent12_icon">#FF0D131C</color>
+</resources>

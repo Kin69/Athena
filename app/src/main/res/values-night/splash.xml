@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark page backgroundDark, primaryDark -->
+    <color name="splash_static_bg">#FF1B1B1B</color>
+    <color name="splash_static_icon">#FFC2C6D6</color>
+</resources>

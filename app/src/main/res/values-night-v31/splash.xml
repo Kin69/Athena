@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark page: surfaceContainerLow (neutral variant tone 10) -->
+    <color name="splash_dynamic_bg">@android:color/system_neutral2_900</color>
+    <color name="splash_dynamic_icon">@android:color/system_accent1_200</color>
+</resources>
