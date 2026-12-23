@@ -125,8 +125,10 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    /** Play's price; Premium shows [FALLBACK_PREMIUM_PRICE] while Play gives none (not connected, unavailable) */
     fun getProductPrice(productId: String): String? {
         return billingProvider.getBillingInterface().getProductPrice(productId)
+            ?: if (productId == "all_features") FALLBACK_PREMIUM_PRICE else null
     }
 
     fun calculateOriginalPrice(currentPrice: String?): String? {
@@ -385,3 +387,5 @@ class SettingsViewModel @Inject constructor(
         val SECRET_SETTINGS = setOf("passcode", "pattern")
     }
 }
+
+private const val FALLBACK_PREMIUM_PRICE = "$4.99"
