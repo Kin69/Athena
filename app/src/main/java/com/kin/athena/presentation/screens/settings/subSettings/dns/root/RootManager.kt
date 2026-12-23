@@ -54,6 +54,8 @@ class HostsManager @Inject constructor(
 
     companion object {
         private const val HOSTS_PATH = "/system/etc/hosts"
+        // mountinfo's suffix for a mount whose file was deleted
+        private const val DELETED = "//deleted"
         // Root mode's own directory, also RootWatch's
         const val DIR = "/data/adb/athena"
         private const val FILE = "$DIR/hosts"
@@ -114,6 +116,11 @@ class HostsManager @Inject constructor(
                 throw HostsException("Not enough free space for ${(temp.length() + rules.length()) / 1024} KB")
             }
 
+            // A mount whose file was deleted (left by an earlier install) shows the old list: mounted again on top of it,
+            // Athena's file would not be what the system reads
+            if (top()?.endsWith("/athena/hosts$DELETED") == true && !unmount()) {
+                throw HostsException("An earlier hosts file is still mounted")
+            }
             val mounted = isMounted()
             run("mkdir -p $DIR && chmod 700 $DIR")
             // Before the hosts file, whose mount can fail; replaced by a rename, so the filter never reads half a file
@@ -189,13 +196,17 @@ class HostsManager @Inject constructor(
         File(context.filesDir, "hosts_temp").delete()
     }
 
-    // The top mount on /system/etc/hosts is Athena's, in the root shell's namespace or in init's ("1")
-    private suspend fun isMounted(pid: String = "self"): Boolean {
-        val top = RootShell.run("grep -F ' $HOSTS_PATH ' /proc/$pid/mountinfo || true").stdout().lines()
+    // The top mount on /system/etc/hosts is Athena's, in the root shell's namespace or in init's ("1"); also one whose
+    // file is gone ("//deleted"), which an uninstall can leave
+    private suspend fun isMounted(pid: String = "self"): Boolean =
+        top(pid)?.let { it.endsWith("/athena/hosts") || it.endsWith("/athena/hosts$DELETED") } == true
+
+    // The source of the top mount on /system/etc/hosts
+    private suspend fun top(pid: String = "self"): String? =
+        RootShell.run("grep -F ' $HOSTS_PATH ' /proc/$pid/mountinfo || true").stdout().lines()
             .map { it.split(' ') }
             .lastOrNull { it.getOrNull(4) == HOSTS_PATH }
-        return top?.getOrNull(3)?.endsWith("/athena/hosts") == true
-    }
+            ?.getOrNull(3)
 
     private suspend fun run(command: String, timeoutSeconds: Long = 30) {
         val result = RootShell.run(command, timeoutSeconds)

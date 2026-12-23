@@ -200,10 +200,12 @@ class RootFirewall(
         if (RootShell.access.value != RootAccess.GRANTED && QUIET.containsAll(whys)) return
 
         val kernel = read() ?: return failRoot(on, "start" in whys, why)
-        if (on) enforce(whys, settings, kernel, boot, startedAt) else remove(why, kernel, boot, startedAt)
+        // 1.80's DNS redirect: only in the first run after the upgrade, as other tools add the same kind of rule
+        val oldDns = if (unknown) RootRules.oldDns(settings.dnsServer1, settings.dnsServer1v6) else emptySet()
+        if (on) enforce(whys, settings, kernel, boot, startedAt, oldDns) else remove(why, kernel, boot, startedAt, oldDns)
     }
 
-    private suspend fun enforce(whys: Set<String>, settings: Settings, before: Kernel, boot: String, startedAt: Long) {
+    private suspend fun enforce(whys: Set<String>, settings: Settings, before: Kernel, boot: String, startedAt: Long, oldDns: Set<String>) {
         val why = whys.joinToString(",")
         if ("start" in whys) context.packageManager.reconcileApplications(applicationUseCases, by = "root-start")
         val plan = buildPlan(settings, before.users)
@@ -227,24 +229,25 @@ class RootFirewall(
         val rules4 = RootRules.rules(input, v6 = false)
         val rules6 = RootRules.rules(input, v6 = true)
         var kernel = before
-        var ok4 = RootRules.matches(rules4, kernel.v4, kernel.n4)
-        var ok6 = RootRules.matches(rules6, kernel.v6, kernel.n6)
+        var ok4 = RootRules.matches(rules4, kernel.v4, kernel.n4, oldDns)
+        var ok6 = RootRules.matches(rules6, kernel.v6, kernel.n6, oldDns)
         var attempt = 0
         // Before the first write: a crash from here on leaves a trace for the next process
         if (!settings.rootRulesInstalled || settings.rootBootId != boot) saveInstalled(true, boot)
-        // Removes them if Athena is uninstalled or its storage cleared while they are in
-        rootWatch.arm(recheck = whys.any { it in ASK_ALWAYS_ON })
         if ((!ok4 || !ok6) && _status.value == FirewallStatus.OFFLINE) _status.value = FirewallStatus.LOADING(0.5f)
         while ((!ok4 || !ok6) && attempt < ATTEMPTS) {
             if (attempt > 0) delay(RETRY_DELAY_MS shl attempt)
             attempt++
-            if (!ok4) restore("iptables-restore", RootRules.apply(rules4, kernel.v4, kernel.n4))
-            if (!ok6) restore("ip6tables-restore", RootRules.apply(rules6, kernel.v6, kernel.n6))
+            if (!ok4) restore("iptables-restore", RootRules.apply(rules4, kernel.v4, kernel.n4, oldDns))
+            if (!ok6) restore("ip6tables-restore", RootRules.apply(rules6, kernel.v6, kernel.n6, oldDns))
             kernel = read() ?: return failRoot(true, "start" in whys, why)
-            ok4 = RootRules.matches(rules4, kernel.v4, kernel.n4)
-            ok6 = RootRules.matches(rules6, kernel.v6, kernel.n6)
+            ok4 = RootRules.matches(rules4, kernel.v4, kernel.n4, oldDns)
+            ok6 = RootRules.matches(rules6, kernel.v6, kernel.n6, oldDns)
         }
         watch()
+        // After the first write, so it never delays the rules: removes them if Athena is uninstalled or its storage
+        // cleared while they are in
+        if (RootRules.hasRules(kernel.v4) || RootRules.hasRules(kernel.v6)) rootWatch.arm(recheck = whys.any { it in ASK_ALWAYS_ON })
         // With Athena as the Always-on VPN and its lockdown on, Android cuts every app while the VPN is off
         if (whys.any { it in ASK_ALWAYS_ON }) {
             alwaysOn = RootShell.run("settings get secure always_on_vpn_app").stdout().trim() == context.packageName
@@ -273,18 +276,18 @@ class RootFirewall(
         if (ok4 && ok6) Logger.info(summary) else Logger.warn(summary)
     }
 
-    private suspend fun remove(why: String, before: Kernel, boot: String, startedAt: Long) {
+    private suspend fun remove(why: String, before: Kernel, boot: String, startedAt: Long, oldDns: Set<String>) {
         var kernel = before
         var attempt = 0
-        var clean = RootRules.clean(kernel.v4, kernel.n4) && RootRules.clean(kernel.v6, kernel.n6)
+        var clean = RootRules.clean(kernel.v4, kernel.n4, oldDns) && RootRules.clean(kernel.v6, kernel.n6, oldDns)
         if (!clean && _status.value == FirewallStatus.ONLINE) _status.value = FirewallStatus.LOADING(0.5f)
         while (!clean && attempt < ATTEMPTS) {
             if (attempt > 0) delay(RETRY_DELAY_MS shl attempt)
             attempt++
-            RootRules.removal(kernel.v4, kernel.n4)?.let { restore("iptables-restore", it) }
-            RootRules.removal(kernel.v6, kernel.n6)?.let { restore("ip6tables-restore", it) }
+            RootRules.removal(kernel.v4, kernel.n4, oldDns)?.let { restore("iptables-restore", it) }
+            RootRules.removal(kernel.v6, kernel.n6, oldDns)?.let { restore("ip6tables-restore", it) }
             kernel = read() ?: break
-            clean = RootRules.clean(kernel.v4, kernel.n4) && RootRules.clean(kernel.v6, kernel.n6)
+            clean = RootRules.clean(kernel.v4, kernel.n4, oldDns) && RootRules.clean(kernel.v6, kernel.n6, oldDns)
         }
         stopWatching()
         // After the rules: a hosts error must not keep them in
