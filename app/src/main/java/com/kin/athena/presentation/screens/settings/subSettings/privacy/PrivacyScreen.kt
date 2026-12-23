@@ -61,10 +61,12 @@ import com.kin.athena.presentation.screens.settings.components.settingsContainer
 import com.kin.athena.presentation.screens.settings.subSettings.lock.components.ActionType
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
 import com.kin.athena.domain.manager.BackupManager
+import com.kin.athena.domain.manager.BackupReadException
 import com.kin.athena.di.BackupManagerEntryPoint
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.rememberCoroutineScope
@@ -131,39 +133,49 @@ fun PrivacyScreen(
         }
     }
 
-    // Import backup launcher
+    // Import backup launcher: reads and checks the whole file first, then restores it onto the current state
     val importBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         uri?.let {
             scope.launch {
-                try {
-                    context.contentResolver.openInputStream(it)?.use { inputStream ->
-                        backupManager.importBackup(
-                            inputStream = inputStream,
-                            restoreSettings = importOptions.includeSettings,
-                            restoreDomains = importOptions.includeDomains,
-                            restoreBlocklists = importOptions.includeBlocklists,
-                            restoreApplications = importOptions.includeApplications,
-                            onSettingsRestored = { restoredSettings ->
-                                settings.update(restoredSettings)
-                            }
-                        ).onSuccess {
-                            withContext(Dispatchers.Main) {
-                                Toast.makeText(context, context.getString(R.string.backup_import_success), Toast.LENGTH_SHORT).show()
-                            }
+                val options = importOptions
+                backupManager.readBackup(
+                    uri = it,
+                    restoreSettings = options.includeSettings,
+                    restoreDomains = options.includeDomains,
+                    restoreBlocklists = options.includeBlocklists,
+                    restoreApplications = options.includeApplications
+                ).fold(
+                    onSuccess = { content ->
+                        // Not cut off halfway when the user leaves this screen
+                        withContext(NonCancellable) {
+                            backupManager.restore(content) { patch -> settings.restore(patch) }
+                        }.onSuccess { result ->
+                            val skipped = listOfNotNull(
+                                result.invalidDomains.takeIf { it > 0 }?.let {
+                                    context.resources.getQuantityString(R.plurals.backup_import_invalid_domains, it, it)
+                                },
+                                result.appsNotInstalled.takeIf { it > 0 }?.let {
+                                    context.resources.getQuantityString(R.plurals.backup_import_apps_not_installed, it, it)
+                                }
+                            )
+                            val message = (listOf(context.getString(R.string.backup_import_success)) + skipped).joinToString(" ")
+                            Toast.makeText(context, message, if (skipped.isEmpty()) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
                         }.onFailure { error ->
-                            withContext(Dispatchers.Main) {
-                                Toast.makeText(context, context.getString(R.string.backup_import_failed, error.message), Toast.LENGTH_LONG).show()
-                            }
+                            Toast.makeText(context, context.getString(R.string.backup_import_failed, error.message), Toast.LENGTH_LONG).show()
                         }
+                    },
+                    onFailure = { error ->
+                        val reason = when ((error as? BackupReadException)?.reason) {
+                            BackupReadException.Reason.TOO_LARGE ->
+                                context.getString(R.string.backup_import_too_large, (BackupManager.MAX_BACKUP_BYTES / (1024 * 1024)).toInt())
+                            BackupReadException.Reason.NOT_A_BACKUP -> context.getString(R.string.backup_import_not_backup)
+                            BackupReadException.Reason.UNREADABLE, null -> context.getString(R.string.backup_import_unreadable)
+                        }
+                        Toast.makeText(context, context.getString(R.string.backup_import_failed, reason), Toast.LENGTH_LONG).show()
                     }
-                } catch (e: Exception) {
-                    Logger.debug(e) { "[Backup] Import from the chosen file failed" }
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(context, context.getString(R.string.backup_import_failed, e.message), Toast.LENGTH_LONG).show()
-                    }
-                }
+                )
             }
         }
     }

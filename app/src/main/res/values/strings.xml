@@ -455,6 +455,17 @@
     <string name="backup_export_failed">Backup export failed: %s</string>
     <string name="backup_import_success">Backup imported successfully</string>
     <string name="backup_import_failed">Backup import failed: %s</string>
+    <string name="backup_import_too_large">The file is larger than %1$d MB, so it is not an Athena backup. Nothing was changed.</string>
+    <string name="backup_import_not_backup">The file is not an Athena backup, or it is damaged. Nothing was changed.</string>
+    <string name="backup_import_unreadable">The file cannot be read. Nothing was changed.</string>
+    <plurals name="backup_import_invalid_domains">
+        <item quantity="one">%d invalid custom domain was skipped.</item>
+        <item quantity="other">%d invalid custom domains were skipped.</item>
+    </plurals>
+    <plurals name="backup_import_apps_not_installed">
+        <item quantity="one">The rules of %d app were skipped: it is not installed.</item>
+        <item quantity="other">The rules of %d apps were skipped: they are not installed.</item>
+    </plurals>
     <string name="privacy_authorize_passcode">Authorize with passcode</string>
     <string name="privacy_authorize_fingerprint">Authorize with fingerprint</string>
     <string name="privacy_pattern">Pattern</string>
