@@ -67,9 +67,9 @@ fun SettingSection(
         )
         Spacer(modifier = Modifier.weight(1f))
         CircleWrapper(
-            color = MaterialTheme.colorScheme.primary
+            color = MaterialTheme.colorScheme.secondaryContainer
         ) {
-            Icon(section.icon, "", tint = MaterialTheme.colorScheme.surfaceContainerLow)
+            Icon(section.icon, "", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
