@@ -38,6 +38,8 @@ object AppConstants {
 
     object NetworkConstants {
         const val NFLOG_GROUP_ID: Int = 58
+        // Root mode's DNS filter (RootDnsFilter): the netfilter queue its program reads
+        const val DNS_QUEUE_NUM: Int = 5853
     }
 
     object DnsBlockLists {

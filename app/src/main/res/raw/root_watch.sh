@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# athena-watch 1: removes Athena's root rules, its hosts mount and its files once Athena's data is gone (uninstall,
+# athena-watch 2: removes Athena's root rules, its hosts mount, its DNS filter and its files once Athena's data is gone (uninstall,
 # Clear storage). Started by RootWatch while the rules may be in the kernel; RootWatch stops it before removing them.
 # Args: package, app id, user, marker file (in Athena's device-protected data), Athena's root dir
 PKG=$1 APPID=$2 USR=$3 MARKER=$4 DIR=$5
@@ -38,12 +38,28 @@ clean_family() {
     } | $t-restore --noflush -w
 }
 
+# The DNS filter's chain in the raw table and its jumps from OUTPUT
+clean_raw() {
+    t=/system/bin/$1
+    save=$($t-save -t raw 2>/dev/null) || return
+    echo "$save" | grep -q EasyApps || return
+    {
+        echo '*raw'
+        echo "$save" | grep -E '^-A OUTPUT -j EasyApps[A-Za-z0-9_-]*$' | sed 's/^-A/-D/'
+        for c in $(echo "$save" | sed -n 's/^:\(EasyApps[A-Za-z0-9_-]*\) .*/\1/p'); do echo "-F $c"; echo "-X $c"; done
+        echo COMMIT
+    } | $t-restore --noflush -w
+}
+
 clean() {
     log "$PKG ($APPID, user $USR) gone, removing its rules"
     for i in 1 2 3; do
         clean_family iptables
         clean_family ip6tables
-        { /system/bin/iptables-save -t filter; /system/bin/ip6tables-save -t filter; } | grep -q EasyApps || break
+        clean_raw iptables
+        clean_raw ip6tables
+        { /system/bin/iptables-save -t filter; /system/bin/ip6tables-save -t filter
+          /system/bin/iptables-save -t raw; /system/bin/ip6tables-save -t raw; } 2>/dev/null | grep -q EasyApps || break
         sleep $i
     done
     # Only when the top mount on the hosts file in init's namespace is Athena's
@@ -55,11 +71,11 @@ clean() {
     done
     for p in /proc/[0-9]*; do
         case "$(tr '\000' ' ' < $p/cmdline 2>/dev/null)" in
-            */$PKG-*/libnflog.so*) kill ${p#/proc/} 2>/dev/null ;;
+            */$PKG-*/libnflog.so* | */$PKG-*/libdnsfilter.so*) kill ${p#/proc/} 2>/dev/null ;;
         esac
     done
     rm -rf "$DIR"
-    log "$PKG: rules, hosts mount and files removed"
+    log "$PKG: rules, hosts mount, DNS filter and files removed"
     # inotifyd is ours too
     pkill -P $$ 2>/dev/null
     exit 0

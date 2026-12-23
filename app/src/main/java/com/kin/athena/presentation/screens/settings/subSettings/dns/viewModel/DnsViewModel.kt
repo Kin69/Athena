@@ -28,11 +28,15 @@ import com.kin.athena.domain.model.HostsStatus
 import com.kin.athena.presentation.screens.settings.subSettings.dns.components.DownloadState
 import com.kin.athena.presentation.screens.settings.subSettings.dns.hosts.RuleDatabase
 import com.kin.athena.presentation.screens.settings.subSettings.dns.root.HostsManager
+import com.kin.athena.service.root.dns.RootDnsFilter
 import com.kin.athena.service.utils.manager.FirewallManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import android.widget.Toast
 import java.net.ConnectException
@@ -46,10 +50,13 @@ class BlockListViewModel @Inject constructor(
     val firewallManager: FirewallManager,
     private val domainCacheService: DomainCacheService,
     hostsManager: HostsManager,
+    rootDnsFilter: RootDnsFilter,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
-    // Root mode's hosts file
-    val hostsStatus: StateFlow<HostsStatus> = hostsManager.status
+    // Root mode's hosts file, and whether its DNS filter blocks the subdomains too
+    val hostsStatus: StateFlow<HostsStatus> = combine(hostsManager.status, rootDnsFilter.active) { status, filtering ->
+        if (status is HostsStatus.Applied) status.copy(subdomains = filtering) else status
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, hostsManager.status.value)
     
     private val _downloadState = MutableStateFlow<DownloadState?>(null)
     val downloadState: StateFlow<DownloadState?> = _downloadState

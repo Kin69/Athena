@@ -23,8 +23,11 @@ import java.io.BufferedReader
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.OutputStream
 import java.io.Reader
 import java.io.Writer
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Arrays
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Singleton
@@ -65,6 +68,10 @@ class RuleDatabase {
         // Lists that ran out of memory are loaded again only when they change or after this time
         private const val OUT_OF_MEMORY_RETRY_MILLIS = 60 * 60 * 1000L
 
+        // Root mode's DNS filter rules (dnsfilter.c): this header, then RULE_SETS counts and padding to 48 bytes
+        private val RULES_MAGIC = "ATHDNS01".toByteArray(Charsets.US_ASCII)
+        private const val RULES_HEADER_SIZE = 48
+
         /** The users of [retain]: the VPN's DNS and server name checks, and root mode while it writes its hosts file */
         const val USER_VPN = "vpn"
         const val USER_HOSTS = "hosts"
@@ -75,6 +82,11 @@ class RuleDatabase {
                 hash = (hash xor name[i].code.toLong()) * FNV_PRIME
             }
             return hash
+        }
+
+        private fun flush(buffer: ByteBuffer, out: OutputStream) {
+            out.write(buffer.array(), 0, buffer.position())
+            buffer.clear()
         }
 
         // The first array of a HashList that gets [size] hashes again
@@ -161,6 +173,14 @@ class RuleDatabase {
         fun indexOf(hash: Long): Int = if (size == 0) -1 else Arrays.binarySearch(values, 0, size, hash)
 
         fun has(hash: Long): Boolean = indexOf(hash) >= 0
+
+        /** Writes the hashes in order, little-endian, through [buffer] (emptied into [out] whenever it is full). */
+        fun write(buffer: ByteBuffer, out: OutputStream) {
+            for (i in 0 until size) {
+                if (buffer.remaining() < Long.SIZE_BYTES) flush(buffer, out)
+                buffer.putLong(values[i])
+            }
+        }
 
         /** [name] or one of its parent domains is listed. A single label such as "com" is never matched. */
         fun hasDomainOrParent(name: String, nameHash: Long): Boolean {
@@ -409,6 +429,32 @@ class RuleDatabase {
         return count
     }
 
+
+    /**
+     * Root mode's DNS filter rules (dnsfilter.c): the loaded hashes in the order [verdict] checks them, then Domain
+     * Management's [allow] and [block] names, which also cover their subdomains. Little-endian: "ATHDNS01", the 9
+     * counts, 4 bytes of padding, then each set sorted. Wildcard and regex rules are left out, as in the hosts file.
+     * Returns the number of hashes written.
+     */
+    fun writeRules(out: OutputStream, allow: Collection<String>, block: Collection<String>): Int {
+        val current = snapshot
+        val custom = listOf(allow, block).map { names ->
+            val list = HashList(names.size)
+            names.forEach { list.add(hash(it.lowercase().trimEnd('.'), 0)) }
+            list.toSorted()
+        }
+        val sets = listOf(
+            current.exact, current.withSubdomains, current.allowExact, current.allowWithSubdomains,
+            current.importantAllow, current.important, current.listAllow, custom[0], custom[1]
+        )
+        val buffer = ByteBuffer.allocate(65536).order(ByteOrder.LITTLE_ENDIAN)
+        buffer.put(RULES_MAGIC)
+        sets.forEach { buffer.putInt(it.size) }
+        while (buffer.position() < RULES_HEADER_SIZE) buffer.put(0)
+        sets.forEach { it.write(buffer, out) }
+        flush(buffer, out)
+        return sets.sumOf { it.size }
+    }
 
     /**
      * [user] checks names with the rules from now on (one of the USER_ constants): [initialize] loads them and they stay
