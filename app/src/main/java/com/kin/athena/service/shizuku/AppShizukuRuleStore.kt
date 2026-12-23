@@ -100,8 +100,21 @@ class AppShizukuRuleStore(
             }
         )
 
+    override suspend fun saveRunState(running: Boolean): Boolean =
+        preferencesUseCases.updateSettings.execute { settings ->
+            // A start or stop since then decided already
+            if (settings.firewallRunningUnknown) settings.copy(firewallRunning = running, firewallRunningUnknown = false) else settings
+        }.fold(
+            ifSuccess = { true },
+            ifFailure = {
+                Logger.error("Failed to save the run state of 1.80 for the Shizuku firewall: ${it.message}")
+                false
+            }
+        )
+
     private fun Settings.toShizukuState() = StoredShizukuState(
         wanted = useShizukuMode == true && firewallRunning,
+        runStateUnknown = useShizukuMode == true && firewallRunningUnknown,
         owned = shizukuOwnedAppIds?.toAppIds(),
         chainFoundOff = shizukuChainFoundOff,
         updated = updated,

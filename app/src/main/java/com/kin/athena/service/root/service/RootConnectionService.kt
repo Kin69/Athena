@@ -88,10 +88,12 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
                 stopSelf()
                 return START_NOT_STICKY
             }
-            // Restarted after process death: the kernel kept the rules, Settings say whether they stay
+            // Restarted after process death, or resumed after an update from 1.80: the kernel kept the rules, Settings
+            // (or for 1.80 the rules themselves) say whether they stay
             null -> launch {
-                val settings = preferencesUseCases.loadSettings.execute().fold(ifSuccess = { it }, ifFailure = { null })
                 rootFirewall.attach()
+                rootFirewall.awaitIdle()
+                val settings = preferencesUseCases.loadSettings.execute().fold(ifSuccess = { it }, ifFailure = { null })
                 if (settings?.useRootMode == true && settings.firewallRunning) follow() else stopSelf()
             }
             // A button of an install notification posted by an older version: the buttons now go to
@@ -146,6 +148,16 @@ class RootConnectionService : Service(), CoroutineScope by CoroutineScope(Dispat
             }
             return FirewallManager.startFirewallService(context, intent, source).also {
                 Logger.debug { "[Root] start source=${source.tag} result=${if (it) "requested" else "refused"}" }
+            }
+        }
+
+        /**
+         * Starts the service for [source] without turning the firewall on: it keeps the rules it finds, as after process
+         * death. For an update from 1.80, whose rules say whether it ran.
+         */
+        fun resume(context: Context, source: StartSource): Boolean {
+            return FirewallManager.startFirewallService(context, Intent(context, RootConnectionService::class.java), source).also {
+                Logger.debug { "[Root] resume source=${source.tag} result=${if (it) "requested" else "refused"}" }
             }
         }
 

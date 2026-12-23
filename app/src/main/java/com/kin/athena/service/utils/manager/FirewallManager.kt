@@ -296,6 +296,15 @@ class FirewallManager @Inject constructor(
         }
     }
 
+    /**
+     * Root mode after an update from 1.80, which did not save whether it ran: starts the service without turning the
+     * firewall on. It keeps 1.80's rules (replaced by the current ones) if they are in force, and removes them if not.
+     */
+    fun resumeRoot(source: StartSource): Boolean {
+        Logger.debug { "[Fw] resumeRoot source=${source.tag}" }
+        return RootConnectionService.resume(context, source)
+    }
+
     fun stopFirewall() {
         Logger.debug { "[Fw] stopFirewall mode=${firewallStateManager.mode} status=${_rulesLoaded.value.name()} by ${Logger.caller()}" }
         // Off by the user: nothing brings it back by itself (app update, restart after a crash)
@@ -321,11 +330,14 @@ class FirewallManager @Inject constructor(
     private val restartMutex = Mutex()
     private var restartAllowed: Boolean? = null
 
-    /** Saves whether the firewall should run (Settings.firewallRunning): an app update and a sticky restart follow it. */
+    /**
+     * Saves whether the firewall should run (Settings.firewallRunning): an app update and a sticky restart follow it.
+     * Any start or stop also settles a run state that 1.80 left unknown (Settings.firewallRunningUnknown).
+     */
     fun setRunning(running: Boolean) = saveState { settings ->
         if (settings.firewallRunning != running) Logger.debug { "[Fw] firewallRunning=$running" }
         // A stop is not a process death
-        settings.copy(firewallRunning = running, ipv6Starts = if (running) settings.ipv6Starts else "")
+        settings.copy(firewallRunning = running, firewallRunningUnknown = false, ipv6Starts = if (running) settings.ipv6Starts else "")
     }
 
     @Synchronized
