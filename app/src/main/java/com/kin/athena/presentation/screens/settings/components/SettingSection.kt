@@ -17,6 +17,7 @@
 
 package com.kin.athena.presentation.screens.settings.components
 
+import com.kin.athena.presentation.theme.isLight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -67,9 +68,9 @@ fun SettingSection(
         )
         Spacer(modifier = Modifier.weight(1f))
         CircleWrapper(
-            color = MaterialTheme.colorScheme.secondaryContainer
+            color = if (MaterialTheme.colorScheme.isLight) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primary
         ) {
-            Icon(section.icon, "", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(section.icon, "", tint = if (MaterialTheme.colorScheme.isLight) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.surfaceContainerLow)
         }
     }
 }
@@ -77,7 +78,7 @@ fun SettingSection(
 @Composable
 fun SectionBlock(
     sections: List<SettingSection>,
-    shape: RoundedCornerShape = RoundedCornerShape(32.dp)
+    shape: RoundedCornerShape = RoundedCornerShape(26.dp)
 ) {
     Box(
         modifier = Modifier.fillMaxSize()

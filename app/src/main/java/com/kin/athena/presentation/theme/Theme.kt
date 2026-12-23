@@ -17,8 +17,10 @@
 
 package com.kin.athena.presentation.theme
 
+import androidx.compose.ui.graphics.luminance
 import android.app.Activity
 import android.content.Context
+import android.graphics.drawable.ColorDrawable
 import androidx.compose.material3.Typography
 import android.os.Build
 import android.view.WindowManager
@@ -26,6 +28,9 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -64,7 +69,7 @@ private fun getBaseColorScheme(context: Context, isDarkTheme: Boolean, isDynamic
             // Use custom accent color generation
             if (isDarkTheme) {
                 val darkScheme = generatePalette(keyColor, true)
-                return if (isAmoledTheme) darkScheme.copy(surfaceContainerLow = Color.Black, surface = Color.Black) else darkScheme
+                return if (isAmoledTheme) darkScheme.copy(background = Color.Black, surfaceContainerLow = Color.Black, surface = Color.Black) else darkScheme
             } else {
                 return generatePalette(keyColor, false)
             }
@@ -73,7 +78,7 @@ private fun getBaseColorScheme(context: Context, isDarkTheme: Boolean, isDynamic
         // Dynamic Colors OFF → Use original static color schemes
         if (isDarkTheme) {
             if (isAmoledTheme) {
-                return darkScheme.copy(surfaceContainerLow = Color.Black, surface = Color.Black)
+                return darkScheme.copy(background = Color.Black, surfaceContainerLow = Color.Black, surface = Color.Black)
             }
             return darkScheme
         } else {
@@ -90,27 +95,51 @@ fun EasyWallTheme(
 
     val context = LocalContext.current
     val activity = LocalView.current.context as Activity
+    val settings = settingsModel.settings.value
 
-    if (settingsModel.settings.value.automaticTheme) {
-        settingsModel.update(settingsModel.settings.value.copy(dynamicTheme = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S))
-        settingsModel.update(settingsModel.settings.value.copy(darkTheme = isSystemInDarkTheme()))
+    // Automatic: the system's light or dark mode (the app's night mode is then AUTO, so the configuration has the
+    // system's) and, from Android 12, the wallpaper colours. Stored when they change, for the screens that read them
+    val systemDark = isSystemInDarkTheme()
+    val darkTheme = if (settings.automaticTheme) systemDark else settings.darkTheme
+    val dynamicTheme = if (settings.automaticTheme) Build.VERSION.SDK_INT >= Build.VERSION_CODES.S else settings.dynamicTheme
+    LaunchedEffect(settings.automaticTheme, darkTheme, dynamicTheme) {
+        val stored = settingsModel.settings.value
+        if (stored.automaticTheme && (stored.darkTheme != darkTheme || stored.dynamicTheme != dynamicTheme)) {
+            settingsModel.update(stored.copy(darkTheme = darkTheme, dynamicTheme = dynamicTheme))
+        }
     }
 
-    if (settingsModel.settings.value.screenProtection) {
+    if (settings.screenProtection) {
         activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     } else {
         activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
-    WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
-        isAppearanceLightStatusBars = !settingsModel.settings.value.darkTheme
+    val useSystemDynamic = settings.customColor == SYSTEM_COLORS // Use system colors if user hasn't picked custom color
+    val colorScheme = getColorScheme(context, darkTheme, dynamicTheme, settings.amoledTheme, Color(settings.customColor), useSystemDynamic)
+
+    // The window under the app has the page colour, as the splash screen: no other colour shows before a frame draws
+    val pageColor = colorScheme.background.toArgb()
+    SideEffect {
+        activity.window.setBackgroundDrawable(ColorDrawable(pageColor))
+        WindowCompat.getInsetsController(activity.window, activity.window.decorView).isAppearanceLightStatusBars = !darkTheme
     }
 
-    val keyColor = Color(settingsModel.settings.value.customColor)
-    val useSystemDynamic = settingsModel.settings.value.customColor == -7896468 // Use system colors if user hasn't picked custom color
+    // The system's copy of the theme, for the splash screen (Android 12+)
+    val nightMode = nightModeFor(settings.automaticTheme, darkTheme)
+    val splashStyle = splashStyleFor(dynamicTheme, settings.amoledTheme, settings.customColor)
+    LaunchedEffect(nightMode, splashStyle) {
+        activity.syncWindowTheme(nightMode, splashStyle, settingsModel.settings.value.appliedWindowTheme)?.let { applied ->
+            settingsModel.update(settingsModel.settings.value.copy(appliedWindowTheme = applied))
+        }
+    }
+
     MaterialTheme(
-        colorScheme = getColorScheme(context, settingsModel.settings.value.darkTheme, settingsModel.settings.value.dynamicTheme, settingsModel.settings.value.amoledTheme, keyColor, useSystemDynamic),
+        colorScheme = colorScheme,
         typography = Typography(),
         content = content
     )
 }
+
+/** A light scheme: light mode keeps the new pale icon colours, dark mode the original stronger ones */
+val ColorScheme.isLight: Boolean get() = background.luminance() > 0.5f

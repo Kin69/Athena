@@ -17,6 +17,7 @@
 
 package com.kin.athena.presentation.screens.settings.components
 
+import com.kin.athena.presentation.theme.isLight
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -60,10 +61,14 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.text.font.DeviceFontFamilyName
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -106,7 +111,7 @@ fun LazyListScope.settingsContainer(content: @Composable () -> Unit) {
  * the rounded bottom corners would end in that empty gap and the last row would look cut off.
  */
 @Composable
-fun Modifier.settingsGroup(shape: Shape = RoundedCornerShape(32.dp)): Modifier {
+fun Modifier.settingsGroup(shape: Shape = RoundedCornerShape(26.dp)): Modifier {
     val rowGap = dimensionResource(id = R.dimen.card_padding_bottom)
     return this
         .clip(shape)
@@ -130,6 +135,16 @@ fun SettingBoxSmall(
     salePrice: String? = null,
     onAction: () -> Unit
 ) {
+    // The fixed colours stay the same in light and dark; schemes built without them fall back to the containers
+    // The system banner's look in both themes: its fixed colours do not change between light and dark
+    val barEnd = MaterialTheme.colorScheme.primaryFixedDim.orElse(MaterialTheme.colorScheme.primaryContainer)
+    val barMiddle = MaterialTheme.colorScheme.secondaryFixedDim.orElse(MaterialTheme.colorScheme.secondaryContainer)
+    val barColors = listOf(barEnd, barMiddle, barEnd)
+    val onBar = MaterialTheme.colorScheme.onPrimaryFixed.orElse(MaterialTheme.colorScheme.onPrimaryContainer)
+    // The arrow as the system draws it: a pale circle with a dark arrow in light mode, black with a light arrow in dark
+    val light = MaterialTheme.colorScheme.isLight
+    val barCircle = if (light) MaterialTheme.colorScheme.secondaryContainer else Color.Black
+    val arrow = if (light) onBar else barEnd
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -137,13 +152,10 @@ fun SettingBoxSmall(
             .padding(bottom = dimensionResource(id = R.dimen.card_padding_bottom))
             .background(
                 brush = Brush.linearGradient(
-                    colors = listOf(
-                        MaterialTheme.colorScheme.primary,
-                        MaterialTheme.colorScheme.secondary,
-                        MaterialTheme.colorScheme.tertiary
-                    ),
+                    // Light amber at the ends and a beige middle, as in Android's own Settings banner
+                    colors = barColors,
                     start = Offset(0f, 0f),
-                    end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
+                    end = Offset(Float.POSITIVE_INFINITY, 0f)
                 ),
                 shape = RoundedCornerShape(30.dp)
             )
@@ -156,11 +168,15 @@ fun SettingBoxSmall(
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Google Sans like the system's own banners; phones without it fall back to the default font
         Text(
+            fontFamily = GoogleSans,
             fontWeight = FontWeight.Bold,
-            fontSize = 18.sp,
+            fontSize = 16.sp,
+            // No extra space between letters, as in the system's banners (the default body style adds 0.5sp)
+            letterSpacing = 0.sp,
             text = title,
-            color = MaterialTheme.colorScheme.background
+            color = onBar
         )
         Spacer(modifier = Modifier.weight(1f))
         if (originalPrice != null && salePrice != null) {
@@ -171,14 +187,14 @@ fun SettingBoxSmall(
                     fontWeight = FontWeight.Light,
                     fontSize = 10.sp,
                     text = originalPrice,
-                    color = MaterialTheme.colorScheme.background.copy(alpha = 0.7f),
+                    color = onBar.copy(alpha = 0.7f),
                     textDecoration = TextDecoration.LineThrough
                 )
                 Text(
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
                     text = salePrice,
-                    color = MaterialTheme.colorScheme.background
+                    color = onBar
                 )
             }
         } else {
@@ -186,19 +202,19 @@ fun SettingBoxSmall(
                 fontWeight = FontWeight.Light,
                 fontSize = 12.sp,
                 text = description,
-                color = MaterialTheme.colorScheme.background
+                color = onBar
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
         CircleWrapper(
             size = 3.dp,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            color = barCircle,
         ) {
             Icon(
                 modifier = Modifier.scale(0.6f),
                 imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
+                tint = arrow
             )
         }
     }
@@ -221,7 +237,7 @@ fun SettingsBox(
     customAction: @Composable (() -> Unit) -> Unit = {},
     customText: String = "",
     clipboardText: String = "",
-    circleWrapperColor: Color = MaterialTheme.colorScheme.secondaryContainer,
+    circleWrapperColor: Color = if (MaterialTheme.colorScheme.isLight) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.background,
     circleWrapperSize: Dp = 6.dp,
     onNotUsableClicked: () -> Unit = {}
 ) {
@@ -297,8 +313,8 @@ fun SettingsBox(
                                     Icon(
                                         imageVector = it.imageVector,
                                         contentDescription = null,
-                                        tint = if (isUsable) MaterialTheme.colorScheme.onSurfaceVariant
-                                               else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                        tint = (if (MaterialTheme.colorScheme.isLight) MaterialTheme.colorScheme.onSurfaceVariant
+                                               else MaterialTheme.colorScheme.primary).let { if (isUsable) it else it.copy(alpha = 0.5f) }
                                     )
                                 }
                             }
@@ -450,3 +466,7 @@ private fun RenderText(customText: String) {
         modifier = Modifier.padding(dimensionResource(id = R.dimen.icon_padding))
     )
 }
+
+private fun Color.orElse(fallback: Color): Color = if (isSpecified) this else fallback
+
+private val GoogleSans = FontFamily(Font(DeviceFontFamilyName("google-sans"), FontWeight.Bold))
