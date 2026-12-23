@@ -55,7 +55,7 @@ fun SettingsScreen(
                     title = stringResource(R.string.premium_lifetime),
                     description = currentPrice?.let {
                         stringResource(R.string.settings_support_dev, it)
-                    } ?: stringResource(R.string.settings_support_dev, "Loading..."),
+                    } ?: stringResource(R.string.settings_support_dev, "$4.99"),
                     originalPrice = originalPrice,
                     salePrice = null,
                     onAction = {

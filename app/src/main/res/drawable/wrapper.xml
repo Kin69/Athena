@@ -4,7 +4,7 @@
 
     <item>
         <inset
-            android:drawable="@drawable/logo"
+            android:drawable="@drawable/splash_logo"
             android:insetLeft="45dp"
             android:insetRight="45dp"
             android:insetTop="45dp"

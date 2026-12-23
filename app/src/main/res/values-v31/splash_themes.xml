@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The splash screen variants for SplashScreen.setSplashScreenTheme (WindowTheme.kt), one per page colour. The system
+     stores the chosen style by its NAME: never rename or remove one. Light here, dark through the -night colours; the
+     .Amoled ones are black in values-night-v31 -->
+<resources>
+    <!-- Wallpaper colours (Dynamic colours on, system colours): the manifest theme on this Android version -->
+    <style name="Theme.EasySplash.Dynamic">
+        <item name="windowSplashScreenBackground">@color/splash_dynamic_bg</item>
+        <item name="splashIconColor">@color/splash_dynamic_icon</item>
+    </style>
+    <style name="Theme.EasySplash.Dynamic.Amoled" />
+
+    <!-- Athena's built-in scheme (Dynamic colours off) -->
+    <style name="Theme.EasySplash.Static">
+        <item name="windowSplashScreenBackground">@color/splash_static_bg</item>
+        <item name="splashIconColor">@color/splash_static_icon</item>
+    </style>
+    <style name="Theme.EasySplash.Static.Amoled" />
+
+    <!-- The accent presets, PALETTE_COLORS[N - 1] -->
+    <style name="Theme.EasySplash.Accent1">
+        <item name="windowSplashScreenBackground">@color/splash_accent1_bg</item>
+        <item name="splashIconColor">@color/splash_accent1_icon</item>
+    </style>
+    <style name="Theme.EasySplash.Accent1.Amoled" />
+    <style name="Theme.EasySplash.Accent2">
+        <item name="windowSplashScreenBackground">@color/splash_accent2_bg</item>
+        <item name="splashIconColor">@color/splash_accent2_icon</item>
+    </style>
+    <style name="Theme.EasySplash.Accent2.Amoled" />
+    <style name="Theme.EasySplash.Accent3">
+        <item name="windowSplashScreenBackground">@color/splash_accent3_bg</item>
+        <item name="splashIconColor">@color/splash_accent3_icon</item>
+    </style>
+    <style name="Theme.EasySplash.Accent3.Amoled" />
+    <style name="Theme.EasySplash.Accent4">
+        <item name="windowSplashScreenBackground">@color/splash_accent4_bg</item>
+        <item name="splashIconColor">@color/splash_accent4_icon</item>
+    </style>
+    <style name="Theme.EasySplash.Accent4.Amoled" />
+    <style name="Theme.EasySplash.Accent5">
+        <item name="windowSplashScreenBackground">@color/splash_accent5_bg</item>
+        <item name="splashIconColor">@color/splash_accent5_icon</item>
+    </style>
+    <style name="Theme.EasySplash.Accent5.Amoled" />
+    <style name="Theme.EasySplash.Accent6">
+        <item name="windowSplashScreenBackground">@color/splash_accent6_bg</item>
+        <item name="splashIconColor">@color/splash_accent6_icon</item>
+    </style>
+    <style name="Theme.EasySplash.Accent6.Amoled" />
+    <style name="Theme.EasySplash.Accent7">
+        <item name="windowSplashScreenBackground">@color/splash_accent7_bg</item>
+        <item name="splashIconColor">@color/splash_accent7_icon</item>
+    </style>
+    <style name="Theme.EasySplash.Accent7.Amoled" />
+    <style name="Theme.EasySplash.Accent8">
+        <item name="windowSplashScreenBackground">@color/splash_accent8_bg</item>
+        <item name="splashIconColor">@color/splash_accent8_icon</item>
+    </style>
+    <style name="Theme.EasySplash.Accent8.Amoled" />
+    <style name="Theme.EasySplash.Accent9">
+        <item name="windowSplashScreenBackground">@color/splash_accent9_bg</item>
+        <item name="splashIconColor">@color/splash_accent9_icon</item>
+    </style>
+    <style name="Theme.EasySplash.Accent9.Amoled" />
+    <style name="Theme.EasySplash.Accent10">
+        <item name="windowSplashScreenBackground">@color/splash_accent10_bg</item>
+        <item name="splashIconColor">@color/splash_accent10_icon</item>
+    </style>
+    <style name="Theme.EasySplash.Accent10.Amoled" />
+    <style name="Theme.EasySplash.Accent11">
+        <item name="windowSplashScreenBackground">@color/splash_accent11_bg</item>
+        <item name="splashIconColor">@color/splash_accent11_icon</item>
+    </style>
+    <style name="Theme.EasySplash.Accent11.Amoled" />
+    <style name="Theme.EasySplash.Accent12">
+        <item name="windowSplashScreenBackground">@color/splash_accent12_bg</item>
+        <item name="splashIconColor">@color/splash_accent12_icon</item>
+    </style>
+    <style name="Theme.EasySplash.Accent12.Amoled" />
+</resources>

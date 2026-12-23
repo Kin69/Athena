@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The logo also when the app opens from a notification or another app -->
+    <style name="Base.Theme.EasySplash" parent="Theme.SplashScreen">
+        <item name="android:windowSplashScreenBehavior">icon_preferred</item>
+    </style>
+</resources>

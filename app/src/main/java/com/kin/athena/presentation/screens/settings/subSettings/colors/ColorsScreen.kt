@@ -17,6 +17,7 @@
 
 package com.kin.athena.presentation.screens.settings.subSettings.colors
 
+import android.os.Build
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -64,6 +65,11 @@ import com.kin.athena.presentation.screens.settings.components.SettingsBox
 import com.kin.athena.presentation.screens.settings.components.settingsContainer
 import com.kin.athena.presentation.screens.settings.viewModel.SettingsViewModel
 import com.kin.athena.presentation.theme.PALETTE_COLORS
+import com.kin.athena.presentation.theme.SYSTEM_COLORS
+import com.kin.athena.presentation.theme.persistAppLocales
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -210,6 +216,8 @@ private fun OnLanguageClicked(settingsViewModel: SettingsViewModel, onExit: () -
                 onSwitchEnabled = {
                     if (displayData.second.isNotBlank()) {
                         AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(displayData.second))
+                        // With the app's night mode set, Android 13+ would store the language only until a reboot
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) context.persistAppLocales()
                     } else {
                         AppCompatDelegate.setApplicationLocales(LocaleListCompat.getEmptyLocaleList())
                     }
@@ -249,10 +257,10 @@ private fun ColorSelectionDialog(
                 )
 
                 // System Colors Button
-                val isUsingSystemColors = settings.settings.value.customColor == -7896468
+                val isUsingSystemColors = settings.settings.value.customColor == SYSTEM_COLORS
                 androidx.compose.material3.FilledTonalButton(
                     onClick = {
-                        settings.update(settings.settings.value.copy(customColor = -7896468))
+                        settings.update(settings.settings.value.copy(customColor = SYSTEM_COLORS))
                         onDismissRequest()
                     },
                     modifier = Modifier

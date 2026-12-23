@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launch splash screen has the colours of the app's page and logo (Theme.kt): light here, dark in values-night.
+     Before Android 12 the system draws it with the system's light or dark mode; from Android 12 with the app's own
+     (UiModeManager.setApplicationNightMode, see WindowTheme.kt), and a variant from splash_themes.xml -->
+<resources>
+    <!-- The splash logo's colour, set per splash theme -->
+    <attr name="splashIconColor" format="color" />
+
+    <!-- Athena's built-in scheme (Dynamic colours off): light page surfaceContainerLight, primaryLight -->
+    <color name="splash_static_bg">#FFEAE7E9</color>
+    <color name="splash_static_icon">#FF5A5E6C</color>
+
+    <!-- The manifest splash screen and the window under the app: Athena's default scheme on this Android version -->
+    <color name="splash_bg">@color/splash_static_bg</color>
+    <color name="splash_icon">@color/splash_static_icon</color>
+</resources>

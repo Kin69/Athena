@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Wallpaper colours. Compose computes the light page (surfaceContainer, tone 94) on Android 12 and 13; tone 95
+         is the nearest system colour. values-v34 has the exact ones -->
+    <color name="splash_dynamic_bg">@android:color/system_neutral2_50</color>
+    <color name="splash_dynamic_icon">@android:color/system_accent1_600</color>
+
+    <!-- Automatic theme uses the wallpaper colours from Android 12 -->
+    <color name="splash_bg">@color/splash_dynamic_bg</color>
+    <color name="splash_icon">@color/splash_dynamic_icon</color>
+</resources>

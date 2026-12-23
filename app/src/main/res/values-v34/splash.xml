@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The system colours Compose's dynamic scheme reads: light page surfaceContainer, primary -->
+    <color name="splash_dynamic_bg">@android:color/system_surface_container_light</color>
+    <color name="splash_dynamic_icon">@android:color/system_primary_light</color>
+</resources>

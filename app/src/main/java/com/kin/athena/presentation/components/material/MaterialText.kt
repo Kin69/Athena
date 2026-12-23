@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,7 +41,9 @@ fun MaterialText(
     descriptionSize: TextUnit = 11.sp,
     center: Boolean = false,
     titleColor: Color = MaterialTheme.colorScheme.onSurface,
-    descriptionColor: Color = MaterialTheme.colorScheme.onSurfaceVariant
+    descriptionColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    /** Keeps the description on one line, shrinking it down to [MIN_ONE_LINE_SIZE] before it ends in "…" */
+    descriptionOneLine: Boolean = false
 ) {
     Column(
         modifier = modifier,
@@ -58,9 +61,14 @@ fun MaterialText(
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = descriptionSize),
                 color = descriptionColor,
                 modifier = Modifier.padding(bottom = 3.dp),
-                maxLines = 6,
-                overflow = TextOverflow.Ellipsis
+                maxLines = if (descriptionOneLine) 1 else 6,
+                overflow = TextOverflow.Ellipsis,
+                autoSize = if (descriptionOneLine) TextAutoSize.StepBased(
+                    minFontSize = MIN_ONE_LINE_SIZE, maxFontSize = descriptionSize, stepSize = 0.5.sp
+                ) else null
             )
         }
     }
 }
+
+private val MIN_ONE_LINE_SIZE = 8.sp

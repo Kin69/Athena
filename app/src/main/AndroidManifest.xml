@@ -50,6 +50,7 @@
 
         <activity
             android:name=".presentation.MainActivity"
+            android:configChanges="uiMode"
             android:exported="true"
             android:theme="@style/Theme.EasySplash">
             <intent-filter>

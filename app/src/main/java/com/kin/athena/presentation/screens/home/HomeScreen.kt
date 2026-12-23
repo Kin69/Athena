@@ -17,6 +17,12 @@
 
 package com.kin.athena.presentation.screens.home
 
+import androidx.compose.ui.semantics.contentDescription
+import com.kin.athena.presentation.screens.home.components.NetworkKind
+import com.kin.athena.presentation.screens.home.components.AnimatedNetworkIcon
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.text.TextAutoSize
+import com.kin.athena.presentation.theme.isLight
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -103,6 +109,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import com.kin.athena.presentation.screens.settings.components.settingsGroup
 import com.kin.athena.presentation.screens.settings.components.IconType
 import com.kin.athena.presentation.screens.settings.components.SettingType
 import com.kin.athena.presentation.components.material.MaterialText
@@ -557,7 +564,8 @@ private fun ProfessionalApplicationList(
     val iconRequest = rememberIconRequest(
         size = 38.dp - if (useDynamicIcons) 6.dp else 0.dp,
         useDynamicIcon = useDynamicIcons,
-        tintColor = MaterialTheme.colorScheme.onSurfaceVariant
+        // Dark symbols in the light theme, light ones in the dark theme: the colour of the app names
+        tintColor = MaterialTheme.colorScheme.onSurface
     )
     val applicationIds = remember(rows) { rows.map { it.packageID } }
     val iconsCleared by viewModel.iconCache.cleared.collectAsState()
@@ -586,9 +594,9 @@ private fun ProfessionalApplicationList(
             val icon = rememberAppIcon(viewModel.iconCache, application, iconRequest)
 
             val shape = when {
-                rows.size == 1 -> RoundedCornerShape(32.dp)
-                index == 0 -> RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
-                index == rows.lastIndex -> RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
+                rows.size == 1 -> RoundedCornerShape(26.dp)
+                index == 0 -> RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+                index == rows.lastIndex -> RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)
                 else -> RoundedCornerShape(0.dp)
             }
 
@@ -604,7 +612,8 @@ private fun ProfessionalApplicationList(
                                 stiffness = Spring.StiffnessMediumLow
                             )
                         )
-                        .clip(shape)
+                        // The last row leaves its gap out, so its rounded bottom is not cut off in the empty gap
+                        .then(if (index == rows.lastIndex) Modifier.settingsGroup(shape) else Modifier.clip(shape))
                 ) {
                     ProfessionalApplicationItem(
                         application = application,
@@ -643,7 +652,7 @@ private fun ProfessionalApplicationItem(
             description = description,
             icon = icon?.let { IconType.BitmapIcon(it) },
             actionType = SettingType.CUSTOM,
-            circleWrapperColor = MaterialTheme.colorScheme.secondaryContainer,
+            circleWrapperColor = if (MaterialTheme.colorScheme.isLight) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.surfaceContainerHigh,
             circleWrapperSize = if (settingsViewModel.settings.value.useDynamicIcons) 6.dp else 0.dp,
             customButton = {
                 AccessControlButtons(
@@ -682,7 +691,7 @@ private fun AccessControlButtons(
         Icon(
             imageVector = Icons.Rounded.VpnLock,
             contentDescription = stringResource(R.string.home_bypassed),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = if (MaterialTheme.colorScheme.isLight) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.tertiary,
             modifier = Modifier
                 .padding(horizontal = 12.dp)
                 .size(24.dp)
@@ -693,6 +702,7 @@ private fun AccessControlButtons(
         val cellularState = stringResource(if (cellularAccess) R.string.network_allowed else R.string.network_blocked)
         // Shizuku mode blocks mobile data through Android's metered networks, hotspots included
         val cellularLabel = stringResource(if (isShizukuMode) R.string.network_cellular_shizuku_desc else R.string.network_cellular)
+        val wifiLabel = stringResource(R.string.network_wifi)
         Row {
             IconButton(
                 onClick = {
@@ -701,11 +711,14 @@ private fun AccessControlButtons(
                 },
                 modifier = Modifier.semantics { stateDescription = wifiState }
             ) {
-                Icon(
-                    imageVector = if (wifiAccess) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
-                    contentDescription = stringResource(R.string.network_wifi),
-                    tint = getAccessControlTint(wifiAccess),
-                    modifier = Modifier.padding(horizontal = 6.dp)
+                // Animates between allowed and blocked: the parts fade one by one while a slash draws across
+                AnimatedNetworkIcon(
+                    kind = NetworkKind.WIFI,
+                    allowed = wifiAccess,
+                    tint = getAccessControlTint(true),
+                    modifier = Modifier
+                        .padding(horizontal = 6.dp)
+                        .semantics { contentDescription = wifiLabel }
                 )
             }
 
@@ -716,10 +729,11 @@ private fun AccessControlButtons(
                 },
                 modifier = Modifier.semantics { stateDescription = cellularState }
             ) {
-                Icon(
-                    imageVector = ImageVector.vectorResource(if (cellularAccess) R.drawable.ic_net_cellular else R.drawable.ic_net_cellular_off),
-                    contentDescription = cellularLabel,
-                    tint = getAccessControlTint(cellularAccess)
+                AnimatedNetworkIcon(
+                    kind = NetworkKind.CELLULAR,
+                    allowed = cellularAccess,
+                    tint = getAccessControlTint(true),
+                    modifier = Modifier.semantics { contentDescription = cellularLabel }
                 )
             }
         }
@@ -730,9 +744,10 @@ private fun AccessControlButtons(
 private fun getFirewallColor(isFirewallActive: FirewallStatus?): Color {
     return when (isFirewallActive) {
         null -> MaterialTheme.colorScheme.outline
-        FirewallStatus.ONLINE -> MaterialTheme.colorScheme.onSurfaceVariant
+        // The same colour as the themed app icons
+        FirewallStatus.ONLINE -> MaterialTheme.colorScheme.primary
         FirewallStatus.OFFLINE -> MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.outline
+        else -> if (MaterialTheme.colorScheme.isLight) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.tertiary
     }
 }
 
@@ -788,7 +803,8 @@ private fun handleFirewallClick(homeViewModel: HomeViewModel, context: Context, 
 private fun getAccessControlTint(isAccessEnabled: Boolean): Color {
     // Blocked is the allowed colour at Material's "disabled" opacity: dimmer than allowed at every theme and system
     // contrast level (outlineVariant grows almost as bright as onSurface with Android's high contrast)
-    return if (isAccessEnabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+    val base = if (MaterialTheme.colorScheme.isLight) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+    return if (isAccessEnabled) base else base.copy(alpha = 0.38f)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1123,7 +1139,10 @@ private fun CustomSettingsBox(
                             text = description.substringBefore('\n'),
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 3.dp)
+                            modifier = Modifier.padding(bottom = 3.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.sp, stepSize = 0.5.sp)
                         )
                         Text(
                             text = stringResource(R.string.home_gms_warning),
@@ -1135,7 +1154,8 @@ private fun CustomSettingsBox(
                 } else {
                     MaterialText(
                         title = title,
-                        description = description
+                        description = description,
+                        descriptionOneLine = true
                     )
                 }
             }

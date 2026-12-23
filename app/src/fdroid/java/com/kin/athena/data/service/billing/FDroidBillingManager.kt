@@ -31,7 +31,7 @@ class FDroidBillingManager : BillingInterface {
     }
 
     override fun getProductPrice(productId: String): String? {
-        return "4.99"
+        return "$4.99"
     }
 
     private fun openKofiPage(activity: Activity) {

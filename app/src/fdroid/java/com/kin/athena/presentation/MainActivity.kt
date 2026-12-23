@@ -131,6 +131,13 @@ class MainActivity : AppCompatActivity() {
         setupUI()
     }
 
+    // A light or dark change (the system's, or the app's night mode set by EasyWallTheme) does not re-create the activity
+    // (configChanges="uiMode"): Compose follows it, the system bars' style is chosen again here
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        enableEdgeToEdge()
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // While the splash screen holds the first frame, Compose recomposes but lays out only when it draws, so a
         // text field would handle a key against the layout of its old text and throw. Older Android versions send keys

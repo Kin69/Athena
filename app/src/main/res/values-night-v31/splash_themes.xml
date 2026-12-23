@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AMOLED: the dark page is black (Theme.kt), so is the splash screen -->
+<resources>
+    <style name="Theme.EasySplash.Dynamic.Amoled">
+        <item name="windowSplashScreenBackground">@android:color/black</item>
+    </style>
+    <style name="Theme.EasySplash.Static.Amoled">
+        <item name="windowSplashScreenBackground">@android:color/black</item>
+    </style>
+    <style name="Theme.EasySplash.Accent1.Amoled">
+        <item name="windowSplashScreenBackground">@android:color/black</item>
+    </style>
+    <style name="Theme.EasySplash.Accent2.Amoled">
+        <item name="windowSplashScreenBackground">@android:color/black</item>
+    </style>
+    <style name="Theme.EasySplash.Accent3.Amoled">
+        <item name="windowSplashScreenBackground">@android:color/black</item>
+    </style>
+    <style name="Theme.EasySplash.Accent4.Amoled">
+        <item name="windowSplashScreenBackground">@android:color/black</item>
+    </style>
+    <style name="Theme.EasySplash.Accent5.Amoled">
+        <item name="windowSplashScreenBackground">@android:color/black</item>
+    </style>
+    <style name="Theme.EasySplash.Accent6.Amoled">
+        <item name="windowSplashScreenBackground">@android:color/black</item>
+    </style>
+    <style name="Theme.EasySplash.Accent7.Amoled">
+        <item name="windowSplashScreenBackground">@android:color/black</item>
+    </style>
+    <style name="Theme.EasySplash.Accent8.Amoled">
+        <item name="windowSplashScreenBackground">@android:color/black</item>
+    </style>
+    <style name="Theme.EasySplash.Accent9.Amoled">
+        <item name="windowSplashScreenBackground">@android:color/black</item>
+    </style>
+    <style name="Theme.EasySplash.Accent10.Amoled">
+        <item name="windowSplashScreenBackground">@android:color/black</item>
+    </style>
+    <style name="Theme.EasySplash.Accent11.Amoled">
+        <item name="windowSplashScreenBackground">@android:color/black</item>
+    </style>
+    <style name="Theme.EasySplash.Accent12.Amoled">
+        <item name="windowSplashScreenBackground">@android:color/black</item>
+    </style>
+</resources>
