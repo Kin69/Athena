@@ -23,8 +23,8 @@ android {
         applicationId = "com.kin.athena"
         minSdk = 24
         targetSdk = 37
-        versionCode = 306
-        versionName = "1.80"
+        versionCode = 310
+        versionName = "2.0"
 
         androidResources {
             localeFilters += listOf("en", "de", "es", "fr", "pt-rBR", "sk", "sv", "zh-rCN")
