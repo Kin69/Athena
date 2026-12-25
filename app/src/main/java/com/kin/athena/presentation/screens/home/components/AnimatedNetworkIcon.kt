@@ -33,7 +33,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -66,20 +65,21 @@ fun AnimatedNetworkIcon(
     val painter = if (kind == NetworkKind.WIFI) rememberVectorPainter(Icons.Rounded.Wifi)
         else painterResource(R.drawable.ic_net_cellular)
     val parts = if (kind == NetworkKind.WIFI) 3 else 4
-    val target = if (allowed) 1f else 0f
-    // Each part fades on its own, PART_STAGGER_MS after the one before: the wedge or first bar first
-    val shown: List<State<Float>> = List(parts) { i ->
-        animateFloatAsState(
-            targetValue = target,
-            animationSpec = tween(PART_FADE_MS, delayMillis = i * PART_STAGGER_MS, easing = FastOutSlowInEasing),
-            label = "part$i"
-        )
-    }
+    // One progress drives the slash and the parts, so they move at the same speed: 0 allowed, 1 blocked
     val slash by animateFloatAsState(
-        targetValue = 1f - target,
+        targetValue = if (allowed) 0f else 1f,
         animationSpec = tween(SLASH_MS, easing = FastOutSlowInEasing),
         label = "slash"
     )
+    // Each part dims while the slash's tip passes over it and lights up again as the tip goes back over it. The tip
+    // runs from the upper left to the lower right: across the Wi-Fi from the outer arc to the wedge, across the data
+    // icon from the first bar to the last.
+    val window = PART_WINDOW_SPAN / parts
+    val shown: List<Float> = List(parts) { i ->
+        val step = if (kind == NetworkKind.WIFI) parts - 1 - i else i
+        val start = step * (1f - window) / (parts - 1)
+        1f - ((slash - start) / window).coerceIn(0f, 1f)
+    }
 
     Canvas(
         modifier
@@ -92,7 +92,7 @@ fun AnimatedNetworkIcon(
             val part = if (kind == NetworkKind.WIFI) wifiPart(i, u) else barPart(i, u)
             clipPath(part) {
                 val area = this.size
-                with(painter) { draw(area, alpha = lerp(BLOCKED_ALPHA, 1f, shown[i].value), colorFilter = ColorFilter.tint(tint)) }
+                with(painter) { draw(area, alpha = lerp(BLOCKED_ALPHA, 1f, shown[i]), colorFilter = ColorFilter.tint(tint)) }
             }
         }
         if (slash > 0f) drawSlash(u, tint, slash)
@@ -122,9 +122,10 @@ private fun DrawScope.drawSlash(u: Float, tint: Color, progress: Float) {
     drawLine(tint.copy(alpha = tint.alpha * BLOCKED_ALPHA), start, end, strokeWidth = 2.2f * u, cap = StrokeCap.Round)
 }
 
-private const val PART_FADE_MS = 90
-private const val PART_STAGGER_MS = 60
-private const val SLASH_MS = 160
+private const val SLASH_MS = 320
+
+/** How much of the slash's travel each part takes to fade, times the number of parts: above 1 they overlap */
+private const val PART_WINDOW_SPAN = 1.5f
 
 /** Blocked parts stay this visible, as the app's other blocked icons */
 private const val BLOCKED_ALPHA = 0.38f
