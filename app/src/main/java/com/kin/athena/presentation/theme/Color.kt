@@ -90,17 +90,20 @@ val surfaceContainerDark = Color(0xFF252525)
 val surfaceContainerHighDark = Color(0xFF151515)
 val surfaceContainerHighestDark = Color(0xFF303637)
 
+// Twelve hues around the colour wheel at a middle lightness, so the accent is neither washed out nor muddy in light
+// and dark mode: red, orange, amber, green, teal, cyan, blue, indigo, violet, purple, pink and a neutral slate.
+// When this list changes, recompute res/values*/splash_accents.xml.
 val PALETTE_COLORS = listOf<Color>(
-    Color(0xFFFBD9D4),
-    Color(0xFFFCE38A),
-    Color(0xFFFBFFB1),
-    Color(0xFFF08A5D),
-    Color(0xFFEA5455),
-    Color(0xFFFF2E63),
-    Color(0xFF609966),
-    Color(0xFF557153),
-    Color(0xFF00ADB5),
-    Color(0xFF3F72AF),
-    Color(0xFF950101),
-    Color(0xFF222831),
+    Color(0xFFE5484D),
+    Color(0xFFF76B15),
+    Color(0xFFD9A21B),
+    Color(0xFF46A758),
+    Color(0xFF12A594),
+    Color(0xFF00A2C7),
+    Color(0xFF0090FF),
+    Color(0xFF3E63DD),
+    Color(0xFF6E56CF),
+    Color(0xFFAB4ABA),
+    Color(0xFFD6409F),
+    Color(0xFF8B8D98),
 )

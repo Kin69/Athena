@@ -1,40 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- generatePalette(colour, isDark = true) background (the dark page) and primary -->
 <resources>
-    <!-- PALETTE_COLORS[0] #FBD9D4 -->
-    <color name="splash_accent1_bg">#FF151312</color>
-    <color name="splash_accent1_icon">#FFFFFCFF</color>
-    <!-- PALETTE_COLORS[1] #FCE38A -->
-    <color name="splash_accent2_bg">#FF15130E</color>
-    <color name="splash_accent2_icon">#FFFFFFFF</color>
-    <!-- PALETTE_COLORS[2] #FBFFB1 -->
-    <color name="splash_accent3_bg">#FF14140F</color>
-    <color name="splash_accent3_icon">#FFFFFFFF</color>
-    <!-- PALETTE_COLORS[3] #F08A5D -->
-    <color name="splash_accent4_bg">#FF1A120E</color>
-    <color name="splash_accent4_icon">#FFFFB597</color>
-    <!-- PALETTE_COLORS[4] #EA5455 -->
-    <color name="splash_accent5_bg">#FF1D100F</color>
-    <color name="splash_accent5_icon">#FFFFB3AF</color>
-    <!-- PALETTE_COLORS[5] #FF2E63 -->
-    <color name="splash_accent6_bg">#FF1F0F11</color>
-    <color name="splash_accent6_icon">#FFFFB2BA</color>
-    <!-- PALETTE_COLORS[6] #609966 -->
-    <color name="splash_accent7_bg">#FF111411</color>
-    <color name="splash_accent7_icon">#FF99D59D</color>
-    <!-- PALETTE_COLORS[7] #557153 -->
-    <color name="splash_accent8_bg">#FF121411</color>
-    <color name="splash_accent8_icon">#FFB0CFAB</color>
-    <!-- PALETTE_COLORS[8] #00ADB5 -->
-    <color name="splash_accent9_bg">#FF0E1415</color>
-    <color name="splash_accent9_icon">#FF55D8E1</color>
-    <!-- PALETTE_COLORS[9] #3F72AF -->
-    <color name="splash_accent10_bg">#FF111317</color>
-    <color name="splash_accent10_icon">#FFA3C9FF</color>
-    <!-- PALETTE_COLORS[10] #950101 -->
-    <color name="splash_accent11_bg">#FF1E100E</color>
-    <color name="splash_accent11_icon">#FFFFB4A8</color>
-    <!-- PALETTE_COLORS[11] #222831 -->
+    <!-- PALETTE_COLORS[0] #E5484D -->
+    <color name="splash_accent1_bg">#FF1D100F</color>
+    <color name="splash_accent1_icon">#FFFFB3B0</color>
+    <!-- PALETTE_COLORS[1] #F76B15 -->
+    <color name="splash_accent2_bg">#FF1D110B</color>
+    <color name="splash_accent2_icon">#FFFFB694</color>
+    <!-- PALETTE_COLORS[2] #D9A21B -->
+    <color name="splash_accent3_bg">#FF17130A</color>
+    <color name="splash_accent3_icon">#FFF8BD39</color>
+    <!-- PALETTE_COLORS[3] #46A758 -->
+    <color name="splash_accent4_bg">#FF0F150F</color>
+    <color name="splash_accent4_icon">#FF7ADB86</color>
+    <!-- PALETTE_COLORS[4] #12A594 -->
+    <color name="splash_accent5_bg">#FF0F1513</color>
+    <color name="splash_accent5_icon">#FF5FDAC7</color>
+    <!-- PALETTE_COLORS[5] #00A2C7 -->
+    <color name="splash_accent6_bg">#FF0F1416</color>
+    <color name="splash_accent6_icon">#FF5DD5FB</color>
+    <!-- PALETTE_COLORS[6] #0090FF -->
+    <color name="splash_accent7_bg">#FF0F141A</color>
+    <color name="splash_accent7_icon">#FFA4C9FF</color>
+    <!-- PALETTE_COLORS[7] #3E63DD -->
+    <color name="splash_accent8_bg">#FF11131A</color>
+    <color name="splash_accent8_icon">#FFB7C4FF</color>
+    <!-- PALETTE_COLORS[8] #6E56CF -->
+    <color name="splash_accent9_bg">#FF14121A</color>
+    <color name="splash_accent9_icon">#FFCBBEFF</color>
+    <!-- PALETTE_COLORS[9] #AB4ABA -->
+    <color name="splash_accent10_bg">#FF181118</color>
+    <color name="splash_accent10_icon">#FFF9ABFF</color>
+    <!-- PALETTE_COLORS[10] #D6409F -->
+    <color name="splash_accent11_bg">#FF1B1016</color>
+    <color name="splash_accent11_icon">#FFFFAFD7</color>
+    <!-- PALETTE_COLORS[11] #8B8D98 -->
     <color name="splash_accent12_bg">#FF131314</color>
-    <color name="splash_accent12_icon">#FFC1C7D3</color>
+    <color name="splash_accent12_icon">#FFC4C6D2</color>
 </resources>
