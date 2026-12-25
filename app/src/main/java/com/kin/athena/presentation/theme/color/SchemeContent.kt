@@ -144,6 +144,20 @@ internal class SchemeContent(private val sourceColorHct: Hct, private val isDark
     val onErrorContainer: Role =
         Role(errorPalette, { if (isDark) 90.0 else 30.0 }, background = { errorContainer }, contrast = 4.5)
 
+    // The fixed roles (MaterialDynamicColors.*Fixed*): the same tones in light and dark
+    val primaryFixed: Role = Role(primaryPalette, { 90.0 })
+    val primaryFixedDim: Role = Role(primaryPalette, { 80.0 })
+    val onPrimaryFixed: Role = Role(primaryPalette, { 10.0 })
+    val onPrimaryFixedVariant: Role = Role(primaryPalette, { 30.0 })
+    val secondaryFixed: Role = Role(secondaryPalette, { 90.0 })
+    val secondaryFixedDim: Role = Role(secondaryPalette, { 80.0 })
+    val onSecondaryFixed: Role = Role(secondaryPalette, { 10.0 })
+    val onSecondaryFixedVariant: Role = Role(secondaryPalette, { 30.0 })
+    val tertiaryFixed: Role = Role(tertiaryPalette, { 90.0 })
+    val tertiaryFixedDim: Role = Role(tertiaryPalette, { 80.0 })
+    val onTertiaryFixed: Role = Role(tertiaryPalette, { 10.0 })
+    val onTertiaryFixedVariant: Role = Role(tertiaryPalette, { 30.0 })
+
     /** ColorSpec2021.getTone: the role's tone, moved as little as needed to reach its contrast. */
     private fun getTone(color: Role): Double {
         val toneDeltaPair = color.toneDeltaPair?.invoke()

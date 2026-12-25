@@ -61,7 +61,7 @@ val lightScheme = lightColorScheme(
     surfaceContainer = surfaceContainerLight,
     surfaceContainerHigh = surfaceContainerHighLight,
     surfaceContainerHighest = surfaceContainerHighestLight,
-)
+).withFixedColors(primaryLight)
 
 val darkScheme = darkColorScheme(
     primary = primaryDark,
@@ -99,7 +99,7 @@ val darkScheme = darkColorScheme(
     surfaceContainer = surfaceContainerDark,
     surfaceContainerHigh = surfaceContainerHighDark,
     surfaceContainerHighest = surfaceContainerHighestDark,
-)
+).withFixedColors(primaryLight)
 
 
 fun getDarkDynamicColorScheme(context: android.content.Context): ColorScheme {

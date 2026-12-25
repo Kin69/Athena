@@ -65,7 +65,29 @@ fun generatePalette(keyColor: Color, isDark: Boolean): ColorScheme {
         surfaceVariant = scheme.surfaceVariant.toColor(),
         tertiary = scheme.tertiary.toColor(),
         tertiaryContainer = scheme.tertiaryContainer.toColor(),
-    )
+    ).withFixedColors(scheme)
 }
+
+/**
+ * The fixed colours (the Premium bar's) from [keyColor], for the static schemes: without them Compose fills in its
+ * own purple ones
+ */
+fun ColorScheme.withFixedColors(keyColor: Color): ColorScheme =
+    withFixedColors(SchemeContent(Hct.fromInt(keyColor.toArgb()), false))
+
+private fun ColorScheme.withFixedColors(scheme: SchemeContent): ColorScheme = copy(
+    primaryFixed = scheme.primaryFixed.toColor(),
+    primaryFixedDim = scheme.primaryFixedDim.toColor(),
+    onPrimaryFixed = scheme.onPrimaryFixed.toColor(),
+    onPrimaryFixedVariant = scheme.onPrimaryFixedVariant.toColor(),
+    secondaryFixed = scheme.secondaryFixed.toColor(),
+    secondaryFixedDim = scheme.secondaryFixedDim.toColor(),
+    onSecondaryFixed = scheme.onSecondaryFixed.toColor(),
+    onSecondaryFixedVariant = scheme.onSecondaryFixedVariant.toColor(),
+    tertiaryFixed = scheme.tertiaryFixed.toColor(),
+    tertiaryFixedDim = scheme.tertiaryFixedDim.toColor(),
+    onTertiaryFixed = scheme.onTertiaryFixed.toColor(),
+    onTertiaryFixedVariant = scheme.onTertiaryFixedVariant.toColor(),
+)
 
 private fun SchemeContent.Role.toColor(): Color = Color(argb)
