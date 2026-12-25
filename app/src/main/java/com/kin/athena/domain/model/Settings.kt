@@ -17,6 +17,7 @@
 
 package com.kin.athena.domain.model
 
+import android.os.Build
 import com.kin.athena.presentation.navigation.routes.HomeRoutes
 import com.kin.athena.service.vpn.network.util.NetworkConstants
 
@@ -63,7 +64,8 @@ data class Settings(
 
     //Network
     val ipv4: String = NetworkConstants.VPN_ADDRESS,
-    val allowIpv6: Boolean = false,
+    // On for new installs where the VPN can filter it (Android 11+: 7-10 do not tell who owns an IPv6 connection)
+    val allowIpv6: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
     val allowLocal: Boolean = true,
     val blockWifiWhenScreenOff: Boolean = false,
     val blockCellularWhenScreenOff: Boolean = false,
