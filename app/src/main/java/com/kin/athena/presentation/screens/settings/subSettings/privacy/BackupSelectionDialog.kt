@@ -17,21 +17,28 @@
 
 package com.kin.athena.presentation.screens.settings.subSettings.privacy
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
-import com.kin.athena.R
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.Role
 import android.os.Parcelable
-import kotlinx.parcelize.Parcelize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.ListAlt
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import com.kin.athena.R
+import com.kin.athena.presentation.screens.settings.components.ChoiceDialog
+import com.kin.athena.presentation.screens.settings.components.ChoiceRow
+import kotlinx.parcelize.Parcelize
 
 // Parcelable, so a choice outlives a rotation and the file picker (rememberSaveable)
 @Parcelize
@@ -42,121 +49,76 @@ data class BackupOptions(
     val includeApplications: Boolean = true
 ) : Parcelable
 
+/**
+ * What an export writes or an import restores, in the settings' dialog style: each part a row that is tinted with a
+ * tick while it is included. Confirm needs at least one part.
+ */
 @Composable
 fun BackupSelectionDialog(
     title: String,
     onDismiss: () -> Unit,
     onConfirm: (BackupOptions) -> Unit
 ) {
-    var includeSettings by rememberSaveable { mutableStateOf(true) }
-    var includeDomains by rememberSaveable { mutableStateOf(true) }
-    var includeBlocklists by rememberSaveable { mutableStateOf(true) }
-    var includeApplications by rememberSaveable { mutableStateOf(true) }
+    var options by rememberSaveable { mutableStateOf(BackupOptions()) }
+    val anyIncluded = options.includeSettings || options.includeDomains || options.includeBlocklists || options.includeApplications
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(text = title)
-        },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = stringResource(id = R.string.backup_selection_description),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                BackupOptionItem(
-                    icon = Icons.Rounded.Settings,
-                    label = stringResource(id = R.string.backup_option_settings),
-                    checked = includeSettings,
-                    onCheckedChange = { includeSettings = it }
-                )
-
-                BackupOptionItem(
-                    icon = Icons.Rounded.Block,
-                    label = stringResource(id = R.string.backup_option_domains),
-                    checked = includeDomains,
-                    onCheckedChange = { includeDomains = it }
-                )
-
-                BackupOptionItem(
-                    icon = Icons.Rounded.ListAlt,
-                    label = stringResource(id = R.string.backup_option_blocklists),
-                    checked = includeBlocklists,
-                    onCheckedChange = { includeBlocklists = it }
-                )
-
-                BackupOptionItem(
-                    icon = Icons.Rounded.Apps,
-                    label = stringResource(id = R.string.backup_option_applications),
-                    checked = includeApplications,
-                    onCheckedChange = { includeApplications = it }
-                )
+    ChoiceDialog(
+        title = title,
+        onExit = onDismiss,
+        description = stringResource(id = R.string.backup_selection_description),
+        buttons = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(id = R.string.common_cancel))
             }
-        },
-        confirmButton = {
-            TextButton(
+            Button(
+                enabled = anyIncluded,
                 onClick = {
-                    onConfirm(
-                        BackupOptions(
-                            includeSettings = includeSettings,
-                            includeDomains = includeDomains,
-                            includeBlocklists = includeBlocklists,
-                            includeApplications = includeApplications
-                        )
-                    )
+                    onConfirm(options)
                     onDismiss()
                 }
             ) {
                 Text(stringResource(id = R.string.common_confirm))
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(id = R.string.common_cancel))
+        }
+    ) {
+        item {
+            BackupPart(Icons.Rounded.Settings, stringResource(id = R.string.backup_option_settings), options.includeSettings) {
+                options = options.copy(includeSettings = !options.includeSettings)
             }
         }
-    )
+        item {
+            BackupPart(Icons.Rounded.Block, stringResource(id = R.string.backup_option_domains), options.includeDomains) {
+                options = options.copy(includeDomains = !options.includeDomains)
+            }
+        }
+        item {
+            BackupPart(Icons.Rounded.ListAlt, stringResource(id = R.string.backup_option_blocklists), options.includeBlocklists) {
+                options = options.copy(includeBlocklists = !options.includeBlocklists)
+            }
+        }
+        item {
+            BackupPart(Icons.Rounded.Apps, stringResource(id = R.string.backup_option_applications), options.includeApplications) {
+                options = options.copy(includeApplications = !options.includeApplications)
+            }
+        }
+    }
 }
 
+/** One part of the backup: a checkbox for screen readers, with its name and whether it is included */
 @Composable
-private fun BackupOptionItem(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    // One checkbox control for screen readers: the option's name, "checkbox" and whether it is checked
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .toggleable(value = checked, role = Role.Checkbox, onValueChange = onCheckedChange),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+private fun BackupPart(icon: ImageVector, label: String, included: Boolean, onToggle: () -> Unit) {
+    ChoiceRow(
+        title = label,
+        subtitle = null,
+        selected = included,
+        onClick = onToggle,
+        multiple = true,
+        leading = {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyLarge
+                tint = if (included) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Checkbox(
-            checked = checked,
-            onCheckedChange = null
-        )
-    }
+    )
 }
