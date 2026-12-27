@@ -375,7 +375,7 @@ fun DnsScreen(
             val autoUpdateStatus = if (settings.settings.value.autoUpdateEnabled) {
                 stringResource(R.string.dns_auto_update_desc, getCurrentIntervalText())
             } else {
-                stringResource(R.string.dns_auto_update_enabled_desc).replaceFirstChar { "Disabled" }
+                stringResource(R.string.dns_auto_update_disabled_desc)
             }
 
             SettingsBox(
