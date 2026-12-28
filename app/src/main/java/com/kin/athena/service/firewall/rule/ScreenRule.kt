@@ -33,11 +33,21 @@ class ScreenRule @Inject constructor(
     private val screenStateManager: ScreenStateManager,
     private val preferencesUseCases: PreferencesUseCases
 ) : FirewallRule {
+    // Set when a switch changes, read on the tunnel thread
+    @Volatile
     var blockWhenScreenOffWifi: Boolean? = null
+    @Volatile
     var blockWhenScreenOffData: Boolean? = null
 
     init {
         updateRules()
+    }
+
+    /** Whether connections on [type] are blocked while the screen is off, as in [check]. */
+    fun blocksWhenScreenOff(type: NetworkManager.ConnectionType): Boolean = when (type) {
+        NetworkManager.ConnectionType.WIFI -> blockWhenScreenOffWifi == true
+        NetworkManager.ConnectionType.MOBILE -> blockWhenScreenOffData == true
+        NetworkManager.ConnectionType.NONE -> blockWhenScreenOffWifi == true || blockWhenScreenOffData == true
     }
 
     fun updateRules() {
@@ -53,24 +63,7 @@ class ScreenRule @Inject constructor(
     }
 
     override fun check(packet: FireWallModel, dnsModel: DNSModel?, logUseCases: LogUseCases, result: FirewallResult): FirewallResult {
-        return when {
-            blockWhenScreenOffData == true && packet.networkType == NetworkManager.ConnectionType.MOBILE -> {
-                if (screenStateManager.currentScreenStatus == ScreenManager.SCREEN_OFF) {
-                    FirewallResult.DROP
-                } else FirewallResult.ACCEPT
-            }
-            blockWhenScreenOffWifi == true && packet.networkType == NetworkManager.ConnectionType.WIFI -> {
-                if (screenStateManager.currentScreenStatus == ScreenManager.SCREEN_OFF) {
-                    FirewallResult.DROP
-                } else FirewallResult.ACCEPT
-            }
-            // No network (AppRule fails closed then too): the next network can be either type
-            (blockWhenScreenOffData == true || blockWhenScreenOffWifi == true) && packet.networkType == NetworkManager.ConnectionType.NONE -> {
-                if (screenStateManager.currentScreenStatus == ScreenManager.SCREEN_OFF) {
-                    FirewallResult.DROP
-                } else FirewallResult.ACCEPT
-            }
-            else -> FirewallResult.ACCEPT
-        }
+        val blocked = screenStateManager.currentScreenStatus == ScreenManager.SCREEN_OFF && blocksWhenScreenOff(packet.networkType)
+        return if (blocked) FirewallResult.DROP else FirewallResult.ACCEPT
     }
 }

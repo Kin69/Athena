@@ -151,22 +151,21 @@ class AppRule @Inject constructor(
             packet.shouldLog = false
         }
 
+        // The type follows the default network at once (ConnectionStateManager's network callback). Ethernet and
+        // other networks count as WIFI, see NetworkManager.getConnectionType. The screen-off rule reads it too, also
+        // for Athena's own traffic.
+        packet.networkType = networkConnectionStateManager.getCurrentConnectionType()
+
         // Athena's own traffic (blocklist downloads) is inside its VPN with the kernel TCP engine. It was never
         // subject to the per-app rules, so it stays allowed.
         if (packet.uid == Process.myUid()) return FirewallResult.ACCEPT
 
-        // The type follows the default network at once (ConnectionStateManager's network callback). Ethernet and
-        // other networks count as WIFI, see NetworkManager.getConnectionType.
-        val isBlocked = when (networkConnectionStateManager.getCurrentConnectionType()) {
+        val isBlocked = when (packet.networkType) {
             NetworkManager.ConnectionType.WIFI -> { packet.isBlocked(wifiBlockedUids) }
-            NetworkManager.ConnectionType.MOBILE -> {
-                packet.networkType = NetworkManager.ConnectionType.MOBILE
-                packet.isBlocked(cellularBlockedUids)
-            }
+            NetworkManager.ConnectionType.MOBILE -> packet.isBlocked(cellularBlockedUids)
             // No network, for example between losing Wi-Fi and getting mobile data: fail closed. The next network
             // can be either type, and a connection let through now would be opened on it.
             NetworkManager.ConnectionType.NONE -> {
-                packet.networkType = NetworkManager.ConnectionType.NONE
                 packet.isBlocked(wifiBlockedUids) || packet.isBlocked(cellularBlockedUids)
             }
         }

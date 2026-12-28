@@ -17,6 +17,9 @@
 
 package com.kin.athena.data.service
 
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import com.kin.athena.core.logging.Logger
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -45,12 +48,14 @@ class ScreenStateReceiver : BroadcastReceiver() {
 }
 
 @Singleton
-class ScreenStateManager
- {
-    var currentScreenStatus: ScreenManager = ScreenManager.SCREEN_ON
+class ScreenStateManager {
+    private val _screenStatus = MutableStateFlow(ScreenManager.SCREEN_ON)
+    val screenStatus: StateFlow<ScreenManager> = _screenStatus.asStateFlow()
+
+    val currentScreenStatus: ScreenManager get() = _screenStatus.value
 
     fun updateScreenStatus(screenStatus: ScreenManager) {
-        currentScreenStatus = screenStatus
+        _screenStatus.value = screenStatus
     }
 }
 

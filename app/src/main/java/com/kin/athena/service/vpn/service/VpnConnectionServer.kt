@@ -17,6 +17,9 @@
 
 package com.kin.athena.service.vpn.service
 
+import com.kin.athena.data.service.ScreenStateManager
+import com.kin.athena.data.service.ScreenManager
+import android.os.PowerManager
 import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Context
@@ -81,6 +84,7 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
     @Inject @ApplicationContext lateinit var appContext: Context
     @Inject lateinit var blockCounter: BlockCounter
     @Inject lateinit var pauseController: PauseController
+    @Inject lateinit var screenStateManager: ScreenStateManager
 
 
     // Set on the main thread, read and cleared by closeResources, which can run on onDestroy's cleanup thread
@@ -106,6 +110,7 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
     @Volatile
     private var notifiedBlockedApps = 0
     private var notificationJob: Job? = null
+    private var screenJob: Job? = null
 
     fun loadApplications() {
         runBlocking {
@@ -340,6 +345,26 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         }
     }
 
+    /**
+     * Follows the screen while the tunnel runs. Only new connections meet the screen-off rule, so when the screen turns
+     * off the running ones are reset: the apps' next ones are blocked until it is on again.
+     */
+    private fun followScreen() {
+        // The broadcasts tell only changes: started with the screen off (a boot, a restart), it is off already
+        val isOn = getSystemService(PowerManager::class.java)?.isInteractive != false
+        screenStateManager.updateScreenStatus(if (isOn) ScreenManager.SCREEN_ON else ScreenManager.SCREEN_OFF)
+        screenJob?.cancel()
+        screenJob = launch(Dispatchers.Default) {
+            screenStateManager.screenStatus.collect { status ->
+                if (status != ScreenManager.SCREEN_OFF) return@collect
+                val type = connectionStateManager.getCurrentConnectionType()
+                if (!ruleManager.blocksWhenScreenOff(type)) return@collect
+                Logger.debug { "[Vpn] clearSessions cause=screen off, $type is blocked" }
+                clearSessions()
+            }
+        }
+    }
+
     // After a rule update: one app changed, so only its connections are reset; otherwise all of them
     private fun resetForRuleUpdate(application: Application?) {
         try {
@@ -543,6 +568,8 @@ class VpnConnectionServer : Service(), CoroutineScope by MainScope(), AppChangeC
         val logLevel = if (BuildConfig.DEBUG) Log.VERBOSE else Log.WARN
         tunnelManager.start(logLevel)
         
+        followScreen()
+
         val engine = tunnelManager
         netGuardJob = launch(Dispatchers.IO) {
             val startedAt = SystemClock.uptimeMillis()

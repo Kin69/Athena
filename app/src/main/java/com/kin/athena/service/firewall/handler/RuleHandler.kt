@@ -138,6 +138,10 @@ class RuleHandler @Inject constructor(
         Logger.debug { "[Rules] Wi-Fi sign-in: DNS blocklists and port 80 blocking ${if (active) "skipped" else "apply again"}" }
     }
 
+    /** Whether the switches block connections on [type] while the screen is off. */
+    fun blocksWhenScreenOff(type: NetworkManager.ConnectionType): Boolean =
+        rules.filterIsInstance<ScreenRule>().any { it.blocksWhenScreenOff(type) }
+
     fun updateScreenSetting() {
         Logger.debug { "[Rules] Reloading the screen-off rules" }
         rules.filterIsInstance<ScreenRule>().forEach {
