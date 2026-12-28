@@ -17,31 +17,60 @@
 
 package com.kin.athena.presentation.screens.settings.subSettings.dns.components
 
-import androidx.compose.animation.core.*
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.Error
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.kin.athena.R
 import kotlinx.coroutines.delay
+import java.text.NumberFormat
+import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** A list's download: a ring that fills with the percentage in it, then the result in the same place. */
 @Composable
 fun DownloadDialog(
     title: String,
@@ -53,291 +82,147 @@ fun DownloadDialog(
     onRetry: (() -> Unit)? = null
 ) {
     if (!isVisible) return
-    
-    // Animation values
-    val infiniteTransition = rememberInfiniteTransition(label = "download_animation")
-    val rotationAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ), label = "rotation"
-    )
-    
-    val scaleAnimation by animateFloatAsState(
-        targetValue = when (downloadState) {
-            DownloadState.Success -> 1.2f
-            else -> 1f
-        },
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow
-        ), label = "scale"
-    )
-    
-    val containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    
-    BasicAlertDialog(
-        onDismissRequest = { 
-            if (downloadState != DownloadState.Downloading) {
-                onDismiss()
-            }
-        },
-        modifier = Modifier
-            .clip(RoundedCornerShape(28.dp))
-            .background(containerColor)
-            .padding(24.dp)
+
+    val colors = MaterialTheme.colorScheme
+    Dialog(
+        onDismissRequest = { if (downloadState != DownloadState.Downloading) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            modifier = Modifier
+                .fillMaxWidth(0.88f)
+                .widthIn(max = 440.dp)
+                .background(colors.background, RoundedCornerShape(28.dp))
+                .verticalScroll(rememberScrollState())
+                .padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Title
+            ProgressRing(downloadState, progress)
+            Spacer(Modifier.height(24.dp))
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurface
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurface,
+                textAlign = TextAlign.Center
             )
-            
-            // Icon and content based on state
-            when (downloadState) {
-                DownloadState.Downloading -> {
-                    Box(
-                        modifier = Modifier
-                            .size(80.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary.copy(0.1f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.CloudDownload,
-                            contentDescription = null, // the dialog's title says it
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .size(40.dp)
-                                .rotate(rotationAngle)
-                        )
-                    }
-                    
-                    // Show stage text
-                    Text(
-                        text = when (stage) {
-                            "downloading" -> stringResource(R.string.download_processing)
-                            "parsing" -> "Parsing domains..."
-                            else -> stringResource(R.string.download_processing)
-                        },
-                        style = MaterialTheme.typography.bodyLarge,
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurface.copy(0.8f)
-                    )
-
-                    // Modern progress indicator
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(8.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(MaterialTheme.colorScheme.primary.copy(0.1f))
-                    ) {
-                        if (progress > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(progress / 100f)
-                                    .fillMaxHeight()
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(MaterialTheme.colorScheme.primary)
-                            )
-                        } else {
-                            LinearProgressIndicator(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(4.dp)),
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = stringResource(R.string.download_please_wait),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(0.6f),
-                        textAlign = TextAlign.Center
-                    )
-                }
-                
-                DownloadState.Success -> {
-                    Box(
-                        modifier = Modifier
-                            .size(80.dp)
-                            .scale(scaleAnimation)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary.copy(0.1f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.CheckCircle,
-                            contentDescription = null, // the dialog's title says it
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(40.dp)
-                        )
-                    }
-                    
-                    Text(
-                        text = stringResource(R.string.download_success),
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        textAlign = TextAlign.Center
-                    )
-                    
-                    Text(
-                        text = stringResource(R.string.download_rules_downloaded),
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurface.copy(0.7f)
-                    )
-                }
-                
-                DownloadState.NetworkError -> {
-                    Box(
-                        modifier = Modifier
-                            .size(80.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(0.3f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.Close,
-                            contentDescription = null, // the dialog's title says it
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(40.dp)
-                        )
-                    }
-                    
-                    Text(
-                        text = stringResource(R.string.download_network_error),
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center
-                    )
-                    
-                    Text(
-                        text = stringResource(R.string.download_check_internet),
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurface.copy(0.7f)
-                    )
-                }
-                
-                DownloadState.Error -> {
-                    Box(
-                        modifier = Modifier
-                            .size(80.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(0.3f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.Close,
-                            contentDescription = null, // the dialog's title says it
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(40.dp)
-                        )
-                    }
-                    
-                    Text(
-                        text = stringResource(R.string.download_failed_title),
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center
-                    )
-                    
-                    Text(
-                        text = stringResource(R.string.download_error_message),
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurface.copy(0.7f)
-                    )
-                }
-            }
-            
-            // Action buttons
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                when (downloadState) {
-                    DownloadState.Downloading -> {
-                        // No buttons during download
-                    }
-                    
-                    DownloadState.Success -> {
-                        Spacer(modifier = Modifier.weight(1f))
-                        FilledTonalButton(
-                            onClick = onDismiss,
-                            modifier = Modifier.height(48.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primary
-                            )
-                        ) {
-                            Text(
-                                stringResource(R.string.common_done),
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                    
-                    DownloadState.NetworkError, DownloadState.Error -> {
-                        OutlinedButton(
-                            onClick = onDismiss,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = MaterialTheme.colorScheme.onSurface.copy(0.7f)
-                            )
-                        ) {
-                            Text(stringResource(R.string.common_cancel))
-                        }
-                        
-                        if (onRetry != null) {
-                            FilledTonalButton(
-                                onClick = onRetry,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary
-                                )
-                            ) {
-                                Text(
-                                    stringResource(R.string.common_retry),
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
+            Spacer(Modifier.height(4.dp))
+            // Screen readers say the new state when it changes
+            Text(
+                text = when (downloadState) {
+                    DownloadState.Downloading ->
+                        stringResource(if (stage == "parsing") R.string.download_processing else R.string.dns_downloading_rules)
+                    DownloadState.Success -> stringResource(R.string.download_rules_downloaded)
+                    DownloadState.NetworkError -> stringResource(R.string.download_check_internet)
+                    DownloadState.Error -> stringResource(R.string.download_error_message)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+            if (downloadState == DownloadState.NetworkError || downloadState == DownloadState.Error) {
+                Spacer(Modifier.height(24.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val button = Modifier.weight(1f).heightIn(min = 48.dp)
+                    Button(
+                        onClick = onDismiss,
+                        modifier = button,
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceContainer, contentColor = colors.onSurface)
+                    ) { Text(stringResource(R.string.common_cancel), textAlign = TextAlign.Center) }
+                    if (onRetry != null) {
+                        Button(onClick = onRetry, modifier = button) {
+                            Text(stringResource(R.string.common_retry), textAlign = TextAlign.Center)
                         }
                     }
                 }
+            } else {
+                Spacer(Modifier.height(8.dp))
             }
         }
     }
 
-    // Auto-dismiss success dialog after 2.5 seconds
     LaunchedEffect(downloadState) {
         if (downloadState == DownloadState.Success) {
-            delay(2500)
+            delay(SUCCESS_MILLIS)
             onDismiss()
         }
     }
 }
+
+@Composable
+private fun ProgressRing(state: DownloadState, progress: Int) {
+    val colors = MaterialTheme.colorScheme
+    val failed = state == DownloadState.NetworkError || state == DownloadState.Error
+    val shown by animateFloatAsState(
+        targetValue = if (state == DownloadState.Success) 1f else progress / 100f,
+        animationSpec = tween(400),
+        label = "download_progress"
+    )
+    val fill by animateColorAsState(
+        when {
+            failed -> colors.errorContainer
+            state == DownloadState.Success -> colors.primary
+            else -> colors.surfaceContainer
+        },
+        label = "download_fill"
+    )
+
+    Box(modifier = Modifier.size(120.dp), contentAlignment = Alignment.Center) {
+        if (!failed) {
+            val ring = Modifier.size(120.dp)
+            // Until the first bytes, or while the server doesn't say the size, the ring only turns
+            if (shown > 0f) {
+                CircularProgressIndicator(
+                    progress = { shown },
+                    modifier = ring,
+                    strokeWidth = 8.dp,
+                    trackColor = colors.secondaryContainer,
+                    strokeCap = StrokeCap.Round
+                )
+            } else {
+                CircularProgressIndicator(
+                    modifier = ring, strokeWidth = 8.dp, trackColor = colors.secondaryContainer, strokeCap = StrokeCap.Round
+                )
+            }
+        }
+        Box(
+            modifier = Modifier.size(92.dp).background(fill, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            AnimatedContent(targetState = state, label = "download_state") { current ->
+                when (current) {
+                    DownloadState.Downloading -> {
+                        val locale = LocalConfiguration.current.locales[0]
+                        val percent = remember(locale) { NumberFormat.getPercentInstance(locale) }
+                        Text(
+                            text = percent.format((shown * 100).roundToInt() / 100.0),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface,
+                            maxLines = 1
+                        )
+                    }
+                    DownloadState.Success -> StateIcon(Icons.Rounded.Check, failed = false)
+                    DownloadState.NetworkError -> StateIcon(Icons.Rounded.WifiOff, failed = true)
+                    DownloadState.Error -> StateIcon(Icons.Rounded.ErrorOutline, failed = true)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StateIcon(icon: ImageVector, failed: Boolean) {
+    Icon(
+        imageVector = icon,
+        contentDescription = null, // the text below says it
+        tint = if (failed) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimary,
+        modifier = Modifier.size(44.dp)
+    )
+}
+
+private const val SUCCESS_MILLIS = 1500L
 
 enum class DownloadState {
     Downloading,

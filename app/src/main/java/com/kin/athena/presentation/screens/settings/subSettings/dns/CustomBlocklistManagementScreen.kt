@@ -17,6 +17,7 @@
 
 package com.kin.athena.presentation.screens.settings.subSettings.dns
 
+import com.kin.athena.presentation.screens.settings.components.ConfirmDialog
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
@@ -63,6 +64,7 @@ import com.kin.athena.core.logging.Logger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.platform.LocalContext
 import androidx.work.WorkManager
 import androidx.lifecycle.Observer
@@ -115,7 +117,11 @@ fun CustomBlocklistManagementScreen(
         }
     }
 
+    // The list the download dialog's Retry downloads again
+    var lastDownload by remember { mutableStateOf<Pair<String, String>?>(null) }
+
     fun updateList(enabled: Boolean, list: String, title: String = list) {
+        if (enabled) lastDownload = list to title
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 if (enabled) {
@@ -123,11 +129,20 @@ fun CustomBlocklistManagementScreen(
                         blockListViewModel.startDownload(title)
                     }
 
-                    config.addURL(title, list, HostState.DENY)
+                    if (config.hosts.items.none { it.data == list }) config.addURL(title, list, HostState.DENY)
                     config.save()
 
+                    // The list stays saved, so Retry or the next update downloads it
+                    if (!blockListViewModel.canReach(list)) {
+                        withContext(Dispatchers.Main) {
+                            blockListViewModel.downloadNetworkError()
+                            refreshTrigger++
+                        }
+                        return@launch
+                    }
+
                     // Trigger actual download via WorkManager
-                    val workId = RuleDatabaseUpdateWorker.enqueueListUpdate(context, arrayOf(list))
+                    val workId = RuleDatabaseUpdateWorker.enqueueListUpdate(context, arrayOf(list), reloadIfFailed = false)
                     Logger.info("Enqueueing work request: $workId")
 
                     // Monitor work completion and progress
@@ -154,7 +169,9 @@ fun CustomBlocklistManagementScreen(
                                         blockListViewModel.downloadSuccess()
                                     } else {
                                         Logger.error("Work failed with state: ${workInfo.state}, calling downloadError()")
-                                        blockListViewModel.downloadError()
+                                        if (blockListViewModel.isNetworkAvailable()) blockListViewModel.downloadError()
+                                        else blockListViewModel.downloadNetworkError()
+                                        blockListViewModel.refreshDomains()
                                     }
                                     refreshTrigger++
                                     // Remove observer to prevent memory leak
@@ -348,7 +365,7 @@ fun CustomBlocklistManagementScreen(
         progress = downloadProgress,
         stage = downloadStage,
         onDismiss = { blockListViewModel.dismissDownloadDialog() },
-        onRetry = { /* Retry logic if needed */ }
+        onRetry = lastDownload?.let { (list, title) -> { updateList(true, list, title) } }
     )
 }
 
@@ -493,30 +510,13 @@ private fun ImprovedBlocklistTile(
     
     // Delete Confirmation Dialog
     if (showDeleteDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteDialog = false },
-            title = { Text(stringResource(R.string.blocklist_delete_title)) },
-            text = { 
-                Text(stringResource(R.string.blocklist_delete_confirm, entry.name)) 
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onDelete()
-                        showDeleteDialog = false
-                    },
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    )
-                ) {
-                    Text(stringResource(R.string.common_delete))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            }
+        ConfirmDialog(
+            title = stringResource(R.string.blocklist_delete_title),
+            message = stringResource(R.string.blocklist_delete_confirm, entry.name),
+            confirm = stringResource(R.string.common_delete),
+            onConfirm = onDelete,
+            onExit = { showDeleteDialog = false },
+            isDelete = true
         )
     }
 }

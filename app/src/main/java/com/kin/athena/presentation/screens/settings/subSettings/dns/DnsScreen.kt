@@ -17,23 +17,30 @@
 
 package com.kin.athena.presentation.screens.settings.subSettings.dns
 
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Autorenew
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Https
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.NoAdultContent
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.WifiPassword
+import androidx.compose.foundation.lazy.items
+import com.kin.athena.presentation.screens.settings.components.SwitchRow
+import com.kin.athena.presentation.screens.settings.components.ChoiceRow
+import com.kin.athena.presentation.screens.settings.components.ChoiceDialog
 import CustomDnsDialog
 import android.annotation.SuppressLint
 import androidx.activity.compose.LocalActivity
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Message
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AdsClick
 import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Games
-import androidx.compose.material.icons.rounded.Man
-import androidx.compose.material.icons.rounded.Numbers
-import androidx.compose.material.icons.rounded.RemoveRedEye
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.runtime.Composable
-import androidx.compose.material.icons.rounded.Hardware
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -53,8 +60,6 @@ import com.kin.athena.core.utils.constants.AppConstants
 import com.kin.athena.core.utils.constants.PrivateDnsPresets
 import com.kin.athena.presentation.config
 import com.kin.athena.presentation.screens.settings.components.IconType
-import com.kin.athena.presentation.screens.settings.components.ListDialog
-import com.kin.athena.presentation.screens.settings.components.CustomListDialog
 import com.kin.athena.presentation.screens.settings.components.SettingType
 import com.kin.athena.presentation.screens.settings.components.SettingsBox
 import com.kin.athena.presentation.screens.settings.components.SettingsScaffold
@@ -76,7 +81,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.material.icons.automirrored.rounded.List
 
 @SuppressLint("StateFlowValueCalledInComposition")
 @Composable
@@ -184,10 +188,19 @@ fun DnsScreen(
                 else -> "Custom Rules"
             }
             blockListViewModel.startDownload(ruleName)
+            // Without a network nothing can come, so the error shows at once and the lists stay as they are
+            if (!blockListViewModel.hasNetwork()) {
+                blockListViewModel.downloadNetworkError()
+                return
+            }
         }
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                if (enabled && !blockListViewModel.canReach(lists.first())) {
+                    withContext(Dispatchers.Main) { blockListViewModel.downloadNetworkError() }
+                    return@launch
+                }
                 withContext(Dispatchers.Main) {
                     isDomainUpdateInProgress = true
                 }
@@ -229,7 +242,7 @@ fun DnsScreen(
                 withContext(Dispatchers.Main) {
                     if (enabled) {
                         // Update all lists in the array
-                        val workId = RuleDatabaseUpdateWorker.enqueueListUpdate(context, lists.toTypedArray())
+                        val workId = RuleDatabaseUpdateWorker.enqueueListUpdate(context, lists.toTypedArray(), reloadIfFailed = false)
                         Logger.debug { "[Blocklist] List $listKey enabled, downloading ${lists.size} URLs work=$workId" }
 
                         WorkManager.getInstance(context)
@@ -257,6 +270,7 @@ fun DnsScreen(
                                                     }
                                                     config.save()
                                                     Logger.info("Reverted list additions")
+                                                    blockListViewModel.refreshDomains()
                                                 } catch (e: Exception) {
                                                     Logger.error("Failed to revert config: ${e.message}", e)
                                                 }
@@ -340,7 +354,7 @@ fun DnsScreen(
             SettingsBox(
                 title = stringResource(R.string.dns_captive_portal),
                 description = stringResource(R.string.dns_captive_portal_desc),
-                icon = IconType.VectorIcon(Icons.Rounded.Wifi),
+                icon = IconType.VectorIcon(Icons.Rounded.WifiPassword),
                 actionType = SettingType.SWITCH,
                 variable = settings.settings.value.useNetworkDnsOnCaptivePortal,
                 onSwitchEnabled = {
@@ -375,13 +389,13 @@ fun DnsScreen(
             val autoUpdateStatus = if (settings.settings.value.autoUpdateEnabled) {
                 stringResource(R.string.dns_auto_update_desc, getCurrentIntervalText())
             } else {
-                stringResource(R.string.dns_auto_update_enabled_desc).replaceFirstChar { "Disabled" }
+                stringResource(R.string.dns_auto_update_disabled_desc)
             }
 
             SettingsBox(
                 title = stringResource(R.string.dns_auto_update_title),
                 description = autoUpdateStatus,
-                icon = IconType.VectorIcon(Icons.Rounded.Schedule),
+                icon = IconType.VectorIcon(Icons.Rounded.Autorenew),
                 actionType = SettingType.CUSTOM,
                 customAction = { onExit ->
                     showAutoUpdateDialog = true
@@ -390,41 +404,30 @@ fun DnsScreen(
             )
 
             if (showAutoUpdateDialog) {
-                CustomListDialog(
-                    text = stringResource(R.string.dns_auto_update_dialog_title),
+                ChoiceDialog(
+                    title = stringResource(R.string.dns_auto_update_title),
                     onExit = { showAutoUpdateDialog = false }
                 ) {
-                    // Enable/Disable toggle
                     item {
-                        SettingsBox(
+                        SwitchRow(
                             title = stringResource(R.string.dns_auto_update_enabled_title),
-                            description = stringResource(R.string.dns_auto_update_enabled_desc),
-                            actionType = SettingType.SWITCH,
-                            variable = settings.settings.value.autoUpdateEnabled,
+                            subtitle = stringResource(R.string.dns_auto_update_enabled_desc),
+                            checked = settings.settings.value.autoUpdateEnabled,
                             // The auto-update follows the setting in the LaunchedEffect above
-                            onSwitchEnabled = { enabled ->
-                                settings.update(settings.settings.value.copy(autoUpdateEnabled = enabled))
-                            }
+                            onCheckedChange = { settings.update(settings.settings.value.copy(autoUpdateEnabled = it)) }
                         )
                     }
-
-                    // Interval options (only shown when enabled)
                     if (settings.settings.value.autoUpdateEnabled) {
-                        autoUpdateIntervals.forEach { (interval, label) ->
-                            item {
-                                SettingsBox(
-                                    size = 8.dp,
-                                    title = label,
-                                    description = stringResource(R.string.dns_auto_update_description_template, label.lowercase()),
-                                    actionType = SettingType.RADIOBUTTON,
-                                    variable = settings.settings.value.autoUpdateInterval == interval,
-                                    onSwitchEnabled = {
-                                        if (it) {
-                                            settings.update(settings.settings.value.copy(autoUpdateInterval = interval))
-                                        }
-                                    }
-                                )
-                            }
+                        items(autoUpdateIntervals) { (interval, label) ->
+                            ChoiceRow(
+                                title = label,
+                                subtitle = null,
+                                selected = settings.settings.value.autoUpdateInterval == interval,
+                                onClick = {
+                                    settings.update(settings.settings.value.copy(autoUpdateInterval = interval))
+                                    showAutoUpdateDialog = false
+                                }
+                            )
                         }
                     }
                 }
@@ -440,7 +443,7 @@ fun DnsScreen(
             SettingsBox(
                 title = stringResource(id = R.string.dns_malware_protection),
                 description = stringResource(id = R.string.dns_malware_protection_desc),
-                icon = IconType.VectorIcon(Icons.Rounded.Security),
+                icon = IconType.VectorIcon(Icons.Rounded.BugReport),
                 actionType = SettingType.SWITCH,
                 isUsable = !isShizukuMode || presetSwitches,
                 variable = switchState("MALWARE_PROTECTION", localSwitchStates["MALWARE_PROTECTION"]
@@ -453,7 +456,7 @@ fun DnsScreen(
             SettingsBox(
                 title = stringResource(id = R.string.dns_ad_protection),
                 description = stringResource(id = R.string.dns_ad_blocker_desc),
-                icon = IconType.VectorIcon(Icons.Rounded.AdsClick),
+                icon = IconType.VectorIcon(Icons.Rounded.Campaign),
                 actionType = SettingType.SWITCH,
                 isUsable = !isShizukuMode || presetSwitches,
                 variable = switchState("AD_PROTECTION", localSwitchStates["AD_PROTECTION"]
@@ -478,7 +481,7 @@ fun DnsScreen(
                 SettingsBox(
                     title = stringResource(id = R.string.dns_ads_extreme),
                     description = stringResource(id = R.string.dns_ads_extreme_desc),
-                    icon = IconType.VectorIcon(Icons.Rounded.Hardware),
+                    icon = IconType.VectorIcon(Icons.Rounded.Bolt),
                     actionType = SettingType.SWITCH,
                     isUsable = !isShizukuMode || presetSwitches,
                     variable = switchState("ADS_EXTREME", localSwitchStates["ADS_EXTREME"]
@@ -491,7 +494,7 @@ fun DnsScreen(
             SettingsBox(
                 title = stringResource(id = R.string.dns_block_trackers),
                 description = stringResource(id = R.string.dns_block_trackers_desc),
-                icon = IconType.VectorIcon(Icons.Rounded.RemoveRedEye),
+                icon = IconType.VectorIcon(Icons.Rounded.VisibilityOff),
                 actionType = SettingType.SWITCH,
                 isUsable = !isShizukuMode || presetSwitches,
                 variable = switchState("PRIVACY_PROTECTION", localSwitchStates["PRIVACY_PROTECTION"]
@@ -506,7 +509,7 @@ fun DnsScreen(
             SettingsBox(
                 title = stringResource(id = R.string.dns_social_media),
                 description = stringResource(id = R.string.dns_social_media_desc),
-                icon = IconType.VectorIcon(Icons.AutoMirrored.Rounded.Message),
+                icon = IconType.VectorIcon(Icons.Rounded.Groups),
                 actionType = SettingType.SWITCH,
                 isUsable = !isShizukuMode || presetSwitches,
                 variable = switchState("SOCIAL_PROTECTION", localSwitchStates["SOCIAL_PROTECTION"]
@@ -519,7 +522,7 @@ fun DnsScreen(
             SettingsBox(
                 title = stringResource(id = R.string.dns_adult_content),
                 description = stringResource(id = R.string.dns_block_adult),
-                icon = IconType.VectorIcon(Icons.Rounded.Man),
+                icon = IconType.VectorIcon(Icons.Rounded.NoAdultContent),
                 actionType = SettingType.SWITCH,
                 isUsable = !isShizukuMode || presetSwitches,
                 variable = switchState("ADULT_PROTECTION", localSwitchStates["ADULT_PROTECTION"]
@@ -532,7 +535,7 @@ fun DnsScreen(
             SettingsBox(
                 title = stringResource(id = R.string.dns_gambling),
                 description = stringResource(id = R.string.dns_block_gambling),
-                icon = IconType.VectorIcon(Icons.Rounded.Games),
+                icon = IconType.VectorIcon(Icons.Rounded.Casino),
                 actionType = SettingType.SWITCH,
                 isUsable = !isShizukuMode || presetSwitches,
                 variable = switchState("GAMBLING_PROTECTION", localSwitchStates["GAMBLING_PROTECTION"]
@@ -551,7 +554,7 @@ fun DnsScreen(
             SettingsBox(
                 title = customBlocklistTitle + " " + stringResource(id = R.string.premium_feature_indicator),
                 description = if (isShizukuMode) stringResource(R.string.dns_vpn_mode_only) else customBlocklistDescription,
-                icon = IconType.VectorIcon(Icons.Rounded.Add),
+                icon = IconType.VectorIcon(Icons.AutoMirrored.Rounded.PlaylistAdd),
                 isUsable = !isShizukuMode,
                 actionType = SettingType.CUSTOM,
                 customAction = { onExit ->
@@ -568,7 +571,7 @@ fun DnsScreen(
             SettingsBox(
                 title = stringResource(R.string.dns_domain_management_title),
                 description = stringResource(if (isShizukuMode) R.string.dns_vpn_mode_only else R.string.dns_domain_management_desc),
-                icon = IconType.VectorIcon(Icons.AutoMirrored.Rounded.List),
+                icon = IconType.VectorIcon(Icons.Rounded.Language),
                 isUsable = !isShizukuMode,
                 actionType = SettingType.CUSTOM,
                 customAction = { onExit ->
@@ -596,7 +599,7 @@ fun DnsScreen(
                         else -> stringResource(R.string.dns_domains_none_loaded)
                     }
                 },
-                icon = IconType.VectorIcon(Icons.Rounded.Numbers),
+                icon = IconType.VectorIcon(Icons.Rounded.Block),
                 actionType = SettingType.TEXT,
                 // No DNS passes through Athena in Shizuku mode
                 isEnabled = !isShizukuMode
@@ -697,7 +700,7 @@ private fun PrivateDnsRows(
             state is PrivateDnsState.OwnInUse -> label
             else -> stringResource(R.string.dns_private_dns_off, label)
         },
-        icon = IconType.VectorIcon(Icons.Rounded.Dns),
+        icon = IconType.VectorIcon(Icons.Rounded.Https),
         actionType = SettingType.CUSTOM,
         customAction = { onExit ->
             PrivateDnsDialog(host = customHost, onExit = onExit) { newHost ->
@@ -742,66 +745,65 @@ private fun OnDNSClicked(settings: SettingsViewModel, onExit: () -> Unit) {
         }
     }
 
-    ListDialog(
-        text = stringResource(R.string.settings_dns),
-        list = list,
-        onExit = onExit,
-        extractDisplayData = { it },
-        headerItem = {
-            SettingsBox(
-                size = 8.dp,
+    var showCustom by remember { mutableStateOf(false) }
+    if (showCustom) {
+        CustomDnsDialog(
+            onExit = onExit,
+            dns1v4Key = if (useCustom) settings.settings.value.dnsServer1 else null,
+            dns2v4Key = if (useCustom) settings.settings.value.dnsServer2 else null,
+            dns1v6Key = if (useCustom) settings.settings.value.dnsServer1v6 else null,
+            dns2v6Key = if (useCustom) settings.settings.value.dnsServer2v6 else null,
+            onDone = { dns1v4, dns2v4, dns1v6, dns2v6 ->
+                settings.update(settings.settings.value.copy(
+                    useNetworkDns = false,
+                    dnsServer1 = dns1v4,
+                    dnsServer2 = dns2v4,
+                    dnsServer1v6 = dns1v6,
+                    dnsServer2v6 = dns2v6
+                ))
+            }
+        )
+        return
+    }
+
+    val automatic = settings.settings.value.useNetworkDns
+    ChoiceDialog(title = stringResource(R.string.settings_dns), onExit = onExit) {
+        item {
+            ChoiceRow(
                 title = stringResource(R.string.dns_automatic),
-                description = stringResource(R.string.dns_automatic_desc),
-                actionType = SettingType.RADIOBUTTON,
-                variable = settings.settings.value.useNetworkDns,
-                onSwitchEnabled = {
+                subtitle = stringResource(R.string.dns_automatic_desc),
+                selected = automatic,
+                onClick = {
                     settings.update(settings.settings.value.copy(useNetworkDns = true))
-                }
-            )
-        },
-        customItem = {
-            SettingsBox(
-                size = 8.dp,
-                title = stringResource(R.string.dns_custom),
-                description = stringResource(R.string.dns_set_custom),
-                actionType = SettingType.CUSTOM,
-                customAction = { onExit ->
-                    CustomDnsDialog(
-                        onExit = onExit,
-                        dns1v4Key = if (useCustom) settings.settings.value.dnsServer1 else null,
-                        dns2v4Key = if (useCustom) settings.settings.value.dnsServer2 else null,
-                        dns1v6Key = if (useCustom) settings.settings.value.dnsServer1v6 else null,
-                        dns2v6Key = if (useCustom) settings.settings.value.dnsServer2v6 else null,
-                        onDone = { dns1v4, dns2v4, dns1v6, dns2v6 ->
-                            settings.update(settings.settings.value.copy(
-                                useNetworkDns = false,
-                                dnsServer1 = dns1v4,
-                                dnsServer2 = dns2v4,
-                                dnsServer1v6 = dns1v6,
-                                dnsServer2v6 = dns2v6
-                            ))
-                        }
-                    )
-                }
-            )
-        },
-        setting = { displayData ->
-            SettingsBox(
-                size = 8.dp,
-                title = displayData.name,
-                description = displayData.ipv4Primary,
-                actionType = SettingType.RADIOBUTTON,
-                variable = !settings.settings.value.useNetworkDns && settings.settings.value.dnsServer1 == displayData.ipv4Primary,
-                onSwitchEnabled = {
-                    settings.update(settings.settings.value.copy(
-                        useNetworkDns = false,
-                        dnsServer1 = displayData.ipv4Primary,
-                        dnsServer2 = displayData.ipv4Secondary,
-                        dnsServer1v6 = displayData.ipv6Primary,
-                        dnsServer2v6 = displayData.ipv6Secondary
-                    ))
+                    onExit()
                 }
             )
         }
-    )
+        items(list) { dns ->
+            ChoiceRow(
+                title = dns.name,
+                subtitle = dns.ipv4Primary,
+                selected = !automatic && settings.settings.value.dnsServer1 == dns.ipv4Primary,
+                onClick = {
+                    settings.update(settings.settings.value.copy(
+                        useNetworkDns = false,
+                        dnsServer1 = dns.ipv4Primary,
+                        dnsServer2 = dns.ipv4Secondary,
+                        dnsServer1v6 = dns.ipv6Primary,
+                        dnsServer2v6 = dns.ipv6Secondary
+                    ))
+                    onExit()
+                }
+            )
+        }
+        item {
+            val chosen = !automatic && useCustom
+            ChoiceRow(
+                title = stringResource(R.string.dns_custom),
+                subtitle = if (chosen) settings.settings.value.dnsServer1 else stringResource(R.string.dns_set_custom),
+                selected = chosen,
+                onClick = { showCustom = true }
+            )
+        }
+    }
 }

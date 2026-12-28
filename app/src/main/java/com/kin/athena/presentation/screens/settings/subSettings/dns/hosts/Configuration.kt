@@ -111,7 +111,23 @@ data class Configuration(var hosts: Hosts = Hosts(), ) {
             val state = saved.firstOrNull { it.state == HostState.DENY }?.state ?: saved.first().state
             hosts.items.removeAll { it.data in current || it.data in replaced }
             for (url in current) {
-                hosts.items.add(saved.firstOrNull { it.data == url } ?: HostFile(title = url, data = url, state = state).also { added += url })
+                val kept = saved.firstOrNull { it.data == url }
+                if (kept != null) {
+                    hosts.items.add(kept)
+                    continue
+                }
+                val list = HostFile(title = url, data = url, state = state)
+                hosts.items.add(list)
+                // The same list saved under its own address keeps its download, so it blocks on without a new one
+                val direct = saved.firstOrNull { it.data == AppConstants.DnsBlockLists.SOURCES[url] }
+                if (direct != null && FileHelper.moveItemFile(direct, list)) continue
+                added += url
+                // A list this one replaces keeps blocking under the new name until the new list is downloaded. Its own
+                // address is recorded, so that download is a full one
+                val old = saved.firstOrNull { it.data in AppConstants.DnsBlockLists.Replaced.ALL }
+                if (old != null && FileHelper.moveItemFile(old, list)) {
+                    FileHelper.getItemFile(list)?.let { FileHelper.writeItemSource(it, old.data) }
+                }
             }
             for (url in replaced) {
                 if (saved.any { it.data == url }) FileHelper.deleteItemFile(HostFile(data = url))

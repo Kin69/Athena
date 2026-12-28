@@ -53,11 +53,44 @@ object FileHelper{
             null
         }
 
+    /**
+     * Moves the download of [from], with its recorded hash and ETag, to the list at [to], so the list keeps blocking
+     * under its new address. False when there is nothing to move or [to] already has a download.
+     */
+    fun moveItemFile(from: HostFile, to: HostFile): Boolean {
+        val source = getItemFile(from)?.takeIf { it.exists() } ?: return false
+        val target = getItemFile(to)?.takeIf { !it.exists() } ?: return false
+        if (!source.renameTo(target)) return false
+        getItemHashFile(source).renameTo(getItemHashFile(target))
+        getItemSourceFile(source).renameTo(getItemSourceFile(target))
+        return true
+    }
+
     /** Deletes the download of a list that is no longer saved, and its recorded hash. */
     fun deleteItemFile(item: HostFile) {
         val file = getItemFile(item) ?: return
         if (file.exists() && !file.delete()) Logger.debug { "[Blocklist] Cannot delete ${file.name}" }
         getItemHashFile(file).delete()
+        getItemSourceFile(file).delete()
+    }
+
+    // The address a list was last downloaded from: a built-in list's can change on the Athena API
+    private fun getItemSourceFile(file: File): File = File(file.path + ".source")
+
+    /** The address [file] was last downloaded from, null when not recorded (downloaded before 1.81, or a custom list). */
+    fun readItemSource(file: File): String? =
+        try {
+            getItemSourceFile(file).takeIf { it.exists() }?.readText()?.trim()?.takeIf { it.isNotEmpty() }
+        } catch (e: IOException) {
+            null
+        }
+
+    fun writeItemSource(file: File, source: String) {
+        try {
+            getItemSourceFile(file).writeText(source)
+        } catch (e: IOException) {
+            Logger.debug { "[Blocklist] Cannot record the source of ${file.name}: ${e.message}" }
+        }
     }
 
     // A downloaded list's SHA-256, with the size and time of the file it was taken from, its number of rules and the

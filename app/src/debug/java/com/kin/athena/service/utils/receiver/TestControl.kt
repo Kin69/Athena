@@ -662,7 +662,7 @@ class TestControl @Inject constructor(
         )
 
         // Every URL a built-in switch has or had, which SET turns off when its key is not asked for
-        private val BUILT_IN: Set<String> = LISTS.values.flatten().toSet() + setOf(
+        private val BUILT_IN: Set<String> = LISTS.values.flatten().toSet() + AppConstants.DnsBlockLists.SOURCES.values + setOf(
             AppConstants.DnsBlockLists.Legacy.MALWARE_PROTECTION,
             AppConstants.DnsBlockLists.Legacy.AD_PROTECTION,
             AppConstants.DnsBlockLists.Legacy.PRIVACY_PROTECTION,

@@ -29,6 +29,10 @@ import com.kin.athena.presentation.config
 import com.kin.athena.service.utils.manager.FirewallManager
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -36,6 +40,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import java.util.concurrent.ConcurrentHashMap
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 
@@ -53,6 +58,7 @@ class RuleDatabaseUpdateWorker @AssistedInject constructor(
             set(value) = lastErrorsRef.set(value)
 
         private const val DATABASE_UPDATE_TIMEOUT = 3600000L
+        private const val PROGRESS_INTERVAL_MILLIS = 150L
 
         @SuppressLint("MutableCollectionMutableState")
         var doneNames = MutableStateFlow(mutableListOf<String>())
@@ -65,6 +71,7 @@ class RuleDatabaseUpdateWorker @AssistedInject constructor(
         private const val KEY_AUTO_UPDATE = "auto_update"
         // The auto-update as one of the queued updates, see enqueueAutoUpdate
         private const val KEY_QUEUED = "queued"
+        private const val KEY_RELOAD_IF_FAILED = "reload_if_failed"
 
         /** Downloads every list and reloads the rules. A refresh or list update that is already queued or running covers it. */
         fun enqueueRefresh(context: Context) {
@@ -73,10 +80,13 @@ class RuleDatabaseUpdateWorker @AssistedInject constructor(
             WorkManager.getInstance(context).enqueueUniqueWork(UPDATE_WORK, ExistingWorkPolicy.KEEP, request)
         }
 
-        /** Downloads [lists] and reloads the rules after the updates queued before it, so the latest selection is loaded last. */
-        fun enqueueListUpdate(context: Context, lists: Array<String>): UUID {
+        /**
+         * Downloads [lists] and reloads the rules after the updates queued before it, so the latest selection is loaded last.
+         * Without [reloadIfFailed] it ends at once when no list came: nothing changed, and a reload takes many seconds.
+         */
+        fun enqueueListUpdate(context: Context, lists: Array<String>, reloadIfFailed: Boolean = true): UUID {
             val request = OneTimeWorkRequestBuilder<RuleDatabaseUpdateWorker>()
-                .setInputData(workDataOf("target_lists" to lists))
+                .setInputData(workDataOf("target_lists" to lists, KEY_RELOAD_IF_FAILED to reloadIfFailed))
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork(UPDATE_WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
             return request.id
@@ -102,6 +112,14 @@ class RuleDatabaseUpdateWorker @AssistedInject constructor(
     private val errors = ArrayList<String>()
     private val pending = ArrayList<String>()
     private val done = ArrayList<String>()
+
+    // How much of each list came, 0 to 1
+    private val received = ConcurrentHashMap<String, Float>()
+
+    /** A list whose size the server doesn't say never reports, and counts once it is here. */
+    fun onProgress(item: Host, part: Float) {
+        received[item.data] = part.coerceIn(0f, 1f)
+    }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         // Check if this is an auto-update
@@ -147,6 +165,8 @@ class RuleDatabaseUpdateWorker @AssistedInject constructor(
                             update.run()
                         } catch (e: Exception) {
                             addError(it, e.toString())
+                        } finally {
+                            onProgress(it, 1f)
                         }
                     }
                     job.start()
@@ -165,15 +185,29 @@ class RuleDatabaseUpdateWorker @AssistedInject constructor(
         // Wait for all downloads with timeout and update progress
         try {
             withTimeout(DATABASE_UPDATE_TIMEOUT) {
-                jobs.forEachIndexed { index, job ->
-                    job.await()
-                    // Update progress: 0-70% for downloading
-                    val downloadProgress = ((index + 1) * 70) / totalJobs.coerceAtLeast(1)
-                    setProgress(workDataOf("progress" to downloadProgress, "stage" to "downloading"))
+                // 0-70% for downloading
+                val ticker = launch {
+                    var shown = 0
+                    while (true) {
+                        val part = (received.values.sum() * 70 / totalJobs.coerceAtLeast(1)).toInt()
+                        if (part > shown) {
+                            shown = part
+                            setProgress(workDataOf("progress" to part, "stage" to "downloading"))
+                        }
+                        delay(PROGRESS_INTERVAL_MILLIS)
+                    }
                 }
+                jobs.awaitAll()
+                ticker.cancelAndJoin()
             }
         } catch (_: TimeoutCancellationException) {
             Logger.warn("DNS update timeout: Some downloads did not complete within ${DATABASE_UPDATE_TIMEOUT}ms")
+        }
+
+        if (errors.isNotEmpty() && done.isEmpty() && !inputData.getBoolean(KEY_RELOAD_IF_FAILED, true)) {
+            Logger.warn("No list downloaded, ${errors.size} errors (${System.currentTimeMillis() - start}ms total)")
+            postExecute()
+            return@withContext Result.success(workDataOf(KEY_ALL_FAILED to true))
         }
 
         // Update progress for parsing stage

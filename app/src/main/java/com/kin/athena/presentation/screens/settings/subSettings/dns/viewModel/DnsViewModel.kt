@@ -20,6 +20,8 @@ package com.kin.athena.presentation.screens.settings.subSettings.dns.viewModel
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
+import com.kin.athena.core.utils.extensions.hasNetwork
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kin.athena.core.logging.Logger
@@ -34,12 +36,17 @@ import com.kin.athena.service.shizuku.PrivateDnsState
 import com.kin.athena.service.utils.manager.FirewallManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.ConnectException
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import javax.inject.Inject
@@ -103,6 +110,8 @@ class BlockListViewModel @Inject constructor(
     fun startDownload(ruleName: String) {
         Logger.debug { "[Blocklist] Download started rule=$ruleName" }
         _currentDownloadingRule.value = ruleName
+        _downloadProgress.value = 0
+        _downloadStage.value = ""
         _downloadState.value = DownloadState.Downloading
         _showDownloadDialog.value = true
     }
@@ -135,6 +144,23 @@ class BlockListViewModel @Inject constructor(
         _downloadStage.value = ""
     }
     
+    fun hasNetwork(): Boolean = context.hasNetwork()
+
+    /**
+     * Whether the server of [url] can be reached. Android's own check answers at once; where it found no internet (a Wi-Fi
+     * without it, a sign-in page, or a network that blocks the check) the server itself is tried for [PROBE_MILLIS].
+     */
+    suspend fun canReach(url: String): Boolean {
+        if (!hasNetwork()) return false
+        if (isNetworkAvailable()) return true
+        val host = Uri.parse(url).host ?: return true
+        // On its own: looking up a name can't be interrupted
+        val probe = viewModelScope.async(Dispatchers.IO) {
+            runCatching { Socket().use { it.connect(InetSocketAddress(host, 443), PROBE_MILLIS.toInt()) } }.isSuccess
+        }
+        return withTimeoutOrNull(PROBE_MILLIS) { probe.await() } ?: false
+    }
+
     fun isNetworkAvailable(): Boolean {
         val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val network = connectivityManager.activeNetwork ?: return false
@@ -168,5 +194,9 @@ class BlockListViewModel @Inject constructor(
                 message.contains("unreachable")
             }
         }
+    }
+
+    private companion object {
+        const val PROBE_MILLIS = 3000L
     }
 }
