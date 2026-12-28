@@ -99,8 +99,9 @@ fun Application.usesGooglePlayServices(): Boolean {
 
 
 /**
- * The app's icon drawn into a [sizePx] x [sizePx] bitmap, the size it is shown at, cut to a circle. Null if the app is
- * not installed or its icon cannot be drawn.
+ * The app's icon drawn into a [sizePx] x [sizePx] bitmap, the size it is shown at, cut to a circle. Null only if the app
+ * is not installed, as its row is hidden then: an icon that cannot be drawn is replaced by the next simpler one, and at
+ * last by an empty one.
  */
 fun Application.getApplicationIcon(
     packageManager: PackageManager,
@@ -108,31 +109,60 @@ fun Application.getApplicationIcon(
     useDynamicIcon: Boolean = false,
     sizePx: Int
 ): Bitmap? {
-    return try {
-        val appInfo = toApplicationInfo(packageManager) ?: return null
-        val icon = packageManager.getApplicationIcon(appInfo)
+    val appInfo = toApplicationInfo(packageManager) ?: return null
+    return (if (useDynamicIcon) drawIcon("themed") { packageManager.getApplicationIcon(appInfo).toThemedBitmap(sizePx, tintColor) } else null)
+        ?: drawIcon("plain") { packageManager.getApplicationIcon(appInfo).toIconBitmap(sizePx) }
+        ?: drawIcon("default") { packageManager.defaultActivityIcon.toIconBitmap(sizePx) }
+        ?: Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+}
 
-        if (!useDynamicIcon) return icon.toIconBitmap(sizePx)
-        // The app's own monochrome layer, else one made from its icon as Launcher3 does
-        val monochrome = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && icon is AdaptiveIconDrawable) icon.monochrome else null)
-            ?: MonochromeIconFactory.create(icon, (sizePx * THEMED_ICON_ZOOM).roundToInt())?.let { BitmapDrawable(null, it) }
-        when {
-            monochrome != null -> applyTint(monochrome, tintColor).toIconBitmap(sizePx, zoom = THEMED_ICON_ZOOM)
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && icon is AdaptiveIconDrawable ->
-                icon.foreground?.toIconBitmap(sizePx) ?: icon.toIconBitmap(sizePx, cutToCircle = false)
-            else -> icon.toIconBitmap(sizePx)
-        }
-    } catch (e: NameNotFoundException) {
-        Logger.error("Package not found for icon loading: ${packageID}")
-        null
+/** [draw]'s bitmap, or null if it failed or has none */
+private inline fun Application.drawIcon(kind: String, draw: () -> Bitmap?): Bitmap? {
+    return try {
+        draw()
     } catch (e: OutOfMemoryError) {
-        Logger.error("Out of memory loading icon for: ${packageID}")
+        Logger.error("Out of memory drawing the $kind icon of $packageID")
         null
     } catch (e: Exception) {
-        Logger.error("Failed to load icon for ${packageID}: ${e.message}", e)
+        Logger.error("Failed to draw the $kind icon of $packageID: ${e.message}", e)
         null
     }
 }
+
+/**
+ * This app icon as a themed icon: the app's own monochrome layer if it is one, else one made from its icon as Launcher3
+ * does. Null if the icon has no symbol.
+ */
+private fun Drawable.toThemedBitmap(sizePx: Int, tintColor: Int): Bitmap? {
+    val monochrome = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && this is AdaptiveIconDrawable) monochrome else null)
+        ?.takeIf { it.isSymbol() }
+        ?: MonochromeIconFactory.create(this, (sizePx * THEMED_ICON_ZOOM).roundToInt())?.let { BitmapDrawable(null, it) }
+        ?: return null
+    return applyTint(monochrome, tintColor).toIconBitmap(sizePx, zoom = THEMED_ICON_ZOOM)
+}
+
+/**
+ * Whether this layer of an adaptive icon shows a symbol. Some apps give their full colour picture as monochrome layer
+ * (Android System SafetyCore): opaque everywhere, it would be tinted to a plain square. Launcher3 uses any layer as it
+ * is; Cornice and lw-launcher check the filled share like this.
+ */
+internal fun Drawable.isSymbol(): Boolean {
+    val bitmap = Bitmap.createBitmap(LAYER_CHECK_PX, LAYER_CHECK_PX, Bitmap.Config.ARGB_8888)
+    setBounds(0, 0, LAYER_CHECK_PX, LAYER_CHECK_PX)
+    draw(Canvas(bitmap))
+    // Only the visible part of an adaptive icon's layer: the middle 72 of its 108 dp
+    val side = LAYER_CHECK_PX * 72 / 108
+    val start = (LAYER_CHECK_PX - side) / 2
+    val pixels = IntArray(side * side)
+    bitmap.getPixels(pixels, 0, side, start, start, side, side)
+    bitmap.recycle()
+    val filled = pixels.count { it ushr 24 > 128 }.toFloat() / pixels.size
+    return filled in MIN_SYMBOL_FILL..MAX_SYMBOL_FILL
+}
+
+private const val LAYER_CHECK_PX = 54
+private const val MIN_SYMBOL_FILL = 0.01f
+private const val MAX_SYMBOL_FILL = 0.9f
 
 /** A themed icon's symbol sits in the middle of a mostly empty layer: drawn this much larger it fills its circle better */
 private const val THEMED_ICON_ZOOM = 1.4f
@@ -187,7 +217,8 @@ private fun Drawable.isAlreadyCircular(): Boolean {
 }
 
 private fun applyTint(drawable: Drawable, color: Int): Drawable {
-    val wrappedDrawable = DrawableCompat.wrap(drawable)
+    // Mutated: a drawable shares its tint with every other one of the same resource, such as the plain icon's foreground
+    val wrappedDrawable = DrawableCompat.wrap(drawable.mutate())
     DrawableCompat.setTint(wrappedDrawable, color)
     return wrappedDrawable
 }

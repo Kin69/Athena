@@ -20,7 +20,8 @@
  *
  * Modifications: works on an ARGB pixel array instead of an ALPHA_8 bitmap, runs on every API level Athena supports,
  * and makes the icon's background transparent (it is inverted when lighter than the symbol, then subtracted), as
- * Athena draws themed icons without the background Launcher3 puts behind them.
+ * Athena draws themed icons without the background Launcher3 puts behind them. Faint marks only the background layer
+ * drew are removed too when the foreground layer has a symbol of its own.
  */
 
 package com.kin.athena.core.utils.extensions
@@ -69,6 +70,10 @@ object MonochromeIconFactory {
         }
         if (!increaseContrast(alpha)) return null
         if (!removeBackground(alpha, layerPx)) return null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && icon is AdaptiveIconDrawable) {
+            icon.foreground?.let { keepForeground(alpha, it, layerPx) }
+        }
+        if (!hasVisibleSymbol(alpha, layerPx)) return null
 
         for (i in alpha.indices) pixels[i] = (alpha[i] shl 24) or 0xFFFFFF
         bitmap.setPixels(pixels, 0, layerPx, 0, 0, layerPx, layerPx)
@@ -101,7 +106,7 @@ object MonochromeIconFactory {
 
     /**
      * Makes the background transparent: its level is taken from a ring just inside the visible circle, outside the
-     * safe zone a symbol stays in. A background lighter than the symbol is inverted first. False if nothing is left.
+     * safe zone a symbol stays in. A background lighter than the symbol is inverted first. False if nothing would be left.
      */
     private fun removeBackground(alpha: IntArray, size: Int): Boolean {
         val center = (size - 1) / 2f
@@ -126,14 +131,43 @@ object MonochromeIconFactory {
         val background = if (invert) 255 - counts.level(total, 1 - BACKGROUND_SHARE) else counts.level(total, BACKGROUND_SHARE)
         if (invert) for (i in alpha.indices) alpha[i] = 255 - alpha[i]
         if (background >= 255 - MIN_SYMBOL_LEVEL) return false
-        var visible = 0
         val range = 255f - background
         for (i in alpha.indices) {
-            val a = ((alpha[i] - background) * 255 / range).roundToInt().coerceIn(0, 255)
-            alpha[i] = a
-            if (a >= MIN_SYMBOL_LEVEL) visible++
+            alpha[i] = ((alpha[i] - background) * 255 / range).roundToInt().coerceIn(0, 255)
         }
-        return visible >= alpha.size * MIN_SYMBOL_SHARE
+        return true
+    }
+
+    /** Whether enough of a symbol is left in the circle that is shown of the layer */
+    private fun hasVisibleSymbol(alpha: IntArray, size: Int): Boolean {
+        val center = (size - 1) / 2f
+        val radius = size * RING_OUTER
+        var shown = 0
+        var visible = 0
+        for (y in 0 until size) {
+            val dy = y - center
+            for (x in 0 until size) {
+                val dx = x - center
+                if (dx * dx + dy * dy > radius * radius) continue
+                shown++
+                if (alpha[y * size + x] >= MIN_SYMBOL_LEVEL) visible++
+            }
+        }
+        return visible > shown * MIN_SYMBOL_SHARE
+    }
+
+    /**
+     * Removes faint marks only the background layer drew, such as the grid lines behind the default Android icon's
+     * robot, when [foreground] has a symbol of its own. Strong ones stay: some icons have a part of their symbol there.
+     */
+    private fun keepForeground(alpha: IntArray, foreground: Drawable, size: Int) {
+        if (!foreground.isSymbol()) return
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        foreground.drawInto(Canvas(bitmap), 0, 0, size, size)
+        val pixels = IntArray(size * size)
+        bitmap.getPixels(pixels, 0, size, 0, 0, size, size)
+        bitmap.recycle()
+        for (i in alpha.indices) if (pixels[i] ushr 24 == 0 && alpha[i] < FAINT_LEVEL) alpha[i] = 0
     }
 
     /** The lowest level at or below which [share] of the [total] pixels counted in this histogram are */
@@ -177,7 +211,10 @@ object MonochromeIconFactory {
     // The share of the ring at or below the background's level
     private const val BACKGROUND_SHARE = 0.9f
 
-    // A symbol needs this level in at least this share of the layer
+    // A symbol needs this level in at least this share of the shown circle
     private const val MIN_SYMBOL_LEVEL = 32
     private const val MIN_SYMBOL_SHARE = 0.005f
+
+    // Marks of the background layer below this level are not a part of the symbol
+    private const val FAINT_LEVEL = 128
 }
