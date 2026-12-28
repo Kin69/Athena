@@ -122,7 +122,7 @@ private fun DrawScope.drawSlash(u: Float, tint: Color, progress: Float) {
     drawLine(tint.copy(alpha = tint.alpha * BLOCKED_ALPHA), start, end, strokeWidth = 2.2f * u, cap = StrokeCap.Round)
 }
 
-private const val SLASH_MS = 320
+private const val SLASH_MS = 180
 
 /** How much of the slash's travel each part takes to fade, times the number of parts: above 1 they overlap */
 private const val PART_WINDOW_SPAN = 1.5f
