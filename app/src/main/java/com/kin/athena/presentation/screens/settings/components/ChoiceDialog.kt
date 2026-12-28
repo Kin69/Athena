@@ -17,6 +17,8 @@
 
 package com.kin.athena.presentation.screens.settings.components
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material3.Switch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -162,6 +164,55 @@ fun ChoiceRow(
             Spacer(Modifier.width(12.dp))
             // The row says it is selected (radio role); the tick only shows it
             Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.primary, modifier = Modifier.size(24.dp))
+        }
+    }
+}
+
+/** A setting of its own above the choices, switched on and off */
+@Composable
+fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .choiceBox()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .heightIn(min = 64.dp)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            Text(text = title, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+            if (subtitle != null) {
+                Text(text = subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        // The row is the control
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+/** Something to read, not to tap; ticked when [checkedText], said by screen readers, is given */
+@Composable
+fun InfoRow(title: String, subtitle: String?, checkedText: String? = null) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .choiceBox()
+            .semantics(mergeDescendants = true) {}
+            .heightIn(min = 64.dp)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            Text(text = title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Normal, color = colors.onSurface)
+            if (subtitle != null) {
+                Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+        }
+        if (checkedText != null) {
+            Spacer(Modifier.width(12.dp))
+            Icon(Icons.Rounded.Check, contentDescription = checkedText, tint = colors.primary, modifier = Modifier.size(24.dp))
         }
     }
 }

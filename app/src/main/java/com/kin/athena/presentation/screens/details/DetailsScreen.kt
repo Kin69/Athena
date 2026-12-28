@@ -17,6 +17,13 @@
 
 package com.kin.athena.presentation.screens.details
 
+import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.lazy.items
+import com.kin.athena.presentation.screens.settings.components.InfoRow
+import com.kin.athena.presentation.screens.settings.components.ChoiceDialog
 import android.content.Context
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -38,9 +45,6 @@ import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.InstallMobile
-import androidx.compose.material.icons.rounded.Numbers
-import androidx.compose.material.icons.rounded.RuleFolder
-import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Update
 import androidx.compose.material.icons.rounded.VpnLock
 import androidx.compose.material.icons.filled.PushPin
@@ -88,7 +92,6 @@ import com.kin.athena.presentation.screens.details.components.NetworkOption
 import com.kin.athena.presentation.screens.details.viewModel.DetailsUiState
 import com.kin.athena.presentation.screens.details.viewModel.DetailsViewModel
 import com.kin.athena.presentation.screens.settings.components.IconType
-import com.kin.athena.presentation.screens.settings.components.ListDialog
 import com.kin.athena.presentation.screens.settings.components.RenderCustomIcon
 import com.kin.athena.presentation.screens.settings.components.SettingType
 import com.kin.athena.presentation.screens.settings.components.SettingsBox
@@ -309,7 +312,7 @@ private fun PackageDetails(
         packageInfo?.let {
             settingsContainer {
                 SettingsBox(
-                    icon = IconType.VectorIcon(Icons.Rounded.Numbers),
+                    icon = IconType.VectorIcon(Icons.Rounded.Tag),
                     title = stringResource(id = R.string.details_uid),
                     description = packageEntity.uid.toString(),
                     actionType = SettingType.TEXT
@@ -323,7 +326,7 @@ private fun PackageDetails(
             }
             settingsContainer {
                 SettingsBox(
-                    icon = IconType.VectorIcon(Icons.Rounded.Timer),
+                    icon = IconType.VectorIcon(Icons.Rounded.CalendarToday),
                     title = stringResource(id = R.string.details_installation_time),
                     description = it.firstInstallTime.toFormattedDateTime(),
                     actionType = SettingType.TEXT
@@ -335,26 +338,26 @@ private fun PackageDetails(
                     actionType = SettingType.TEXT
                 )
             }
-            val permissions = packageEntity.getPermissions(context.packageManager)!!
+            // Empty too when the app was uninstalled while this screen is open
+            val permissions = packageEntity.getPermissions(context.packageManager).orEmpty()
             settingsContainer {
                 SettingsBox(
-                    icon = IconType.VectorIcon(Icons.Rounded.RuleFolder),
+                    icon = IconType.VectorIcon(Icons.Rounded.Key),
                     title = stringResource(id = R.string.details_permissions),
                     description = permissions.size.toString(),
                     actionType = SettingType.CUSTOM,
                     customAction = { onExit ->
                         if (permissions.isNotEmpty()) {
-                            ListDialog(
-                                text = stringResource(id = R.string.details_permissions),
-                                list = permissions,
-                                onExit = { onExit() },
-                                extractDisplayData = { it },
-                            ) { displayData ->
-                                SettingsBox(
-                                    title = displayData.first,
-                                    actionType = SettingType.TEXT,
-                                    description = displayData.second
-                                )
+                            val allowed = stringResource(R.string.network_allowed)
+                            ChoiceDialog(title = stringResource(R.string.details_permissions), onExit = onExit) {
+                                items(permissions) { permission ->
+                                    InfoRow(
+                                        title = permission.label,
+                                        // Some have no words of their own, only the name
+                                        subtitle = permission.name.takeIf { it != permission.label },
+                                        checkedText = allowed.takeIf { permission.isGranted }
+                                    )
+                                }
                             }
                         }
                     },

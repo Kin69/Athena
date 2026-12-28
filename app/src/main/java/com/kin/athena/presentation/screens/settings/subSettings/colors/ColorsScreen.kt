@@ -17,13 +17,14 @@
 
 package com.kin.athena.presentation.screens.settings.subSettings.colors
 
+import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.GppMaybe
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.Colorize
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.HdrAuto
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
@@ -52,7 +53,7 @@ fun ColorsScreen(
             SettingsBox(
                 title = stringResource(id = R.string.colors_system_theme),
                 description = stringResource(id = R.string.colors_system_theme_desc),
-                icon = IconType.VectorIcon(Icons.Rounded.HdrAuto),
+                icon = IconType.VectorIcon(Icons.Rounded.BrightnessAuto),
                 actionType = SettingType.SWITCH,
                 variable = settings.settings.value.automaticTheme,
                 onSwitchEnabled = { settings.update(settings.settings.value.copy(automaticTheme = it)) }
@@ -61,7 +62,7 @@ fun ColorsScreen(
                 title = stringResource(id = R.string.colors_dark_theme),
                 description = stringResource(id = R.string.colors_dark_theme_desc),
                 isEnabled = !settings.settings.value.automaticTheme,
-                icon = IconType.VectorIcon(Icons.Rounded.Palette),
+                icon = IconType.VectorIcon(Icons.Rounded.DarkMode),
                 actionType = SettingType.SWITCH,
                 variable = settings.settings.value.darkTheme,
                 onSwitchEnabled = {
@@ -76,7 +77,7 @@ fun ColorsScreen(
             SettingsBox(
                 title = stringResource(id = R.string.colors_amoled),
                 description = stringResource(id = R.string.colors_amoled_desc),
-                icon = IconType.VectorIcon(Icons.Rounded.DarkMode),
+                icon = IconType.VectorIcon(Icons.Rounded.Contrast),
                 actionType = SettingType.SWITCH,
                 isEnabled = settings.settings.value.darkTheme,
                 variable = settings.settings.value.amoledTheme,
@@ -87,7 +88,7 @@ fun ColorsScreen(
             SettingsBox(
                 title = stringResource(id = R.string.colors_dynamic),
                 description = stringResource(id = R.string.colors_dynamic_desc),
-                icon = IconType.VectorIcon(Icons.Rounded.Colorize),
+                icon = IconType.VectorIcon(Icons.Rounded.Wallpaper),
                 isEnabled = !settings.settings.value.automaticTheme,
                 actionType = SettingType.SWITCH,
                 variable = settings.settings.value.dynamicTheme,
@@ -130,7 +131,7 @@ fun ColorsScreen(
             SettingsBox(
                 title = stringResource(id = R.string.colors_show_disable_dialog),
                 description = stringResource(id =  R.string.colors_show_disable_dialog_desc),
-                icon = IconType.VectorIcon(Icons.Rounded.Security),
+                icon = IconType.VectorIcon(Icons.Rounded.GppMaybe),
                 actionType = SettingType.SWITCH,
                 variable = settings.settings.value.showDialog,
                 onSwitchEnabled = { settings.update(settings.settings.value.copy(showDialog = it)) }

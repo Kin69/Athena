@@ -81,6 +81,7 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -746,7 +747,8 @@ private fun getFirewallColor(isFirewallActive: FirewallStatus?): Color {
         null -> MaterialTheme.colorScheme.outline
         // The same colour as the themed app icons
         FirewallStatus.ONLINE -> MaterialTheme.colorScheme.primary
-        FirewallStatus.OFFLINE -> MaterialTheme.colorScheme.error
+        // Softened in light mode, where the full error red is too harsh for a state that isn't an error
+        FirewallStatus.OFFLINE -> MaterialTheme.colorScheme.run { if (isLight) lerp(error, background, 0.35f) else error }
         else -> if (MaterialTheme.colorScheme.isLight) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.tertiary
     }
 }

@@ -17,15 +17,16 @@
 
 package com.kin.athena.presentation.screens.settings.subSettings.behavior
 
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Adb
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.VpnKey
 import android.os.Build
 import android.annotation.SuppressLint
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.SettingsApplications
 import androidx.compose.material.icons.rounded.SignalCellularOff
-import androidx.compose.material.icons.rounded.SignalWifiBad
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -70,7 +71,7 @@ fun BehaviorScreen(
             SettingsBox(
                 title = logsTitle + " " + stringResource(id = R.string.premium_feature_indicator),
                 description = logsDescription,
-                icon = IconType.VectorIcon(Icons.Rounded.Code),
+                icon = IconType.VectorIcon(Icons.AutoMirrored.Rounded.ReceiptLong),
                 actionType = SettingType.SWITCH,
                 variable = settings.settings.value.logs,
                 onSwitchEnabled = {
@@ -98,7 +99,7 @@ fun BehaviorScreen(
             SettingsBox(
                 title = stringResource(id = R.string.behavior_use_root),
                 description = stringResource(id = R.string.behavior_use_root_desc),
-                icon = IconType.VectorIcon(Icons.Rounded.Key),
+                icon = IconType.VectorIcon(Icons.Rounded.Terminal),
                 actionType = SettingType.SWITCH,
                 isEnabled = true, // Always show, but darkened when firewall is online
                 isUsable = !isFirewallOnline,
@@ -134,7 +135,7 @@ fun BehaviorScreen(
                 title = stringResource(id = R.string.behavior_use_shizuku),
                 description = if (shizukuSupported) stringResource(id = R.string.behavior_use_shizuku_desc)
                     else stringResource(id = R.string.behavior_shizuku_needs_android13),
-                icon = IconType.VectorIcon(Icons.Rounded.Android),
+                icon = IconType.VectorIcon(Icons.Rounded.Adb),
                 actionType = SettingType.SWITCH,
                 isEnabled = true, // Always show, but darkened when firewall is online
                 isUsable = !isFirewallOnline && shizukuSupported && ShizukuUtils.isShizukuAvailable(),
@@ -178,7 +179,7 @@ fun BehaviorScreen(
             SettingsBox(
                 title = stringResource(id = R.string.method_use_vpn),
                 description = stringResource(id = R.string.vpn_permission_description),
-                icon = IconType.VectorIcon(Icons.Rounded.SignalWifiBad),
+                icon = IconType.VectorIcon(Icons.Rounded.VpnKey),
                 actionType = SettingType.SWITCH,
                 isEnabled = true, // Always show, but darkened when firewall is online
                 isUsable = !isFirewallOnline,
@@ -209,7 +210,7 @@ fun BehaviorScreen(
             SettingsBox(
                 title = stringResource(id = R.string.behavior_start_on_boot),
                 description = stringResource(id = R.string.behavior_start_on_boot_desc),
-                icon = IconType.VectorIcon(Icons.Rounded.RestartAlt),
+                icon = IconType.VectorIcon(Icons.Rounded.PowerSettingsNew),
                 actionType = SettingType.SWITCH,
                 variable = settings.settings.value.startOnBoot,
                 onSwitchEnabled = {
@@ -221,7 +222,7 @@ fun BehaviorScreen(
             SettingsBox(
                 title = stringResource(id = R.string.behavior_show_system_apps),
                 description = stringResource(id = R.string.behavior_show_system_apps_desc),
-                icon = IconType.VectorIcon(Icons.Rounded.SettingsApplications),
+                icon = IconType.VectorIcon(Icons.Rounded.Android),
                 actionType = SettingType.SWITCH,
                 variable = settings.settings.value.showSystemPackages,
                 onSwitchEnabled = {
@@ -231,7 +232,7 @@ fun BehaviorScreen(
             SettingsBox(
                 title = stringResource(id = R.string.behavior_show_offline_apps),
                 description = stringResource(id = R.string.behavior_show_offline_apps_desc),
-                icon = IconType.VectorIcon(Icons.Rounded.SignalWifiBad),
+                icon = IconType.VectorIcon(Icons.Rounded.CloudOff),
                 actionType = SettingType.SWITCH,
                 variable = settings.settings.value.showOfflinePackages,
                 onSwitchEnabled = {

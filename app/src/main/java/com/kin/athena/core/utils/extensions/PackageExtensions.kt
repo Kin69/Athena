@@ -200,21 +200,27 @@ fun Application.toPackageInfo(packageManager: PackageManager): PackageInfo? {
     }
 }
 
-fun Application.getPermissions(packageManager: PackageManager): List<Pair<String, String>>? {
+/** A permission an app asks for: Android's words for it, its name, and whether the app has it. */
+data class AppPermission(val label: String, val name: String, val isGranted: Boolean)
+
+/** The permissions the app asks for, those it has first. Null when it is not installed. */
+fun Application.getPermissions(packageManager: PackageManager): List<AppPermission>? {
     return try {
         val packageInfo = packageManager.getPackageInfo(this.packageID, PackageManager.GET_PERMISSIONS)
-        val permissions = packageInfo.requestedPermissions ?: emptyArray()
+        val flags = packageInfo.requestedPermissionsFlags
 
-        permissions.mapNotNull { permission ->
+        packageInfo.requestedPermissions.orEmpty().mapIndexedNotNull { index, permission ->
             try {
-                val permissionInfo = packageManager.getPermissionInfo(permission, 0)
-                val cleanPermission = permission.removePrefix("android.permission.").replace("_", " ")
-                val description = permissionInfo.loadLabel(packageManager).toString().replaceFirstChar { it.uppercase() }
-                Pair(cleanPermission, description)
+                val label = packageManager.getPermissionInfo(permission, 0).loadLabel(packageManager).toString()
+                AppPermission(
+                    label = label.replaceFirstChar { it.uppercase() },
+                    name = permission.removePrefix("android.permission."),
+                    isGranted = ((flags?.getOrNull(index) ?: 0) and PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0
+                )
             } catch (e: NameNotFoundException) {
                 null
             }
-        }
+        }.sortedWith(compareBy({ !it.isGranted }, { it.label }))
     } catch (e: NameNotFoundException) {
         null
     }

@@ -17,20 +17,19 @@
 
 package com.kin.athena.presentation.screens.settings.subSettings.network
 
+import androidx.compose.material.icons.rounded.GppBad
+import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Lan
+import androidx.compose.material.icons.rounded.Router
+import androidx.compose.material.icons.rounded.SettingsEthernet
+import androidx.compose.material.icons.rounded.SignalCellularOff
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.WifiOff
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.CallMissedOutgoing
 import androidx.compose.ui.res.stringResource
-import androidx.compose.material.icons.filled.CallMissedOutgoing
-import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.MultipleStop
-import androidx.compose.material.icons.filled.NetworkCheck
-import androidx.compose.material.icons.filled.SignalCellularConnectedNoInternet0Bar
-import androidx.compose.material.icons.filled.StopCircle
-import androidx.compose.material.icons.filled.WifiOff
-import androidx.compose.material.icons.rounded.ArrowDropUp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
@@ -74,7 +73,7 @@ fun NetworkScreen(
                 SettingsBox(
                     title = stringResource(id = R.string.network_manage_ips),
                     description = stringResource(id = R.string.network_manage_ips_desc),
-                    icon = IconType.VectorIcon(Icons.Filled.MultipleStop),
+                    icon = IconType.VectorIcon(Icons.Rounded.Lan),
                     actionType = SettingType.CUSTOM,
                     customAction = {
                         navController.safeNavigate(LogRoutes.Ips.route)
@@ -83,7 +82,7 @@ fun NetworkScreen(
                 SettingsBox(
                     title = stringResource(id = R.string.network_always_allow),
                     description = stringResource(id = R.string.network_always_allow_desc),
-                    icon = IconType.VectorIcon(Icons.AutoMirrored.Filled.CallMissedOutgoing),
+                    icon = IconType.VectorIcon(Icons.Rounded.Router),
                     actionType = SettingType.SWITCH,
                     variable = settings.settings.value.allowLocal,
                     onSwitchEnabled = { settings.update(settings.settings.value.copy(allowLocal = it)) },
@@ -95,7 +94,7 @@ fun NetworkScreen(
             SettingsBox(
                 title = speedMonitorTitle + " " + stringResource(id = R.string.premium_feature_indicator),
                 description = speedMonitorDescription,
-                icon = IconType.VectorIcon(Icons.Filled.NetworkCheck),
+                icon = IconType.VectorIcon(Icons.Rounded.Speed),
                 actionType = SettingType.SWITCH,
                 variable = settings.settings.value.networkSpeedMonitor,
                 onSwitchEnabled = { enabled ->
@@ -128,7 +127,7 @@ fun NetworkScreen(
                 SettingsBox(
                     title = stringResource(R.string.network_interface_ipv4),
                 description = stringResource(R.string.network_interface_ipv4_desc),
-                icon = IconType.VectorIcon(Icons.Rounded.ArrowDropUp),
+                icon = IconType.VectorIcon(Icons.Rounded.SettingsEthernet),
                 actionType = SettingType.CUSTOM,
                 isEnabled = !(settings.settings.value.useRootMode ?: false),
                 customAction = { onExit ->
@@ -159,7 +158,7 @@ fun NetworkScreen(
             SettingsBox(
                 title = stringResource(R.string.network_ipv6),
                 description = stringResource(R.string.network_ipv6_desc),
-                icon = IconType.VectorIcon(Icons.Filled.Language),
+                icon = IconType.VectorIcon(Icons.Rounded.Hub),
                 actionType = SettingType.SWITCH,
                 isEnabled = settings.settings.value.useRootMode != true && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
                 variable = settings.settings.value.allowIpv6,
@@ -170,7 +169,7 @@ fun NetworkScreen(
                 SettingsBox(
                     title = stringResource(R.string.network_block_wifi_screen_off),
                 description = stringResource(R.string.network_block_wifi_screen_off_desc),
-                icon = IconType.VectorIcon(Icons.Filled.WifiOff),
+                icon = IconType.VectorIcon(Icons.Rounded.WifiOff),
                 actionType = SettingType.SWITCH,
                 isEnabled = settings.settings.value.useRootMode != true,
                 variable = settings.settings.value.blockWifiWhenScreenOff,
@@ -185,7 +184,7 @@ fun NetworkScreen(
             SettingsBox(
                 title = stringResource(R.string.network_block_cellular_screen_off),
                 description = stringResource(R.string.network_block_cellular_screen_off_desc),
-                icon = IconType.VectorIcon(Icons.Filled.SignalCellularConnectedNoInternet0Bar),
+                icon = IconType.VectorIcon(Icons.Rounded.SignalCellularOff),
                 actionType = SettingType.SWITCH,
                 isEnabled = settings.settings.value.useRootMode != true,
                 variable = settings.settings.value.blockCellularWhenScreenOff,
@@ -202,7 +201,7 @@ fun NetworkScreen(
                 SettingsBox(
                     title = stringResource(R.string.network_kill_switch),
                 description = stringResource(R.string.network_kill_switch_desc),
-                icon = IconType.VectorIcon(Icons.Filled.StopCircle),
+                icon = IconType.VectorIcon(Icons.Rounded.GppBad),
                 actionType = SettingType.CUSTOM,
                 isEnabled = settings.settings.value.useRootMode != true,
                 customAction = { onExit ->

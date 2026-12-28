@@ -17,6 +17,7 @@
 
 package com.kin.athena.presentation.screens.settings.components
 
+import androidx.compose.foundation.layout.widthIn
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -37,12 +38,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.kin.athena.R
@@ -55,6 +53,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
 
+/** A dialog with a form or a question, in the look of [ChoiceDialog] */
 @Composable
 fun SettingDialog(
     text: String,
@@ -72,29 +71,70 @@ fun SettingDialog(
         SideEffect { window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE) }
         Column(
             modifier = Modifier
+                .fillMaxWidth(0.88f)
+                .widthIn(max = 440.dp)
                 .background(
                     color = MaterialTheme.colorScheme.background,
-                    shape = RoundedCornerShape(32.dp)
+                    shape = RoundedCornerShape(28.dp)
                 )
-                .padding(12.dp, 10.dp, 12.dp, 0.dp)
-                .fillMaxWidth(0.85f)
+                .padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
                 // Scrolls when it does not fit: a large font or display size, landscape, the keyboard
                 .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
         ) {
             Text(
                 text = text,
-                textAlign = TextAlign.Center,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                fontSize = 20.sp,
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 24.dp, bottom = 16.dp),
             )
             content()
         }
     }
 }
 
+
+/** Asks before something is turned off or, with [isDelete], removed. */
+@Composable
+fun ConfirmDialog(
+    title: String,
+    message: String,
+    confirm: String,
+    onConfirm: () -> Unit,
+    onExit: () -> Unit,
+    isDelete: Boolean = false
+) {
+    val colors = MaterialTheme.colorScheme
+    SettingDialog(text = title, onExit = onExit) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+        Spacer(modifier = Modifier.height(24.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(
+                onClick = onExit,
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceContainer, contentColor = colors.onSurface)
+            ) {
+                Text(stringResource(R.string.common_cancel))
+            }
+            Button(
+                onClick = {
+                    onConfirm()
+                    onExit()
+                },
+                modifier = Modifier.weight(1f),
+                colors = if (isDelete) ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError)
+                else ButtonDefaults.buttonColors()
+            ) {
+                Text(confirm)
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+    }
+}
 
 @Composable
 fun IpDialog(

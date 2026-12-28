@@ -16,11 +16,11 @@
 */
 package com.kin.athena.presentation.screens.settings.viewModel
 
+import com.kin.athena.core.utils.extensions.hasNetwork
 import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import android.widget.Toast
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.os.LocaleListCompat
@@ -85,28 +85,33 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun verifyLicense(key: String, onResult: (Boolean, String) -> Unit = { _, _ -> }) {
+    /** Unlocks what [key] was bought for; the dialog it is typed in shows the result. */
+    fun verifyLicense(key: String, onResult: (LicenseCheck) -> Unit) {
         // Never log the key itself
         Logger.debug { "[Settings] License verification requested" }
+        if (!context.hasNetwork()) return onResult(LicenseCheck.Offline)
         viewModelScope.launch {
             verifyLicenseUseCase.invoke(key).fold(
                 ifSuccess = { licenseResponse ->
                     Logger.debug { "[Settings] License verification result valid=${licenseResponse.valid}" }
+                    val error = licenseResponse.error.orEmpty()
                     if (licenseResponse.valid == true) {
                         update(settings.value.copy(premiumUnlocked = true))
-                        Toast.makeText(context, context.getString(R.string.premium_activation_success), Toast.LENGTH_LONG).show()
-                        onResult(true, "✅ ${context.getString(R.string.premium_activation_success)}")
+                        onResult(LicenseCheck.Activated)
                     } else {
-                        val errorMessage = licenseResponse.error ?: context.getString(R.string.premium_invalid_license)
-                        Toast.makeText(context, context.getString(R.string.premium_activation_error, errorMessage), Toast.LENGTH_LONG).show()
-                        onResult(false, context.getString(R.string.premium_activation_error, errorMessage))
+                        // LicenseRepositoryImpl puts what went wrong into the text
+                        onResult(
+                            when {
+                                error.startsWith("Network error") -> LicenseCheck.Offline
+                                error.startsWith("Server error: 5") || error.startsWith("Unexpected error") -> LicenseCheck.Failed
+                                else -> LicenseCheck.Invalid
+                            }
+                        )
                     }
                 },
                 ifFailure = { error ->
                     Logger.debug { "[Settings] License verification failed: ${error.message}" }
-                    val errorMessage = "❌ Failed to verify license: ${error.message}"
-                    Toast.makeText(context, errorMessage, Toast.LENGTH_LONG).show()
-                    onResult(false, errorMessage)
+                    onResult(LicenseCheck.Failed)
                 }
             )
         }

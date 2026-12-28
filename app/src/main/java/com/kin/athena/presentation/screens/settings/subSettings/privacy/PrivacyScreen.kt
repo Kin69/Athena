@@ -17,29 +17,35 @@
 
 package com.kin.athena.presentation.screens.settings.subSettings.privacy
 
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockClock
+import androidx.compose.material.icons.rounded.NoEncryption
+import androidx.compose.material.icons.rounded.NoPhotography
+import androidx.compose.material.icons.rounded.SmartButton
+import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.rounded.Pattern
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Pin
+import com.kin.athena.presentation.theme.isLight
+import com.kin.athena.presentation.components.CircleWrapper
+import com.kin.athena.presentation.screens.settings.components.ConfirmDialog
+import com.kin.athena.presentation.screens.settings.components.ChoiceRow
+import com.kin.athena.presentation.screens.settings.components.ChoiceDialog
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.RemoveRedEye
-import androidx.compose.material.icons.filled.Report
-import androidx.compose.material.icons.rounded.Backup
-import androidx.compose.material.icons.rounded.DoDisturbAlt
-import androidx.compose.material.icons.rounded.LockReset
-import androidx.compose.material.icons.rounded.RestorePage
 import androidx.compose.material3.Icon
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
@@ -49,7 +55,6 @@ import com.kin.athena.core.utils.extensions.isFingerprintSupported
 import com.kin.athena.core.utils.extensions.safeNavigate
 import com.kin.athena.presentation.navigation.routes.HomeRoutes
 import com.kin.athena.presentation.navigation.routes.SettingRoutes
-import com.kin.athena.presentation.screens.settings.components.CustomListDialog
 import com.kin.athena.presentation.screens.settings.components.IconType
 import com.kin.athena.presentation.screens.settings.components.SettingType
 import com.kin.athena.presentation.screens.settings.components.SettingsBox
@@ -71,7 +76,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import com.kin.athena.domain.model.hasAppLock
-import androidx.compose.material.icons.rounded.NotificationsActive
 import android.content.ActivityNotFoundException
 import androidx.compose.runtime.saveable.rememberSaveable
 
@@ -184,7 +188,7 @@ fun PrivacyScreen(
             SettingsBox(
                 title = stringResource(id = R.string.privacy_screen_protection),
                 description = stringResource(id = R.string.privacy_screen_protection_desc),
-                icon = IconType.VectorIcon(Icons.Filled.RemoveRedEye),
+                icon = IconType.VectorIcon(Icons.Rounded.NoPhotography),
                 actionType = SettingType.SWITCH,
                 variable = settings.settings.value.screenProtection,
                 onSwitchEnabled = { settings.update(settings.settings.value.copy(screenProtection = it)) },
@@ -192,7 +196,7 @@ fun PrivacyScreen(
             SettingsBox(
                 title = stringResource(id = R.string.privacy_app_lock),
                 description = stringResource(id = R.string.privacy_app_lock_desc),
-                icon = IconType.VectorIcon(Icons.Filled.Lock),
+                icon = IconType.VectorIcon(Icons.Rounded.Lock),
                 actionType = SettingType.CUSTOM,
                 customAction = { onExit ->
                     OnLockClicked(onExit = { onExit() }, navController = navController, settings = settings)
@@ -202,7 +206,7 @@ fun PrivacyScreen(
                 isEnabled = settings.settings.value.hasAppLock(),
                 title = stringResource(id = R.string.privacy_lock_on_resume),
                 description = stringResource(id = R.string.privacy_lock_on_resume_desc),
-                icon = IconType.VectorIcon(Icons.Rounded.LockReset),
+                icon = IconType.VectorIcon(Icons.Rounded.LockClock),
                 actionType = SettingType.SWITCH,
                 variable = settings.settings.value.lockImmediately,
                 onSwitchEnabled = { settings.update(settings.settings.value.copy(lockImmediately = it)) },
@@ -213,7 +217,7 @@ fun PrivacyScreen(
             SettingsBox(
                 title = stringResource(id = R.string.privacy_notification_buttons),
                 description = stringResource(id = R.string.privacy_notification_buttons_desc),
-                icon = IconType.VectorIcon(Icons.Rounded.NotificationsActive),
+                icon = IconType.VectorIcon(Icons.Rounded.SmartButton),
                 actionType = SettingType.SWITCH,
                 variable = settings.settings.value.notificationButtonsWhenLocked,
                 onSwitchEnabled = { settings.update(settings.settings.value.copy(notificationButtonsWhenLocked = it)) },
@@ -223,7 +227,7 @@ fun PrivacyScreen(
             SettingsBox(
                 title = stringResource(id = R.string.privacy_block_port_80),
                 description = stringResource(id = R.string.privacy_block_port_80_desc),
-                icon = IconType.VectorIcon(Icons.Filled.Report),
+                icon = IconType.VectorIcon(Icons.Rounded.NoEncryption),
                 actionType = SettingType.SWITCH,
                 variable = settings.settings.value.blockPort80,
                 onSwitchEnabled = { settings.update(settings.settings.value.copy(blockPort80 = it)) },
@@ -233,7 +237,7 @@ fun PrivacyScreen(
             SettingsBox(
                 title = stringResource(id = R.string.backup_export),
                 description = stringResource(id = R.string.backup_export_desc),
-                icon = IconType.VectorIcon(Icons.Rounded.Backup),
+                icon = IconType.VectorIcon(Icons.Rounded.Upload),
                 actionType = SettingType.CUSTOM,
                 customAction = { onExit ->
                     showExportDialog = true
@@ -243,7 +247,7 @@ fun PrivacyScreen(
             SettingsBox(
                 title = stringResource(id = R.string.backup_import),
                 description = stringResource(id = R.string.backup_import_desc),
-                icon = IconType.VectorIcon(Icons.Rounded.RestorePage),
+                icon = IconType.VectorIcon(Icons.Rounded.Download),
                 actionType = SettingType.CUSTOM,
                 customAction = { onExit ->
                     showImportDialog = true
@@ -311,103 +315,65 @@ private fun OnLockClicked(
     }
 
     pendingOff?.let { type ->
-        AlertDialog(
-            onDismissRequest = { pendingOff = null; onExit() },
-            title = { Text(stringResource(R.string.privacy_lock_off_title)) },
-            text = { Text(stringResource(R.string.privacy_lock_off_message)) },
-            confirmButton = {
-                TextButton(onClick = { turnOff(type); pendingOff = null; onExit() }) {
-                    Text(stringResource(R.string.common_disable))
+        ConfirmDialog(
+            title = stringResource(R.string.privacy_lock_off_title),
+            message = stringResource(R.string.privacy_lock_off_message),
+            confirm = stringResource(R.string.common_disable),
+            onConfirm = { turnOff(type) },
+            onExit = onExit
+        )
+        return
+    }
+
+    @Composable
+    fun LockRow(type: ActionType, icon: ImageVector, title: Int, setUp: Int, isOn: Boolean) {
+        ChoiceRow(
+            title = stringResource(title),
+            subtitle = stringResource(if (isOn) R.string.privacy_lock_on else setUp),
+            selected = isOn,
+            multiple = true,
+            leading = {
+                val colors = MaterialTheme.colorScheme
+                CircleWrapper(
+                    color = if (colors.isLight && !isOn) colors.secondaryContainer else colors.background,
+                    size = 12.dp
+                ) {
+                    // The title says which lock it is
+                    Icon(icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(24.dp))
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { pendingOff = null; onExit() }) {
-                    Text(stringResource(R.string.common_cancel))
+            onClick = {
+                if (isOn) {
+                    pendingOff = type
+                } else {
+                    onExit()
+                    navController.safeNavigate(SettingRoutes.LockScreen.createRoute(type))
                 }
             }
         )
     }
 
-    CustomListDialog(
-        text = stringResource(id = R.string.privacy_app_lock),
-        onExit = onExit
-    ) {
+    val current = settings.settings.value
+    ChoiceDialog(title = stringResource(R.string.privacy_app_lock), onExit = onExit) {
         item {
-            val passcodeOn = !settings.settings.value.passcode.isNullOrBlank()
-            CreateSettingBox(
-                title = stringResource(id = R.string.privacy_passcode),
-                description = stringResource(if (passcodeOn) R.string.privacy_lock_on else R.string.privacy_authorize_passcode),
-                isEnabled = !passcodeOn,
-                onAction = {
-                    if (!passcodeOn) {
-                        onExit()
-                        navController.safeNavigate(SettingRoutes.LockScreen.createRoute(ActionType.PASSCODE))
-                    } else {
-                        pendingOff = ActionType.PASSCODE
-                    }
-                }
+            LockRow(
+                ActionType.PASSCODE, Icons.Rounded.Pin, R.string.privacy_passcode, R.string.privacy_authorize_passcode,
+                isOn = !current.passcode.isNullOrBlank()
             )
-            if (context.isFingerprintSupported()) {
-                val fingerprintOn = settings.settings.value.fingerprint
-                CreateSettingBox(
-                    title = stringResource(id = R.string.lock_fingerprint),
-                    description = stringResource(if (fingerprintOn) R.string.privacy_lock_on else R.string.privacy_authorize_fingerprint),
-                    isEnabled = !fingerprintOn,
-                    onAction = {
-                        if (!fingerprintOn) {
-                            onExit()
-                            navController.safeNavigate(SettingRoutes.LockScreen.createRoute(ActionType.FINGERPRINT))
-                        } else {
-                            pendingOff = ActionType.FINGERPRINT
-                        }
-                    }
+        }
+        if (context.isFingerprintSupported()) {
+            item {
+                LockRow(
+                    ActionType.FINGERPRINT, Icons.Rounded.Fingerprint, R.string.lock_fingerprint, R.string.privacy_authorize_fingerprint,
+                    isOn = current.fingerprint
                 )
             }
-            val patternOn = !settings.settings.value.pattern.isNullOrBlank()
-            CreateSettingBox(
-                title = stringResource(id = R.string.privacy_pattern),
-                description = stringResource(if (patternOn) R.string.privacy_lock_on else R.string.privacy_authorize_pattern),
-                isEnabled = !patternOn,
-                onAction = {
-                    if (!patternOn) {
-                        onExit()
-                        navController.safeNavigate(SettingRoutes.LockScreen.createRoute(ActionType.PATTERN))
-                    } else {
-                        pendingOff = ActionType.PATTERN
-                    }
-                }
+        }
+        item {
+            LockRow(
+                ActionType.PATTERN, Icons.Rounded.Pattern, R.string.privacy_pattern, R.string.privacy_authorize_pattern,
+                isOn = !current.pattern.isNullOrBlank()
             )
         }
     }
-}
-
-@Composable
-private fun CreateSettingBox(
-    title: String,
-    description: String,
-    isEnabled: Boolean,
-    onAction: () -> Unit
-) {
-    SettingsBox(
-        title = title,
-        description = description,
-        actionType = SettingType.CUSTOM,
-        customAction = {
-            LaunchedEffect(Unit) {
-                onAction()
-            }
-        },
-        customButton = {
-            // Decorative: the description says whether this lock is on
-            Icon(
-                imageVector = if (isEnabled) {
-                    Icons.AutoMirrored.Rounded.ArrowForwardIos
-                } else {
-                    Icons.Rounded.DoDisturbAlt
-                },
-                contentDescription = null,
-                modifier = Modifier.scale(0.75f)
-            )
-        }
-    )
 }

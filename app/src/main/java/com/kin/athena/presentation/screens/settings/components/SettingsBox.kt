@@ -148,22 +148,21 @@ fun SettingBoxSmall(
             .fillMaxWidth()
             .wrapContentHeight()
             .padding(bottom = dimensionResource(id = R.dimen.card_padding_bottom))
+            .clip(RoundedCornerShape(30.dp))
             .background(
                 brush = Brush.linearGradient(
                     // Light amber at the ends and a beige middle, as in Android's own Settings banner
                     colors = barColors,
                     start = Offset(0f, 0f),
                     end = Offset(Float.POSITIVE_INFINITY, 0f)
-                ),
-                shape = RoundedCornerShape(30.dp)
+                )
             )
+            // Before the inner padding, so the whole bar reacts to a tap, not only the text
+            .clickable(role = Role.Button) { onAction() }
             .padding(
                 horizontal = dimensionResource(id = R.dimen.card_padding_horizontal),
                 vertical = 12.dp
-            )
-            .clickable {
-                onAction()
-            },
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Google Sans like the system's own banners; phones without it fall back to the default font

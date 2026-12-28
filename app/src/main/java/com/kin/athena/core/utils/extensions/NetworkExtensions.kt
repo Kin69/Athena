@@ -17,6 +17,9 @@
 
 package com.kin.athena.core.utils.extensions
 
+import android.net.NetworkCapabilities
+import android.net.ConnectivityManager
+import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.InetAddress
@@ -122,4 +125,19 @@ private fun String.toIPv6Groups(): ByteArray? {
         }
     }
     return bytes
+}
+
+/**
+ * Whether the phone is on any network that could have internet; answers at once. Athena's or another app's VPN stays
+ * connected without one, so then a real network must be there too.
+ */
+@Suppress("DEPRECATION")
+fun Context.hasNetwork(): Boolean {
+    val connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    val active = connectivityManager.activeNetwork?.let(connectivityManager::getNetworkCapabilities) ?: return false
+    if (!active.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return active.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    return connectivityManager.allNetworks.any { network ->
+        val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return@any false
+        !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
 }

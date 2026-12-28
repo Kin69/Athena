@@ -17,9 +17,9 @@
 
 package com.kin.athena.presentation.screens.settings.subSettings.notifications
 
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.InstallMobile
-import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
@@ -69,7 +69,7 @@ fun NotificationsScreen(
             SettingsBox(
                 title = stringResource(id = R.string.behavior_permanent_notification),
                 description = stringResource(id = R.string.behavior_permanent_notification_desc),
-                icon = IconType.VectorIcon(Icons.Rounded.NotificationsNone),
+                icon = IconType.VectorIcon(Icons.Rounded.PushPin),
                 actionType = SettingType.SWITCH,
                 variable = settings.settings.value.permanentNotification,
                 onSwitchEnabled = { 
