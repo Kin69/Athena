@@ -84,7 +84,7 @@ fun SettingsScreen(
                             stringResource(id = R.string.common_logs),
                             stringResource(id = R.string.settings_behavior_option_system),
                         ),
-                        icon = Icons.Rounded.RuleFolder,
+                        icon = Icons.Rounded.Tune,
                         onClick = { navController.safeNavigate(SettingRoutes.Behavior.route) }
                     )
                 )
@@ -104,23 +104,21 @@ fun SettingsScreen(
                         onClick = { navController.safeNavigate(SettingRoutes.Network.route) }
                     )
                 )
-                // Shizuku mode filters through Android's Private DNS
-                add(
-                    SettingSection(
-                        title = stringResource(id = R.string.settings_dns),
-                        features = if (isShizukuMode) {
-                            listOf(stringResource(id = R.string.settings_dns_option_block), stringResource(id = R.string.dns_private_dns))
-                        } else {
-                            listOf(
+                // Not in Shizuku mode, which only blocks apps
+                if (!isShizukuMode) {
+                    add(
+                        SettingSection(
+                            title = stringResource(id = R.string.settings_dns),
+                            features = listOf(
                                 stringResource(id = R.string.settings_dns_option_block),
                                 stringResource(id = R.string.settings_dns_option_hostname),
                                 stringResource(id = R.string.settings_dns_option_updates)
-                            )
-                        },
-                        icon = Icons.Rounded.Dns,
-                        onClick = { navController.safeNavigate(SettingRoutes.Dns.route) }
+                            ),
+                            icon = Icons.Rounded.Shield,
+                            onClick = { navController.safeNavigate(SettingRoutes.Dns.route) }
+                        )
                     )
-                )
+                }
             }
             SectionBlock(sections)
         }

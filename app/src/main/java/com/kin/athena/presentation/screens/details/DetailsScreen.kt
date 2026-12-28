@@ -261,7 +261,7 @@ private fun PackageDetails(
                         Spacer(modifier = Modifier.width(1.dp))
                         NetworkOption(
                             icon = ImageVector.vectorResource(if (packageEntity.cellularAccess) R.drawable.ic_net_cellular else R.drawable.ic_net_cellular_off),
-                            label = stringResource(id = if (isShizukuMode) R.string.network_cellular_shizuku else R.string.network_cellular),
+                            label = stringResource(id = R.string.network_cellular),
                             cornerShape = RoundedCornerShape(topEnd = 32.dp, bottomEnd = 32.dp),
                             onClick = {
                                 val updated = packageEntity.copy(cellularAccess = !packageEntity.cellularAccess)
