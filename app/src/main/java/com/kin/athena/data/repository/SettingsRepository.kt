@@ -17,6 +17,8 @@
 
 package com.kin.athena.data.repository
 
+import android.net.NetworkCapabilities
+import android.net.ConnectivityManager
 import android.app.ActivityManager
 import android.content.Context
 import android.net.VpnService
@@ -102,22 +104,34 @@ private class FirewallRunningMigration(private val context: Context) : DataMigra
             return false
         }
         return try {
-            val consent = VpnService.prepare(context) == null
             val updatedAt = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
             val exit = context.getSystemService(ActivityManager::class.java)
                 ?.getHistoricalProcessExitReasons(null, 0, 0)
                 ?.firstOrNull { it.processName == context.packageName }
             val atUpdate = exit != null && abs(exit.timestamp - updatedAt) <= UPDATE_WINDOW_MS
             val foregroundService = exit?.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE
-            val ran = consent && atUpdate && foregroundService
+            // prepare() with a kept consent takes the VPN slot and disconnects the user's other VPN: asked only when
+            // Athena did run at the update, and never while another VPN is up
+            val otherVpn = isVpnUp()
+            val consent = atUpdate && foregroundService && !otherVpn && VpnService.prepare(context) == null
+            val ran = consent
             Logger.warn(
-                "[Settings] Settings from before firewallRunning: vpn=$ran consent=$consent exitReason=${exit?.reason} " +
+                "[Settings] Settings from before firewallRunning: vpn=$ran otherVpn=$otherVpn exitReason=${exit?.reason} " +
                     "importance=${exit?.importance} msFromUpdate=${exit?.let { it.timestamp - updatedAt }}"
             )
             ran
         } catch (e: Exception) {
             Logger.error("Failed to read how the old version ended: ${e.message}", e)
             false
+        }
+    }
+
+    /** Whether any VPN is connected. Athena's own ended with the old process. Unknown counts as yes, see above. */
+    @Suppress("DEPRECATION")
+    private fun isVpnUp(): Boolean {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return true
+        return connectivity.allNetworks.any {
+            connectivity.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
         }
     }
 
