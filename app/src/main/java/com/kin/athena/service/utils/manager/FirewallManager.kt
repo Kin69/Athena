@@ -357,9 +357,21 @@ class FirewallManager @Inject constructor(
         }
     }
 
-    /** The VPN runs with IPv6 on. Remembered in Settings.ipv6Starts until it stops, see [mayUseIpv6]. */
-    fun onIpv6Start() = saveState { settings ->
-        settings.copy(ipv6Starts = (recentTimes(settings.ipv6Starts) + SystemClock.elapsedRealtime()).joinToString(","))
+    // This process's entry in Settings.ipv6Starts: it is alive, so its entry is not a death
+    @Volatile
+    private var ownIpv6Start: Long? = null
+
+    /**
+     * The VPN runs with IPv6 on. Remembered in Settings.ipv6Starts until it stops, see [mayUseIpv6]: one entry per
+     * process, the newest, however many new tuns excluding apps or a setting makes.
+     */
+    fun onIpv6Start() {
+        val previous = ownIpv6Start
+        val now = SystemClock.elapsedRealtime()
+        ownIpv6Start = now
+        saveState { settings ->
+            settings.copy(ipv6Starts = (recentTimes(settings.ipv6Starts) - setOfNotNull(previous) + now).joinToString(","))
+        }
     }
 
     /**
@@ -367,7 +379,7 @@ class FirewallManager @Inject constructor(
      * ran with it ([ipv6Starts] is Settings.ipv6Starts).
      */
     fun mayUseIpv6(ipv6Starts: String): Boolean {
-        if (recentTimes(ipv6Starts).size < MAX_IPV6_DEATHS) return true
+        if ((recentTimes(ipv6Starts) - setOfNotNull(ownIpv6Start)).size < MAX_IPV6_DEATHS) return true
         Logger.warn("The VPN died too often with IPv6 on, turning IPv6 off.")
         saveState { it.copy(allowIpv6 = false, ipv6Starts = "") }
         return false
