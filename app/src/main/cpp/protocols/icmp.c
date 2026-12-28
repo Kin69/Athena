@@ -200,7 +200,8 @@ jboolean handle_icmp(const struct arguments *args, const uint8_t *pkt, size_t le
 }
 
 int open_icmp_socket(const struct arguments *args, const struct icmp_session *cur) {
-    int sock = socket(cur->version == 4 ? PF_INET : PF_INET6, SOCK_DGRAM, cur->version == 4 ? IPPROTO_ICMP : IPPROTO_ICMPV6);
+    // Non-blocking: a full send buffer (large pings on a slow link) drops the ping instead of stopping all traffic
+    int sock = socket(cur->version == 4 ? PF_INET : PF_INET6, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, cur->version == 4 ? IPPROTO_ICMP : IPPROTO_ICMPV6);
     if (sock < 0)
         return -1;
     if (protect_socket(args, sock)) {
