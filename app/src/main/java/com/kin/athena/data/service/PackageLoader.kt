@@ -68,7 +68,9 @@ class PackageLoader(
             val stored = applicationUseCases.getExistingPackageIds.execute(shown.map { it.packageName }).toHashSet()
             val newApps = shown.filter { it.packageName !in stored }
             val labelsAt = SystemClock.uptimeMillis()
-            val added = if (newApps.isEmpty()) 0 else addNewApplications(newApps, settings, launcherApps.await(), onRowsAdded)
+            // Not the first scan: preinstalled apps without a row were hidden and allowed until now (Chrome, Gmail and
+            // others up to 1.80), so listing them must not block them
+            val added = if (newApps.isEmpty()) 0 else addNewApplications(newApps, settings, launcherApps.await(), keepSystemAllowed = stored.isNotEmpty(), onRowsAdded)
             launcherApps.cancel()
             Logger.debug {
                 "[Pkg] Listed in ${listedAt - startedAt} ms, reconciled in ${labelsAt - listedAt} ms, " +
@@ -131,6 +133,7 @@ class PackageLoader(
         apps: List<ApplicationInfo>,
         settings: Settings,
         launcherApps: Set<String>,
+        keepSystemAllowed: Boolean,
         onRowsAdded: suspend (added: Int, moreShown: Boolean) -> Unit
     ): Int = coroutineScope {
         // One query for all, so the rows the list shows (with INTERNET, unless offline apps are shown) are known
@@ -142,10 +145,10 @@ class PackageLoader(
         val groups = listOf(shown.sortedByDescending { (info, _) -> info.packageName in launcherApps }, hidden).map { group ->
             group.map { (info, requiresNetwork) ->
                 if (info.labelNeedsResources()) {
-                    async(LABEL_DISPATCHER) { info.toNewApplication(settings, requiresNetwork) }
+                    async(LABEL_DISPATCHER) { info.toNewApplication(settings, requiresNetwork, keepSystemAllowed) }
                 } else {
                     // The label is in the ApplicationInfo itself, or there is none and the package name is shown
-                    CompletableDeferred(info.toNewApplication(settings, requiresNetwork))
+                    CompletableDeferred(info.toNewApplication(settings, requiresNetwork, keepSystemAllowed))
                 }
             }
         }
@@ -199,7 +202,8 @@ class PackageLoader(
         }
 
     /** The new row of this app, null if it cannot be read: one broken package never stops the others. */
-    private fun ApplicationInfo.toNewApplication(settings: Settings, requiresNetwork: Boolean): Application? = try {
+    private fun ApplicationInfo.toNewApplication(settings: Settings, requiresNetwork: Boolean, keepSystemAllowed: Boolean): Application? = try {
+        val allowed = keepSystemAllowed && flags and ApplicationInfo.FLAG_SYSTEM != 0 && !isListedAsSystem()
         val displayName = try {
             packageManager.getApplicationLabel(this).toString()
         } catch (e: Exception) {
@@ -211,8 +215,8 @@ class PackageLoader(
             uid = uid,
             systemApp = isListedAsSystem(),
             usesGooglePlayServices = false,
-            internetAccess = settings.wiFiDefault,
-            cellularAccess = settings.cellularDefault,
+            internetAccess = allowed || settings.wiFiDefault,
+            cellularAccess = allowed || settings.cellularDefault,
             displayName = displayName,
             lastUpdated = System.currentTimeMillis(),
             requiresNetwork = requiresNetwork
