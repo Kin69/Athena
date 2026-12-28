@@ -121,6 +121,12 @@ baselineProfile {
     dexLayoutOptimization = true
 }
 
+// Hilt reads classes with an older kotlin-metadata-jvm that rejects Kotlin 2.5: give it the one of our Kotlin.
+// Can go once Hilt brings it itself.
+configurations.configureEach {
+    resolutionStrategy.force("org.jetbrains.kotlin:kotlin-metadata-jvm:${libs.versions.kotlin.get()}")
+}
+
 dependencies {
     // Hilt
     implementation(libs.hilt.android)

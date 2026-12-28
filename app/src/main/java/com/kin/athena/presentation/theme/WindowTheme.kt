@@ -103,7 +103,7 @@ internal fun Activity.syncWindowTheme(nightMode: Int, @StyleRes splashStyle: Int
         getSystemService(UiModeManager::class.java).setApplicationNightMode(nightMode)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) persistAppLocales()
     }
-    if (last?.getOrNull(1) != splashName || last.getOrNull(2) != BuildConfig.VERSION_CODE.toString()) {
+    if (last?.getOrNull(1) != splashName || last?.getOrNull(2) != BuildConfig.VERSION_CODE.toString()) {
         Logger.debug { "[Theme] Splash theme $splashName" }
         splashScreen.setSplashScreenTheme(splashStyle)
     }
