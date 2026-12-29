@@ -517,4 +517,6 @@
     <string name="dns_shizuku_limits_presets">Shizuku-läget filtrerar med Androids privata DNS. Reglagen väljer en filtrerande DNS-tjänst. Anpassade blocklistor, domänhantering, DNS-regler per app och DNS-loggar kräver VPN-läge.</string>
     <string name="dns_shizuku_mode">I Shizuku-läge</string>
     <string name="dns_vpn_mode_only">Kräver VPN-läge</string>
+    <string name="premium_check_failed">Licensen kunde inte kontrolleras. Försök igen senare.</string>
+    <string name="dns_auto_update_disabled_desc">Automatiska uppdateringar är avstängda</string>
 </resources>
