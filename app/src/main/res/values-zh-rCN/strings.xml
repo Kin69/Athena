@@ -517,4 +517,6 @@
     <string name="dns_shizuku_limits_presets">Shizuku 模式使用 Android 的私人 DNS 进行过滤：开关用于选择过滤 DNS 服务。自定义屏蔽列表、域名管理、按应用设置的 DNS 规则以及 DNS 日志需要 VPN 模式。</string>
     <string name="dns_shizuku_mode">在 Shizuku 模式下</string>
     <string name="dns_vpn_mode_only">需要 VPN 模式</string>
+    <string name="premium_check_failed">无法检查许可证。请稍后重试。</string>
+    <string name="dns_auto_update_disabled_desc">自动更新已关闭</string>
 </resources>
